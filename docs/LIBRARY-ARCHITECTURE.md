@@ -4,7 +4,7 @@ Scope: language modules, standard library, first-party libraries and future pack
 
 ## 1. Purpose
 
-Vundeka must provide a dependable library system for developers building websites and applications. The system must support first-party and third-party modules without making a particular backend, UI kit, AI provider or hosting service mandatory.
+Vundeka must provide a dependable library system for developers building websites and applications. The system should support first-party and third-party modules without making a particular backend, UI kit, AI provider or hosting service mandatory.
 
 A directory named `packages/` in the compiler repository is not, by itself, a package ecosystem. Developers must eventually be able to import documented public APIs, resolve dependencies deterministically, upgrade safely and publish reusable packages.
 
@@ -52,49 +52,32 @@ AI support remains optional. No AI provider or API key belongs in the language c
 
 Third-party developers should eventually publish packages through a Vundeka registry. Community packages must have ownership, version history, source metadata, dependency declarations, integrity information and a clear supported-runtime range.
 
-## 3. Proposed import syntax
+## 3. Proposed package import syntax
 
-The compiler should support default and named imports, aliases, and side-effect-free module evaluation.
+The future package system is expected to support package-name imports, named exports and aliases:
 
 ```vundeka
 import { Button, Card } from "@vundeka/ui"
 import { required, email } from "@vundeka/forms"
 import { formatCurrency } from "@vundeka/std/number"
 import { createClient } from "@vundeka/supabase"
-
-app Storefront {
-  page Home {
-    Card {
-      Button("Continue")
-    }
-  }
-}
 ```
 
-This is proposed syntax, not a feature available in 0.6.3. The exact component invocation and type syntax must be finalized alongside the compiler module system.
+This is proposed package syntax. 0.6.4 implements named imports and aliases only for project-local `.vdk`/`.paxi` component modules; package-name imports, function/value exports and external packages are not implemented.
 
 ## 4. Package manifest and dependency model
 
-The project manifest should move from the prototype-era `paxi.json` name to a documented `vundeka.json` format, with a compatibility and migration path.
+The project manifest has moved from the prototype-era `paxi.json` name to `vundeka.json`, while existing legacy projects retain a compatibility path.
 
-Proposed manifest shape:
+Proposed future manifest shape:
 
 ```json
 {
   "name": "storefront",
   "version": "1.0.0",
-  "engines": {
-    "vundeka": ">=0.6.4 <1.0.0"
-  },
-  "dependencies": {
-    "@vundeka/ui": "^0.1.0",
-    "@vundeka/forms": "^0.1.0"
-  },
-  "scripts": {
-    "dev": "vundeka dev",
-    "build": "vundeka build",
-    "test": "vundeka test"
-  }
+  "engines": { "vundeka": ">=0.6.4 <1.0.0" },
+  "dependencies": { "@vundeka/ui": "^0.1.0" },
+  "scripts": { "dev": "vundeka dev", "build": "vundeka build", "test": "vundeka test" }
 }
 ```
 
@@ -131,15 +114,13 @@ Before a public registry is launched:
 
 ## 7. Delivery sequence
 
-The work is deliberately incremental:
-
-### Library milestone A — module-system foundation
+### Library milestone A — module-system foundation (local component scope delivered in 0.6.4)
 
 - Specify import grammar and module identity.
-- Add a deterministic resolver for built-ins and project-local modules.
+- Add a deterministic resolver for project-local modules.
 - Add module export tables and import diagnostics.
-- Add circular-dependency detection.
-- Add compiler fixtures and CLI integration.
+- Add circular-dependency detection and project-root boundary checks.
+- Add compiler fixtures, CLI integration and a working example.
 - Keep third-party network installation out of scope.
 
 ### Library milestone B — standard library starter
@@ -178,13 +159,13 @@ A library milestone is not complete until all of these are available:
 - CI that restores the release from source and runs its tests.
 - No claim of browser or provider compatibility without the relevant tests.
 
-## 9. Current 0.6.3 audit
+## 9. Implementation status after 0.6.4
 
-The 0.6.3 source currently contains internal modules for compiler, CLI, core manifest validation, UI, styling, state, router, HTTP, Connect and Supabase. It does not yet contain a standard-library package family, a general-purpose import resolver, a lockfile, a package manager or a public package registry.
+The 0.6.4 source supports named component imports, aliases and exports from local `.vdk`/`.paxi` files. Its Node project resolver handles nested dependencies and rejects unresolved files, missing exports, cycles, duplicate/conflicting identifiers and paths escaping the project root. The CLI and development compilation endpoint use this resolver; the portable single-source compiler remains separate.
 
-The compiler's current semantic checks explicitly accept only the UI and HTTP imports. Existing UI components are mostly implemented together in the internal UI runtime. The current project manifest validator is minimal and still uses legacy PAXI naming in parts of the CLI.
+The project has not yet implemented general function/value exports, package-name resolution, a standard-library package family, dependency lockfiles, package installation or a public package registry. Existing UI components remain in the internal UI runtime.
 
-Consequently, the 0.6.3 implementation should be described as a frontend prototype with internal modules and adapters—not as a finished package ecosystem.
+Consequently, 0.6.4 should be described as a frontend alpha with a local component-module foundation—not as a finished general-purpose package ecosystem.
 
 ## 10. Out of scope for the first library milestone
 
