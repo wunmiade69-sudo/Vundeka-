@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.6-alpha.1**
+**Vundeka Web 0.6.7-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4, 0.6.5 and 0.6.6.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4, 0.6.5, 0.6.6 and 0.6.7.
 
 ### 0.6.4 — local module system
 
@@ -60,6 +60,19 @@ Local source modules are supported in this release. General JavaScript/value exp
 - Dedicated tests and a published API contract.
 
 Vundeka 0.6.6 adds curated source imports for built-in standard-library namespaces and submodules. Local modules can also export named functions and constants. This is not arbitrary package loading: only documented built-in paths are resolved.
+
+
+
+## 0.6.7 — Official UI Library starter
+
+- Added a stable named JavaScript component API in `packages/ui` with package metadata for `@vundeka/ui`.
+- Added 18 components: Button, Badge, Card, Stack, Inline, Grid, Container, Heading, Text, TextField, SelectField, Alert, Skeleton, Avatar, Divider, EmptyState, Stat and Table.
+- Preserved the legacy `UI` object and its lowercase alpha API.
+- Added accessible field labels and error relationships, busy/disabled button semantics, status roles, and semantic table headers.
+- Added Vundeka-first `vdk-*` styles, CSS design tokens, keyboard focus indicators, responsive grids and reduced-motion support while retaining `paxi-*` styles.
+- Added a runnable component showcase and component/DOM tests.
+
+The compiler's built-in `import UI from "vundeka/ui"` remains supported. The named PascalCase API is currently available to JavaScript consumers; arbitrary package imports are not added to the Vundeka compiler. See [the UI library contract](docs/UI-LIBRARY.md).
 
 ## Restore the latest source
 
@@ -116,6 +129,15 @@ echo "e1cc529d5f29fece3fee4de0b5b152d6692ea4f3c29fb1bda2a6310444931f09  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.6-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.6-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.6-alpha.1.patch
 
+
+# Apply 0.6.7 official UI library
+cat releases/vundeka-frontend-0.6.7-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.7-alpha.1.patch.gz
+echo "98517205f5219e30047d320fd269009f6b61963fe842072fc4000c05e1e171fc  /tmp/vundeka-frontend-0.6.7-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.7-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.7-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.7-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -136,14 +158,17 @@ npm run vundeka:build:modules
 npm run vundeka:check:std
 npm run vundeka:build:std
 node --check /tmp/vundeka-std-demo.js
+npm run vundeka:check:ui
+node --check packages/ui/index.js
+node --check examples/ui-library/main.js
 npm run paxi:check
 ```
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.6 source chain retains compiler and standard-library verification and adds function/value module and Standard Library import coverage. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.7 source chain retains compiler and standard-library verification and adds the official UI library, accessible component contracts, responsive styling and showcase verification and adds function/value module and Standard Library import coverage. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
 
-See [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+See [the UI library guide](docs/UI-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
 
 ### 0.6.6 — function/value modules and Standard Library imports

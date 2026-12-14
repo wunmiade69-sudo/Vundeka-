@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.6
+    name: Restore and verify Vundeka Frontend 0.6.7
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -81,6 +81,10 @@ jobs:
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
 
+      - name: Run Standard Library contract tests
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: node --test packages/std/test/std.test.mjs
+
       - name: Run automated test suite
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm test
@@ -106,6 +110,13 @@ jobs:
           npm run vundeka:build:std
           node --check /tmp/vundeka-std-demo.js
 
+      - name: Check UI library and showcase
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:ui
+          node --check packages/ui/index.js
+          node --check examples/ui-library/main.js
+
       - name: Verify legacy PAXI compatibility
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm run paxi:check
@@ -113,7 +124,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-066-restored-source
+          name: vundeka-067-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
