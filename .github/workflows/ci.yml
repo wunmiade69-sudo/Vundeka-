@@ -1,0 +1,45 @@
+name: Vundeka Frontend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Restore source and verify frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Restore and verify source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.1-alpha.1.tar.xz.b64.part-* \
+            | base64 --decode > /tmp/vundeka-frontend.tar.xz
+          echo "8841ad9834f8287fe3fb986b9a4342cac6e2c5e6006af36fd42d53f303d598b6  /tmp/vundeka-frontend.tar.xz" \
+            | sha256sum --check -
+          mkdir -p /tmp/vundeka-source
+          tar -xJf /tmp/vundeka-frontend.tar.xz -C /tmp/vundeka-source
+
+      - name: Run automated tests
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: npm test
+
+      - name: Check and build website example
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:website
+          npm run vundeka:build:website
