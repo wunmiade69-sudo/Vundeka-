@@ -93,3 +93,11 @@ jobs:
       - name: Verify legacy PAXI compatibility
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm run paxi:check
+
+      - name: Publish restored source as short-lived CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vundeka-065-restored-source
+          path: /tmp/vundeka-source/vundeka-prototype/
+          retention-days: 1
+          if-no-files-found: error
