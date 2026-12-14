@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.5-alpha.1**
+**Vundeka Web 0.6.6-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4 and 0.6.5.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4, 0.6.5 and 0.6.6.
 
 ### 0.6.4 — local module system
 
@@ -59,7 +59,7 @@ Local source modules are supported in this release. General JavaScript/value exp
 - Safe object projection, bounded range generation, strict numeric validation and explicit JSON errors.
 - Dedicated tests and a published API contract.
 
-The standard library package is currently available to JavaScript runtime consumers. Direct `.vdk` imports are not yet enabled because 0.6.4 resolves local component exports only; function/value exports and package-name resolution are a separate compiler milestone.
+Vundeka 0.6.6 adds curated source imports for built-in standard-library namespaces and submodules. Local modules can also export named functions and constants. This is not arbitrary package loading: only documented built-in paths are resolved.
 
 ## Restore the latest source
 
@@ -107,6 +107,15 @@ echo "53ab7fc276b89279ad9543cff4af03b7cc46b3c2e01d4416c56f34d617822926  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.5-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.5-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.5-alpha.1.patch
 
+
+# Apply 0.6.6 function/value modules and Standard Library imports
+cat releases/vundeka-frontend-0.6.6-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.6-alpha.1.patch.gz
+echo "e1cc529d5f29fece3fee4de0b5b152d6692ea4f3c29fb1bda2a6310444931f09  /tmp/vundeka-frontend-0.6.6-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.6-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.6-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.6-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -124,11 +133,25 @@ npm run vundeka:check:website
 npm run vundeka:build:website
 npm run vundeka:check:modules
 npm run vundeka:build:modules
+npm run vundeka:check:std
+npm run vundeka:build:std
+node --check /tmp/vundeka-std-demo.js
 npm run paxi:check
 ```
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.5 source chain retains the 0.6.4 compiler verification and adds a dedicated standard-library test suite. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.6 source chain retains compiler and standard-library verification and adds function/value module and Standard Library import coverage. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
 
 See [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+
+
+### 0.6.6 — function/value modules and Standard Library imports
+
+- Local .vdk/.paxi modules can export components, named functions and constants.
+- Vundeka source can import curated functions from @vundeka/std and its documented submodules.
+- The compiler validates known namespace members, function arity, duplicate declarations and constant declaration order.
+- The development server serves the Standard Library runtime modules used by generated imports.
+- Function bodies remain intentionally limited to one return expression. Arbitrary JavaScript packages, package installation, lockfiles and remote registries are not included.
+
+See the 0.6.6 module guide and Standard Library reference.

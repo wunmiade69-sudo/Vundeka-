@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.5
+    name: Restore and verify Vundeka Frontend 0.6.6
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -68,6 +68,15 @@ jobs:
           gzip -dc /tmp/vundeka-065.patch.gz > /tmp/vundeka-065.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-065.patch
 
+      - name: Apply 0.6.6 function/value modules and Standard Library imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.6-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-066.patch.gz
+          echo "e1cc529d5f29fece3fee4de0b5b152d6692ea4f3c29fb1bda2a6310444931f09  /tmp/vundeka-066.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-066.patch.gz > /tmp/vundeka-066.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-066.patch
+
       - name: Run standard library tests
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
@@ -90,6 +99,13 @@ jobs:
           npm run vundeka:build:modules
           node --check /tmp/vundeka-module-demo.js
 
+      - name: Check and build Standard Library Vundeka example
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:std
+          npm run vundeka:build:std
+          node --check /tmp/vundeka-std-demo.js
+
       - name: Verify legacy PAXI compatibility
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm run paxi:check
@@ -97,7 +113,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-065-restored-source
+          name: vundeka-066-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error

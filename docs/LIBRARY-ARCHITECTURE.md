@@ -177,3 +177,10 @@ The first module-system milestone will not attempt to deliver a public registry,
 The first standard-library runtime package is now included in the 0.6.5 source chain at `packages/std`. Its initial namespaces are `string`, `number`, `array`, `object`, `json`, `result` and `date`. The package is dependency-free, has a documented API, and is covered by a dedicated Node test suite.
 
 This is deliberately not described as source-level package integration. The 0.6.4 compiler still resolves local Vundeka component modules only. The standard library is available to JavaScript runtime consumers and Vundeka tooling first; function/value exports and package-name imports remain a required next compiler milestone. The remaining standard-library domains (`collection` and `async`) are not part of this starter release.
+
+
+## 0.6.6 implementation update
+
+The compiler supports exported local components, functions and constants, together with named imports from the curated @vundeka/std root and its seven shipped submodules. It checks known export names, known function argument counts, duplicate declarations and constant declaration order. The Standard Library remains dependency-free and is linked from runtime files shipped with Vundeka.
+
+This is not yet a general package manager. Third-party package names, installed dependencies, lockfiles, registry access, arbitrary JavaScript imports and publish/install operations remain out of scope. The language's function declaration is currently a constrained one-return-expression form; full statements and static typing are future compiler work.

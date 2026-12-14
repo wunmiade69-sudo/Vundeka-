@@ -1,98 +1,102 @@
-# Vundeka source modules — 0.6.4 alpha
+# Vundeka modules and imports — 0.6.6 alpha
 
-This release introduces a **local source-module system for reusable components**. It is the first step toward the future standard library and package ecosystem; it is not yet a package manager or registry.
+Vundeka 0.6.4 introduced local source modules for reusable components. Vundeka 0.6.6 extends that system with exported functions, constants and a curated compiler mapping for the Standard Library. This remains a controlled module system, not a general JavaScript loader or public package manager.
 
-## Import syntax
+## Standard-library imports
 
-The application entry file keeps its UI runtime import and may import named components from other Vundeka source files:
+    import UI from "vundeka/ui"
+    import { formatCurrency, clamp } from "@vundeka/std/number"
+    import { slugify } from "@vundeka/std/string"
 
-```vundeka
-import UI from "vundeka/ui"
-import { ProductCard, StatusBadge as Badge } from "./components/catalog.vdk"
+    app Storefront {
+      state price = 125000
+      page Home("/") {
+        heading(formatCurrency(clamp(price, 0, 1000000), "NGN"), level: 1)
+        text(slugify("Ẹ kú iṣẹ́ — build with Vundeka"))
+      }
+    }
 
-app Store {
-  page Home {
-    ProductCard("Starter", "A reusable product card")
-    Badge("Available")
-  }
-}
-```
+The package root exposes the string, number, array, object, json, result and date namespaces. A root import can be written as:
 
-A source module exports component declarations explicitly:
+    import { number, string } from "@vundeka/std"
 
-```vundeka
-export component ProductCard(title, description) {
-  card {
-    heading(title, level: 2)
-    text(description)
-    StatusBadge("Featured")
-  }
-}
+The supported specifiers are exactly @vundeka/std and its documented /string, /number, /array, /object, /json, /result and /date subpaths. The root exposes namespaces; a submodule exposes its documented named functions. Unknown subpaths, namespace members and invalid known function arities are compile-time errors.
 
-export component StatusBadge(label) {
-  badge(label, tone: "success")
-}
-```
+## Local source-module exports
 
-A module may also declare private components with `component Name(...)`. Private components can be used inside that module but cannot be imported by another file. A module can import named components from another local module, so dependencies may be nested.
+    import { formatCurrency } from "@vundeka/std/number"
 
-## Resolution rules
+    export const DEFAULT_CURRENCY = "NGN"
 
-- Module specifiers must be relative paths beginning with `./` or `../`.
-- Vundeka source files use `.vdk`. The legacy `.paxi` extension is still accepted for compatibility.
-- The extension may be omitted. Resolution tries `.vdk` first and then `.paxi`.
-- Explicit `.vdk` and `.paxi` paths are supported. JavaScript, JSON, directories and URL imports are not part of this release.
-- The CLI project root is the current working directory. Resolved modules must remain inside that root, including after symbolic links are resolved.
-- An imported module contains imports and component declarations; the entry file is the file that declares the application with `app Name { ... }`.
-- Every imported component must be exported with `export component` and imported by its exact exported name. Aliases use `as`.
-- Import names and aliases must follow the uppercase component naming convention. Duplicate names and aliases are rejected.
-- Cyclic module dependencies are rejected with a diagnostic.
-- Module declarations are combined at compile time and emitted as regular JavaScript component functions. A module is compiled once per project build, even when multiple files import it.
+    export function formatPrice(value, currency) {
+      return formatCurrency(value, currency)
+    }
 
-## CLI
+    export component PriceCard(title, price) {
+      card {
+        heading(title, level: 2)
+        text(formatPrice(price, DEFAULT_CURRENCY))
+      }
+    }
 
-Run commands from the project root. A `vundeka.json` manifest can declare the entry so the file argument may be omitted:
+Applications can import these declarations:
 
-```json
-{
-  "name": "storefront",
-  "version": "0.1.0",
-  "language": "vundeka",
-  "entry": "src/main.vdk"
-}
-```
+    import { DEFAULT_CURRENCY, formatPrice, PriceCard as Card } from "./lib/money.vdk"
 
-```bash
-vundeka check
-vundeka build --out dist/main.js
-```
+    app Store {
+      state amount = 125000
+      page Home {
+        Card("Starter", amount)
+        text(formatPrice(amount, DEFAULT_CURRENCY))
+      }
+    }
 
-You can still pass a source file explicitly: `vundeka check src/main.vdk`. The current manifest validates the app entry and project identity; dependency declarations and package installation are not supported in this release.
+Declarations without export remain private to their module. Components, functions and constants use named imports; aliases use as.
 
-The old `.paxi` files and `paxi/ui` or `paxi/http` runtime import paths remain accepted while existing projects migrate. New projects should use `.vdk` and `vundeka/*` names.
+## Function and constant grammar
 
-## Compiler API boundary
+- A function has named parameters and exactly one return expression.
+- A constant uses const NAME = expression and can be exported with export const.
+- Current expressions include supported literals, arrays, object records, identifiers, safe property access and function calls.
+- Function bodies do not yet support local variables, multiple statements, loops, conditionals, arithmetic operators, async/await or type annotations.
+- Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
+- Known local and standard-library function arities are checked; this is not a full static type system.
+- Standard-library callbacks can receive a named Vundeka function reference; inline lambda/arrow syntax is not implemented.
 
-`packages/compiler/index.js` remains the portable, single-source compiler. Filesystem-based project resolution is exposed separately from `packages/compiler/node.js` as `compileProject(entryFile, { rootDir })`. This keeps Node filesystem access out of the portable compiler entry point. The CLI uses the Node project compiler.
+## Resolution and linking
 
-## Diagnostics added in 0.6.4
+- Local specifiers begin with ./ or ../ and target .vdk or legacy .paxi files. Resolution is relative to the importing file and remains within the configured project root, including after symlink resolution.
+- Only the exact built-in @vundeka/std root and documented subpaths are accepted as package-name imports.
+- Default imports, wildcard imports, re-exports and dynamic imports are not supported.
+- The resolver rejects missing files/exports, duplicate declarations, invalid aliases, unsupported packages, cycles and project-root escapes.
+- Local source modules are flattened into deterministic JavaScript declarations. Standard-library imports remain ESM imports from shipped runtime modules.
+- Filesystem resolution is in the Node-specific compileProject(entryFile, { rootDir }); the portable single-source compiler remains separately available.
 
-| Code | Meaning |
-|---|---|
-| `PAXI3001` | General module-resolution or filesystem failure |
-| `PAXI3002` | Application entry file is outside the configured project root |
-| `PAXI3003` | Unsupported or invalid module specifier |
-| `PAXI3004` | Module path escapes the project root |
-| `PAXI3005` | Module file cannot be resolved |
-| `PAXI3006` | Circular dependency |
-| `PAXI3007` | Duplicate component declaration in one module |
-| `PAXI3008` | Duplicate export |
-| `PAXI3009` | Default import from a Vundeka source module |
-| `PAXI3010` | Imported name conflicts with an existing name |
-| `PAXI3011` | Requested component is not exported |
-| `PAXI3012` | Internal generated-name collision |
-| `PAXI3013` | Invalid or reserved module component name |
+## Manifest and CLI
 
-## Not included yet
+    {
+      "name": "storefront",
+      "version": "0.1.0",
+      "language": "vundeka",
+      "entry": "src/main.vdk"
+    }
 
-This milestone does not provide general function/value exports, wildcard imports, default exports, re-exports, package-name imports, third-party JavaScript imports, dependency installation, lockfiles, package publishing or a remote registry. Those features require separately specified compatibility, versioning and supply-chain controls. They are not implied by the local module compiler.
+    vundeka check
+    vundeka build --out dist/main.js
+
+No dependency installation or network fetching occurs during compilation. Legacy .paxi projects and paxi/ui / paxi/http aliases remain supported during migration.
+
+## Diagnostics
+
+- PAXI2080–PAXI2085: duplicate or invalid component/function/constant declarations.
+- PAXI2086: attempted call of a non-function.
+- PAXI2087: member-call target is not an imported Standard Library namespace.
+- PAXI2088: requested namespace member is missing or not a function.
+- PAXI2089: function call has the wrong argument count.
+- PAXI2090: constant references itself or a later constant.
+- PAXI3015–PAXI3016: unsupported Standard Library package or export kind.
+- The 0.6.4 module diagnostics PAXI3001–PAXI3013 remain in effect.
+
+## Explicitly out of scope
+
+No arbitrary third-party packages, JS/TS imports, installed dependency directory, package manager, semver resolver, lockfile, registry, package publishing, remote fetching, build-time install scripts, native-mobile standard-library runtime or production bundler is included.
