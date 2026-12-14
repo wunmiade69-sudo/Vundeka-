@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.3
+    name: Restore and verify Vundeka Frontend 0.6.4
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -50,6 +50,15 @@ jobs:
           gzip -dc /tmp/vundeka-063.patch.gz > /tmp/vundeka-063.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-063.patch
 
+      - name: Apply 0.6.4 local module system update
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.4-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-064.patch.gz
+          echo "43edeaa53a7797f4d50c79ec8c6f95dceb0b18288e5c66fda36c2bec2f7adf31  /tmp/vundeka-064.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-064.patch.gz > /tmp/vundeka-064.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-064.patch
+
       - name: Run automated test suite
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm test
@@ -60,3 +69,14 @@ jobs:
           npm run vundeka:check:website
           npm run vundeka:build:website
           node --check examples/website/main.js
+
+      - name: Check and build local module example
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:modules
+          npm run vundeka:build:modules
+          node --check /tmp/vundeka-module-demo.js
+
+      - name: Verify legacy PAXI compatibility
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: npm run paxi:check
