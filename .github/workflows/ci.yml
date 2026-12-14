@@ -77,6 +77,15 @@ jobs:
           gzip -dc /tmp/vundeka-066.patch.gz > /tmp/vundeka-066.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-066.patch
 
+      - name: Apply 0.6.7 official UI library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.7-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-067.patch.gz
+          echo "98517205f5219e30047d320fd269009f6b61963fe842072fc4000c05e1e171fc  /tmp/vundeka-067.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-067.patch.gz > /tmp/vundeka-067.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-067.patch
+
       - name: Run standard library tests
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
