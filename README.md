@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.4-alpha.1**
+**Vundeka Web 0.6.5-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3 and 0.6.4.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4 and 0.6.5.
 
 ### 0.6.4 — local module system
 
@@ -51,6 +51,16 @@ Local source modules are supported in this release. General JavaScript/value exp
 - **0.6.2:** state-store improvements and related tests.
 - **0.6.1:** baseline frontend compiler, runtime, CLI, UI and adapter implementation.
 
+## 0.6.5 — Standard Library starter
+
+- Dependency-free JavaScript package under `packages/std`.
+- Stable namespaces for string, number, array, object, JSON, Result and date utilities.
+- Unicode-aware string helpers that preserve Yoruba orthography and combining marks.
+- Safe object projection, bounded range generation, strict numeric validation and explicit JSON errors.
+- Dedicated tests and a published API contract.
+
+The standard library package is currently available to JavaScript runtime consumers. Direct `.vdk` imports are not yet enabled because 0.6.4 resolves local component exports only; function/value exports and package-name resolution are a separate compiler milestone.
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -88,6 +98,15 @@ echo "43edeaa53a7797f4d50c79ec8c6f95dceb0b18288e5c66fda36c2bec2f7adf31  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.4-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.4-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.4-alpha.1.patch
 
+
+# Apply 0.6.5 standard library starter
+cat releases/vundeka-frontend-0.6.5-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.5-alpha.1.patch.gz
+echo "53ab7fc276b89279ad9543cff4af03b7cc46b3c2e01d4416c56f34d617822926  /tmp/vundeka-frontend-0.6.5-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.5-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.5-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.5-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -100,6 +119,7 @@ cd /tmp/vundeka-source/vundeka-prototype
 
 ```bash
 npm test
+node --test packages/std/test/std.test.mjs
 npm run vundeka:check:website
 npm run vundeka:build:website
 npm run vundeka:check:modules
@@ -109,6 +129,6 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.4 source chain passes **85 automated tests**, the website check/build, the module example check/build, generated JavaScript syntax checks and the legacy PAXI CLI check. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.5 source chain retains the 0.6.4 compiler verification and adds a dedicated standard-library test suite. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
 
-See [the module guide](docs/MODULES.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+See [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.

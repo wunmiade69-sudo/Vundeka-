@@ -1,5 +1,5 @@
 # Vundeka Library Architecture
-Status: proposed architecture for the 0.6.x development line
+Status: staged architecture; the initial JavaScript standard-library package is implemented in 0.6.5.
 Scope: language modules, standard library, first-party libraries and future packages
 
 ## 1. Purpose
@@ -170,3 +170,10 @@ Consequently, 0.6.4 should be described as a frontend alpha with a local compone
 ## 10. Out of scope for the first library milestone
 
 The first module-system milestone will not attempt to deliver a public registry, marketplace, automatic package installation, native/mobile packages, arbitrary plugin execution or a full static type system. Those depend on stable module identity, exports and dependency contracts first.
+
+
+## 0.6.5 implementation update
+
+The first standard-library runtime package is now included in the 0.6.5 source chain at `packages/std`. Its initial namespaces are `string`, `number`, `array`, `object`, `json`, `result` and `date`. The package is dependency-free, has a documented API, and is covered by a dedicated Node test suite.
+
+This is deliberately not described as source-level package integration. The 0.6.4 compiler still resolves local Vundeka component modules only. The standard library is available to JavaScript runtime consumers and Vundeka tooling first; function/value exports and package-name imports remain a required next compiler milestone. The remaining standard-library domains (`collection` and `async`) are not part of this starter release.

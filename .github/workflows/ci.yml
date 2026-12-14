@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.4
+    name: Restore and verify Vundeka Frontend 0.6.5
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -58,6 +58,19 @@ jobs:
           echo "43edeaa53a7797f4d50c79ec8c6f95dceb0b18288e5c66fda36c2bec2f7adf31  /tmp/vundeka-064.patch.gz" | sha256sum --check -
           gzip -dc /tmp/vundeka-064.patch.gz > /tmp/vundeka-064.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-064.patch
+
+      - name: Apply 0.6.5 standard library starter
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.5-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-065.patch.gz
+          echo "53ab7fc276b89279ad9543cff4af03b7cc46b3c2e01d4416c56f34d617822926  /tmp/vundeka-065.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-065.patch.gz > /tmp/vundeka-065.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-065.patch
+
+      - name: Run standard library tests
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: node --test packages/std/test/std.test.mjs
 
       - name: Run automated test suite
         working-directory: /tmp/vundeka-source/vundeka-prototype
