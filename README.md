@@ -1,21 +1,55 @@
-# Vundeka Frontend
+# Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The current implementation is an alpha web frontend with a compiler, CLI, runtime, local component modules and optional backend adapters.
 
 ## Current source version
 
-**Vundeka Frontend 0.6.3-alpha.1**
+**Vundeka Web 0.6.4-alpha.1**
 
-The repository stores the 0.6.1 baseline source snapshot followed by reproducible source patches for 0.6.2 and 0.6.3.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3 and 0.6.4.
 
-### 0.6.3 changes
-- Keyed list syntax: `each item in items key item.id { ... }`.
-- Compile-time checks for key selectors and single component roots.
-- Key validation for unique non-empty strings and finite numbers.
-- Incremental DOM reconciliation that preserves keyed DOM nodes across inserts, removals and reorder operations.
-- In-place property, style and event-listener updates.
-- Focus retention for keyed inputs.
-- Regression tests for keyed updates, reordering and removals.
+### 0.6.4 — local module system
+
+- Named component imports with aliases.
+- Exported reusable components in local `.vdk` and legacy `.paxi` source files.
+- Nested local module graphs, deterministic module identity and compilation.
+- Clear diagnostics for unresolved modules, missing exports, duplicate names and circular dependencies.
+- Project-root and symlink boundary checks to prevent local imports escaping the project.
+- `vundeka.json` project manifest support while retaining legacy PAXI project compatibility.
+- CLI check/build and dev-server compilation support for Vundeka module projects.
+
+Example:
+
+```vundeka
+import UI from "vundeka/ui"
+import { FeatureCard, StatusBadge as Badge } from "./components/ui"
+
+app VundekaModuleDemo {
+  page Home("/") {
+    FeatureCard("Local modules", "Import reusable components from another file.")
+    Badge("Module graph resolved")
+  }
+}
+```
+
+The imported file can export components:
+
+```vundeka
+export component FeatureCard(title, description) {
+  card {
+    heading(title, level: 2)
+    paragraph(description)
+  }
+}
+```
+
+Local source modules are supported in this release. General JavaScript/value exports, remote package imports, dependency installation, lockfiles and a public package registry are **not** implemented yet. These remain separate milestones; they are not implied by local component imports.
+
+### Previous milestones
+
+- **0.6.3:** keyed list reconciliation, stable key validation, DOM node retention and focus retention for keyed inputs.
+- **0.6.2:** state-store improvements and related tests.
+- **0.6.1:** baseline frontend compiler, runtime, CLI, UI and adapter implementation.
 
 ## Restore the latest source
 
@@ -30,7 +64,7 @@ echo "8841ad9834f8287fe3fb986b9a4342cac6e2c5e6006af36fd42d53f303d598b6  /tmp/vun
 mkdir -p /tmp/vundeka-source
 tar -xJf /tmp/vundeka-frontend-0.6.1-alpha.1.tar.xz -C /tmp/vundeka-source
 
-# Apply 0.6.2 state-store update
+# Apply 0.6.2 update
 cat releases/vundeka-frontend-0.6.2-alpha.1.patch.gz.b64.part-* \
   | base64 -d > /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz
 echo "bf24f9b009cb5a463c2a61dc284a86ce990c6c81a7c464af5200a30e64624482  /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz" \
@@ -38,7 +72,7 @@ echo "bf24f9b009cb5a463c2a61dc284a86ce990c6c81a7c464af5200a30e64624482  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.2-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.2-alpha.1.patch
 
-# Apply 0.6.3 keyed collection update
+# Apply 0.6.3 update
 cat releases/vundeka-frontend-0.6.3-alpha.1.patch.gz.b64.part-* \
   | base64 -d > /tmp/vundeka-frontend-0.6.3-alpha.1.patch.gz
 echo "20bdb69527c519ce26d78a80ac2ca1b475d57d99cf186e639b96e46d8df975ae  /tmp/vundeka-frontend-0.6.3-alpha.1.patch.gz" \
@@ -46,13 +80,21 @@ echo "20bdb69527c519ce26d78a80ac2ca1b475d57d99cf186e639b96e46d8df975ae  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.3-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.3-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.3-alpha.1.patch
 
+# Apply 0.6.4 local module system
+cat releases/vundeka-frontend-0.6.4-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.4-alpha.1.patch.gz
+echo "43edeaa53a7797f4d50c79ec8c6f95dceb0b18288e5c66fda36c2bec2f7adf31  /tmp/vundeka-frontend-0.6.4-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.4-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.4-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.4-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
 ## Requirements
 
 - Node.js 20+
-- Python 3.10+ (only for the FastAPI example)
+- Python 3.10+ only for the FastAPI example
 
 ## Verify
 
@@ -60,8 +102,13 @@ cd /tmp/vundeka-source/vundeka-prototype
 npm test
 npm run vundeka:check:website
 npm run vundeka:build:website
+npm run vundeka:check:modules
+npm run vundeka:build:modules
+npm run paxi:check
 ```
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.3 update passes 68 automated tests, website compilation and website build checks. The Node reference API smoke test also succeeds. Live Supabase project verification and real-browser visual QA remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.4 source chain passes **85 automated tests**, the website check/build, the module example check/build, generated JavaScript syntax checks and the legacy PAXI CLI check. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
+
+See [the module guide](docs/MODULES.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
