@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore source and verify frontend
+    name: Restore and verify Vundeka Frontend 0.6.2
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -23,16 +23,29 @@ jobs:
         with:
           node-version: 20
 
-      - name: Restore and verify source archive
+      - name: Restore and verify 0.6.1 baseline
         shell: bash
         run: |
           set -euo pipefail
           cat releases/vundeka-frontend-0.6.1-alpha.1.tar.xz.b64.part-* \
-            | base64 --decode > /tmp/vundeka-frontend.tar.xz
-          echo "8841ad9834f8287fe3fb986b9a4342cac6e2c5e6006af36fd42d53f303d598b6  /tmp/vundeka-frontend.tar.xz" \
+            | base64 --decode > /tmp/vundeka-frontend-0.6.1-alpha.1.tar.xz
+          echo "8841ad9834f8287fe3fb986b9a4342cac6e2c5e6006af36fd42d53f303d598b6  /tmp/vundeka-frontend-0.6.1-alpha.1.tar.xz" \
             | sha256sum --check -
           mkdir -p /tmp/vundeka-source
-          tar -xJf /tmp/vundeka-frontend.tar.xz -C /tmp/vundeka-source
+          tar -xJf /tmp/vundeka-frontend-0.6.1-alpha.1.tar.xz -C /tmp/vundeka-source
+
+      - name: Restore and apply 0.6.2 source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.2-alpha.1.patch.gz.b64.part-* \
+            | base64 --decode > /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz
+          echo "bf24f9b009cb5a463c2a61dc284a86ce990c6c81a7c464af5200a30e64624482  /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz" \
+            | sha256sum --check -
+          gzip --decompress --stdout /tmp/vundeka-frontend-0.6.2-alpha.1.patch.gz \
+            > /tmp/vundeka-frontend-0.6.2-alpha.1.patch
+          patch --directory=/tmp/vundeka-source -p1 \
+            < /tmp/vundeka-frontend-0.6.2-alpha.1.patch
 
       - name: Run automated tests
         working-directory: /tmp/vundeka-source/vundeka-prototype
