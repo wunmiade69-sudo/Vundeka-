@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.9-alpha.1**
+**Vundeka 0.7.0-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.6.9.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.7.0.
 
 ### 0.6.4 — local module system
 
@@ -95,6 +95,16 @@ The Forms source is local JavaScript and its package metadata remains private. A
 
 This milestone does not add a new static type system to .vdk source or remote package installation. TypeScript declarations target JavaScript/TypeScript consumers. Supabase remains optional and is tested with an adapter mock, not a live customer project. The reference backends are examples, not production hosting deployments. See [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md).
 
+## 0.7.0 — Authentication and Application Data Layer
+
+- Added provider-neutral `@vundeka/auth` session lifecycle management with session normalization, sign-in/sign-up/sign-out, token refresh deduplication, auth-state subscriptions and normalized errors.
+- Default Vundeka session storage is memory-only; an application must explicitly inject a store to persist sessions.
+- Added provider-neutral `@vundeka/data` table operations for select, find-one, insert, update, delete and upsert.
+- Update/delete operations require filters unless the caller explicitly opts into `allowAll: true`; database authorization must still be enforced by RLS or a trusted backend.
+- Added an optional bridge for the official Supabase JS v2 Auth client, a runnable integration example, owner-scoped SQL policies and tests.
+
+The milestone provides JavaScript/TypeScript package APIs, not new `.vdk` authentication syntax or a Vundeka-owned identity service. Supabase integration is mock-tested; no live project was configured. See [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -177,6 +187,14 @@ echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.9-alpha.1.patch.gz.SHA256)  
 gzip -dc /tmp/vundeka-frontend-0.6.9-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.9-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.9-alpha.1.patch
 
+# Apply 0.7.0 authentication and application data layer
+cat releases/vundeka-frontend-0.7.0-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.7.0-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.7.0-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.7.0-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.7.0-alpha.1.patch.gz > /tmp/vundeka-frontend-0.7.0-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.7.0-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -203,6 +221,8 @@ npm run vundeka:build:forms
 npm run vundeka:check:network
 npm run vundeka:check:api
 npm run vundeka:check:types
+npm run vundeka:check:auth
+node --test tests/auth.test.js tests/data.test.js
 npm run vundeka:test:python
 node --test tests/http.test.js
 node --test tests/backend-integration.test.js
@@ -215,9 +235,9 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.9 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, optional Supabase adapter updates and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.7.0 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
-See [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+See [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
 
 ### 0.6.6 — function/value modules and Standard Library imports
