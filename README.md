@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka 0.7.1-alpha.1**
+**Vundeka 0.8.0-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.7.1.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.0.
 
 ### 0.6.4 — local module system
 
@@ -115,6 +115,17 @@ The milestone provides JavaScript/TypeScript package APIs, not new `.vdk` authen
 
 This is curated package integration, not an npm resolver or general async language feature. The browser demo uses mock in-memory adapters; production applications must inject real host adapters and enforce authorization on the backend/database. Do not emit secrets into a browser bundle. See [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md).
 
+## 0.8.0 — Local Vundeka Source Package Manager
+
+- Added the `@vundeka/manager` package and `vundeka package create`, `add`, `install`, `remove`, `list` and `verify` commands.
+- Added a Vundeka source package format with explicit package export maps for `.vdk` and `.paxi` files.
+- Added recursive local `file:` dependency installation, deterministic `vundeka.lock.json` records and SHA-256 package integrity checks.
+- Added project-local `vundeka_modules/` installs and a content-addressed `.vundeka/cache/`.
+- Added compiler resolution for declared package exports, including subpaths and transitive package imports.
+- Added protections against undeclared dependencies, modified packages, missing/orphaned lock records, symlinked paths, secret environment files and flat dependency conflicts.
+- Added a runnable sample with `@acme/ui-kit` and transitive `@acme/tokens` packages, documentation and security regression tests.
+
+This is a local-source alpha, not npm or a public registry. Remote downloads, Git/tarball dependencies, lifecycle scripts, JavaScript package execution, package publishing, signatures and multi-version dependency solving are not included. See [the package manager guide](docs/PACKAGES-0.8.0.md).
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -211,6 +222,11 @@ echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.7.1-alpha.1.patch.gz.SHA256)  
 gzip -dc /tmp/vundeka-frontend-0.7.1-alpha.1.patch.gz > /tmp/vundeka-frontend-0.7.1-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.7.1-alpha.1.patch
 
+# Apply 0.8.0 local Vundeka source package manager
+cat releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.b64.part-* | base64 -d > /tmp/vundeka-frontend-0.8.0-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.0-alpha.1.patch.gz" | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.8.0-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.0-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.8.0-alpha.1.patch
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -240,6 +256,7 @@ npm run vundeka:check:types
 npm run vundeka:check:config
 npm run vundeka:check:language
 npm run vundeka:build:auth-data
+npm run vundeka:test:packages
 npm run vundeka:check:auth
 node --test tests/auth.test.js tests/data.test.js
 npm run vundeka:test:python
@@ -254,9 +271,9 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.7.1 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.8.0 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
-See [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
 
 ### 0.6.6 — function/value modules and Standard Library imports
