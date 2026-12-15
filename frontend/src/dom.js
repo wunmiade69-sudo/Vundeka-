@@ -435,10 +435,10 @@ export function createDOMRenderer(options = {}) {
     throw new TypeError("A browser document is required");
   }
   const onError = typeof options.onError === "function" ? options.onError : () => {};
-  let boundaryErrors = new Map();
 
   return Object.freeze({
     mount({ component, root, props = {} } = {}) {
+      let boundaryErrors = new Map();
       if (typeof component !== "function") {
         throw new TypeError("DOM components must be functions that return a virtual node or Element");
       }
