@@ -118,6 +118,10 @@ test("Chromium verifies form validation, reactive identity, themes and advanced 
     assert.equal(await security.evaluate(element => element.open), true);
     await privacy.locator("summary").click();
     assert.equal(await privacy.evaluate(element => element.open), true);
+    await page.waitForFunction(() => {
+      const security = document.querySelector("#account-accordion details[data-vdk-key='security']");
+      return security && security.open === false;
+    });
     assert.equal(await security.evaluate(element => element.open), false);
 
     const openHelp = page.getByRole("button", { name: "Open help" });
