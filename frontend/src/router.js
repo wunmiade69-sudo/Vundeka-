@@ -253,7 +253,10 @@ export function createRouter(options = {}) {
       catch { throw new TypeError("Invalid navigation target"); }
       const currentOrigin = new URL(windowRef.location.href).origin;
       if (parsed.origin !== currentOrigin) throw new Error("External URLs cannot be resolved by the Vundeka router");
-      const path = stripBase(basePath, parsed.pathname);
+      // Root-relative targets are application paths. Browser location URLs carry
+      // the deployment base and are stripped before matching.
+      const isAppPath = to.startsWith("/") && !to.startsWith("//");
+      const path = isAppPath ? normalizePath(parsed.pathname) : stripBase(basePath, parsed.pathname);
       location = {
         path,
         fullPath: path + parsed.search + parsed.hash,
