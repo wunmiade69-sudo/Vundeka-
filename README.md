@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka 0.8.2-alpha.1**
+**Vundeka 0.8.3-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.2.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.3.
 
 ### 0.6.4 — local module system
 
@@ -147,6 +147,18 @@ The domain core accepts trusted `issuer` and `subject` claims from an upstream i
 
 See the [Registry Identity guide](docs/REGISTRY-IDENTITY-0.8.2.md).
 
+## 0.8.3 — Registry Authentication and API Service
+
+- Added strict RS256/JWKS identity-token verification with pinned HTTPS issuer, audience and JWKS endpoint, claim validation, bounded JWKS fetching and key rotation.
+- Added protected Node.js HTTP endpoints for publisher onboarding, namespace creation, membership and role management, ownership transfer, scoped publisher credentials and audit reads.
+- Added an asynchronous PostgreSQL repository adapter with serializable transactions, rollback, bounded retry for serialization/deadlock failures and stable persistence error mapping.
+- Added bounded request parsing, path/query validation, security headers, request IDs, explicit request/header/keep-alive timeouts and a reference rate limiter.
+- Updated the OpenAPI contract, TypeScript declarations, example server and integration/security tests.
+
+The reference API has no live identity-provider configuration or deployed database. The PostgreSQL adapter is tested with a SQL-pool test double, not a live database. The included rate limiter is process-local and must be replaced with a shared limiter before multi-instance deployment. Package publishing, uploads, artifact hosting, catalogue search and remote installation remain disabled; the compiler stays offline.
+
+See the [Registry Authentication and API guide](docs/REGISTRY-AUTH-API-0.8.3.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -260,6 +272,12 @@ cat releases/vundeka-frontend-0.8.2-alpha.1.patch.gz.b64.part-* | base64 -d > /t
 echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.2-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.2-alpha.1.patch.gz" | sha256sum -c -
 gzip -dc /tmp/vundeka-frontend-0.8.2-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.2-alpha.1.patch
 patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.2-alpha.1.patch
+
+# Apply 0.8.3 registry authentication and API service
+cat releases/vundeka-frontend-0.8.3-alpha.1.patch.gz.b64.part-* | base64 -d > /tmp/vundeka-frontend-0.8.3-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.3-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.3-alpha.1.patch.gz" | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.8.3-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.3-alpha.1.patch
+patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.3-alpha.1.patch
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -291,6 +309,9 @@ npm run vundeka:check:language
 npm run vundeka:build:auth-data
 npm run vundeka:test:packages
 npm run vundeka:test:registry-identity
+npm run vundeka:check:registry-api
+npm run vundeka:test:registry
+node --test tests/registry-contract.test.js
 npm run vundeka:check:auth
 node --test tests/auth.test.js tests/data.test.js
 npm run vundeka:test:python
@@ -305,7 +326,7 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.8.2 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core with a PostgreSQL reference schema, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.8.3 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core, RS256/JWKS identity verification, a protected HTTP API and asynchronous PostgreSQL adapter, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
 See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
