@@ -2,6 +2,7 @@ import { h, Fragment, isVNode } from "./vdom.js";
 import { useEffect, useState } from "./hooks.js";
 
 const ERROR_BOUNDARY = Symbol.for("vundeka.error-boundary");
+const ASYNC_COMPONENT = Symbol.for("vundeka.async-component");
 
 function renderable(value, label) {
   if (value === null || value === undefined || typeof value === "boolean") {
@@ -135,8 +136,9 @@ export function createAsyncComponent(loader, options = {}) {
     }, "Loading…"), "Async component loading fallback");
   }
 
-  Object.defineProperty(AsyncComponent, "displayName", {
-    value: options.name ?? "AsyncComponent"
+  Object.defineProperties(AsyncComponent, {
+    displayName: { value: options.name ?? "AsyncComponent" },
+    [ASYNC_COMPONENT]: { value: true }
   });
   return AsyncComponent;
 }
@@ -164,4 +166,8 @@ export function renderBoundaryFallback(fallback, payload, documentRef) {
     "Error boundary fallback"
   );
   return result;
+}
+
+export function isAsyncComponent(component) {
+  return typeof component === "function" && component[ASYNC_COMPONENT] === true;
 }
