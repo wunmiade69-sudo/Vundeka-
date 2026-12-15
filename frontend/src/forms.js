@@ -212,6 +212,15 @@ export function createForm(options = {}) {
     const parts = pathParts(name);
     const field = fields.get(name);
     const normalized = field?.normalize ? field.normalize(nextValue, { name, form: api }) : nextValue;
+    validationController?.abort();
+    validationController = null;
+    validationVersion += 1;
+    for (const activeField of fields.values()) {
+      activeField.controller?.abort();
+      activeField.controller = null;
+      activeField.validationVersion += 1;
+    }
+    validating.clear();
     values = setPath(values, parts, normalized);
     if (errors.has(name)) errors.delete(name);
     if (formError) formError = null;
@@ -307,6 +316,12 @@ export function createForm(options = {}) {
     const controller = new AbortController();
     validationController = controller;
     const version = ++validationVersion;
+    for (const field of fields.values()) {
+      field.controller?.abort();
+      field.controller = null;
+      field.validationVersion += 1;
+    }
+    validating.clear();
     for (const name of fields.keys()) validating.add(name);
     notify("validate-start");
 
