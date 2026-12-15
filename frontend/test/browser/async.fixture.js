@@ -9,7 +9,9 @@ window.__asyncChildLifecycle = [];
 const AsyncPanel = createAsyncComponent(({ attempt, signal }) => {
   window.__loaderAttempts = attempt + 1;
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-  if (attempt === 0) return Promise.reject(new Error("Module download failed"));
+  if (attempt === 0) return new Promise((resolve, reject) => {
+    setTimeout(() => reject(new Error("Module download failed")), 150);
+  });
   return Promise.resolve({
     default: ({ children }) => h("section", { id: "async-loaded" }, children)
   });
