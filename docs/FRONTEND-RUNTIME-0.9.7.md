@@ -45,7 +45,7 @@ const view = createDOMRenderer().mount({
 
 The default loading UI is a polite status message. The default error UI is an alert. A custom `loading` or `error` option may be a VNode, DOM node, text value, or callback that returns one of those values. The error callback receives `{ error, retry, props, attempt }`; the loading callback receives `{ props, attempt, retry }`.
 
-A positive `timeoutMs` (or `timeout`) fails the load after the configured number of milliseconds. It must be between 1 and 600000 milliseconds; zero disables the timeout. When the load succeeds, the loaded component receives the original props and children. DOM children are forwarded as opaque nodes so they are not parsed as HTML or recreated as strings.
+A positive `timeoutMs` (or `timeout`) fails the load after the configured number of milliseconds. It must be between 1 and 600000 milliseconds; zero disables the timeout. When the load succeeds, the loaded component receives the original props and children. Vundeka virtual-node children remain uninstantiated while the loading or error fallback is visible; they are only rendered after the module resolves. This prevents child effects from running against detached DOM. Explicit DOM-node children are forwarded as opaque nodes, not parsed as HTML.
 
 ### Cancellation
 
@@ -74,7 +74,7 @@ function DashboardRegion() {
 }
 ```
 
-The fallback callback receives `{ error, reset, resetKey }`. It may return a VNode, DOM node, text or null. When a boundary catches an error, the renderer rolls back the component-instance draft for that subtree, preserves the previously committed outer tree, and commits the fallback. The error is reported through the renderer's `onError(error, context)` callback with phase `boundary-render`.
+The fallback callback receives `{ error, reset, resetKey }`. It may return a VNode, DOM node, text or null. Boundary state is owned by each mounted renderer instance, so multiple applications using the same renderer factory cannot leak errors into each other. When a boundary catches an error, the renderer rolls back the component-instance draft for that subtree, preserves the previously committed outer tree, and commits the fallback. The error is reported through the renderer's `onError(error, context)` callback with phase `boundary-render`.
 
 Call `reset()` from a user interaction to clear the cached boundary error and retry rendering. Changing `resetKey` also clears the prior error and retries on the next render. The optional `onReset` callback runs after a successful explicit reset request.
 
