@@ -137,7 +137,7 @@ The registry design and API contract are included in the restored 0.8.1 source t
 
 ## 0.8.1 — Registry architecture design
 
-The 0.8.1 architecture milestone defines the future registry trust model, scoped package identity, immutable package-version metadata, digest-addressed artifacts, publisher authorization, staged uploads, quarantine validation, read APIs and package lifecycle. It includes an OpenAPI contract, JSON Schemas and standalone contract tests in `docs/REGISTRY-ARCHITECTURE-0.8.1.md` and `docs/registry/openapi.v1.json`.
+The 0.8.1 architecture milestone defines the future registry trust model, scoped package identity, immutable package-version metadata, digest-addressed artifacts, publisher authorization, staged uploads, quarantine validation, read APIs and package lifecycle. It includes an [architecture specification](docs/REGISTRY-ARCHITECTURE-0.8.1.md), [API contract](docs/REGISTRY-API-0.8.1.md), [OpenAPI 3.1 document](docs/registry/openapi.v1.json), [JSON Schemas](docs/registry/schemas/) and [standalone contract tests](tests/registry-contract.test.js).
 
 **This is an architecture/design deliverable, not a running registry.** Vundeka 0.8.0 remains the latest executable package-manager release. Its compiler remains offline and supports local `file:` dependencies only. Publisher accounts, remote upload/download, signatures, registry hosting and remote dependency resolution remain future implementation work.
 
