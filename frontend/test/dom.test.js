@@ -7,7 +7,37 @@ function createFakeDocument() {
   function createNode(nodeType = 1) {
     return {
       nodeType, ownerDocument: documentRef, parentNode: null, children: [],
-      id: "", textContent: "",
+      id: "", textContent: "", nodeName: nodeType === 3 ? "#text" : "DIV",
+      namespaceURI: "http://www.w3.org/1999/xhtml",
+      _attributes: new Map(),
+      _events: new Map(),
+      get attributes() { return [...this._attributes].map(([name, value]) => ({ name, value })); },
+      setAttribute(name, value) { this._attributes.set(name, String(value)); },
+      getAttribute(name) { return this._attributes.has(name) ? this._attributes.get(name) : null; },
+      removeAttribute(name) { this._attributes.delete(name); },
+      addEventListener(type, handler) {
+        if (!this._events.has(type)) this._events.set(type, new Set());
+        this._events.get(type).add(handler);
+      },
+      removeEventListener(type, handler) { this._events.get(type)?.delete(handler); },
+      insertBefore(child, reference) {
+        if (child === reference) return child;
+        if (child.parentNode) child.parentNode.removeChild(child);
+        const index = reference === null ? this.children.length : this.children.indexOf(reference);
+        if (index < 0) throw new Error("Reference node is not a child");
+        child.parentNode = this;
+        this.children.splice(index, 0, child);
+        return child;
+      },
+      replaceChild(next, previous) {
+        const index = this.children.indexOf(previous);
+        if (index < 0) throw new Error("Node is not a child");
+        if (next.parentNode) next.parentNode.removeChild(next);
+        this.children[index] = next;
+        next.parentNode = this;
+        previous.parentNode = null;
+        return previous;
+      },
       appendChild(child) {
         if (child.parentNode) child.parentNode.removeChild(child);
         child.parentNode = this;
@@ -37,8 +67,18 @@ function createFakeDocument() {
       }
     };
   }
-  documentRef.createElement = () => createNode(1);
-  documentRef.createTextNode = () => createNode(3);
+  documentRef.createElement = tag => {
+    const element = createNode(1);
+    element.nodeName = String(tag).toUpperCase();
+    element.style = { setProperty(name, value) { element._style ??= new Map(); element._style.set(name, value); } };
+    return element;
+  };
+  documentRef.createTextNode = value => {
+    const node = createNode(3);
+    node.nodeValue = String(value);
+    node.textContent = String(value);
+    return node;
+  };
   return { documentRef, createNode };
 }
 
@@ -100,7 +140,7 @@ test("DOM renderer preserves focus and text selection by stable element ID", () 
   input.setSelectionRange(2, 4, "forward");
   handle.update({ value: "hello!" });
   const replacement = handle.element.children[0];
-  assert.notEqual(replacement, input);
+  assert.equal(replacement, input);
   assert.equal(documentRef.activeElement, replacement);
   assert.equal(replacement.selectionStart, 2);
   assert.equal(replacement.selectionEnd, 4);
@@ -122,7 +162,57 @@ test("DOM renderer rejects invalid component results and roots", () => {
   const { documentRef, createNode } = createFakeDocument();
   const renderer = createDOMRenderer({ document: documentRef });
   const root = createNode();
-  assert.throws(() => renderer.mount({ root, component: () => "not an element" }), /one DOM Element/);
+  assert.throws(() => renderer.mount({ root, component: () => "not an element" }), /virtual node or DOM root/);
   assert.throws(() => renderer.mount({ root: {}, component: () => createNode() }), /mount root/);
   assert.throws(() => createDOMRenderer({ document: null }), /document is required/);
+});
+
+
+test("keyed DOM children are moved without replacing their node identities", () => {
+  const { documentRef, createNode } = createFakeDocument();
+  const root = createNode();
+  const handle = createDOMRenderer({ document: documentRef }).mount({
+    root,
+    props: { order: ["a", "b", "c"] },
+    component: ({ order }) => {
+      const list = documentRef.createElement("ul");
+      for (const key of order) {
+        const item = documentRef.createElement("li");
+        item.setAttribute("data-vdk-key", key);
+        item.textContent = key;
+        list.appendChild(item);
+      }
+      return list;
+    }
+  });
+
+  const originalB = handle.element.children[1];
+  handle.update({ order: ["c", "b", "a"] });
+  assert.deepEqual(handle.element.children.map(item => item.textContent), ["c", "b", "a"]);
+  assert.equal(handle.element.children[1], originalB);
+  handle.dispose();
+});
+
+test("duplicate sibling keys are rejected without corrupting the mounted tree", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("div");
+  const handle = createDOMRenderer({ document: documentRef }).mount({
+    root,
+    props: { keys: ["a", "b"] },
+    component: ({ keys }) => {
+      const list = documentRef.createElement("ul");
+      for (const key of keys) {
+        const item = documentRef.createElement("li");
+        item.setAttribute("data-vdk-key", key);
+        item.textContent = key;
+        list.appendChild(item);
+      }
+      return list;
+    }
+  });
+  const originalRoot = handle.element;
+  assert.throws(() => handle.update({ keys: ["a", "a"] }), /Duplicate sibling key/);
+  assert.equal(handle.element, originalRoot);
+  assert.deepEqual(handle.element.children.map(item => item.textContent), ["a", "b"]);
+  handle.dispose();
 });

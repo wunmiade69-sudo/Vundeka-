@@ -9,3 +9,4 @@ export {
   Badge, Alert, TextField, SelectField, Divider, Avatar, Skeleton,
   EmptyState, Stat, Table, VundekaUI
 } from "./ui.js";
+export { h, Fragment, text, isVNode } from "./vdom.js";

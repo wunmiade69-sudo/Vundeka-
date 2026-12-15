@@ -1,0 +1,59 @@
+const eventTables = new WeakMap();
+
+function normalizeOptions(options) {
+  if (options === undefined || options === null || typeof options === "boolean") return options ?? false;
+  if (typeof options !== "object") throw new TypeError("Event options must be a boolean or object");
+  return { capture: options.capture === true, once: options.once === true, passive: options.passive === true };
+}
+
+export function bindDOMEvent(element, type, handler, options = false) {
+  if (!element || typeof element.addEventListener !== "function") {
+    throw new TypeError("Event target must be a DOM EventTarget");
+  }
+  if (typeof type !== "string" || !/^[a-z][a-z0-9:-]*$/i.test(type)) {
+    throw new TypeError("Event type must be a valid DOM event name");
+  }
+  if (typeof handler !== "function") throw new TypeError("Event handler must be a function");
+
+  const normalized = normalizeOptions(options);
+  let table = eventTables.get(element);
+  if (!table) {
+    table = new Map();
+    eventTables.set(element, table);
+  }
+
+  const previous = table.get(type);
+  if (previous) element.removeEventListener(type, previous.handler, previous.options);
+  element.addEventListener(type, handler, normalized);
+  table.set(type, { handler, options: normalized });
+  return () => {
+    const active = eventTables.get(element)?.get(type);
+    if (!active || active.handler !== handler) return;
+    element.removeEventListener(type, active.handler, active.options);
+    eventTables.get(element).delete(type);
+  };
+}
+
+/** Keep event bindings created through bindDOMEvent in sync during DOM reconciliation. */
+export function syncDOMEvents(current, desired) {
+  if (!current || typeof current.addEventListener !== "function") return;
+  const previousTable = eventTables.get(current) ?? new Map();
+  const nextTable = desired ? eventTables.get(desired) ?? new Map() : new Map();
+
+  for (const [type, previous] of previousTable) {
+    const next = nextTable.get(type);
+    if (!next || next.handler !== previous.handler || next.options !== previous.options) {
+      current.removeEventListener(type, previous.handler, previous.options);
+    }
+  }
+
+  for (const [type, next] of nextTable) {
+    const previous = previousTable.get(type);
+    if (!previous || previous.handler !== next.handler || previous.options !== next.options) {
+      current.addEventListener(type, next.handler, next.options);
+    }
+  }
+
+  if (nextTable.size) eventTables.set(current, new Map(nextTable));
+  else eventTables.delete(current);
+}

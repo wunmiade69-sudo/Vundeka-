@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.4-alpha.1
+# Vundeka Frontend Runtime — 0.9.4-alpha.2
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -152,14 +152,43 @@ The source-first frontend runtime includes a small DOM renderer and an accessibl
     });
     await app.mount();
 
-\`createDOMRenderer\` accepts a component function returning one DOM Element. It replaces that root element when props change and preserves focus/selection for controls with stable IDs. It is intentionally a full-root renderer: it does not reconcile child trees, implement a virtual DOM, or provide SSR/hydration.
+\`createDOMRenderer\` accepts a component function returning one DOM Element. It replaces that root element when props change and preserves focus/selection for controls with stable IDs. It accepts Vundeka virtual nodes built with `h()` and reconciles nested children by type and stable sibling keys. Keyed nodes are moved rather than recreated, preserving identity and native control state. Legacy components returning DOM Elements also receive recursive keyed DOM reconciliation. This is a client-side virtual DOM renderer; SSR and hydration are not included.
 
 ### Starter components
 
 The UI module exports \`Button\`, \`Card\`, \`Stack\`, \`Inline\`, \`Grid\`, \`Container\`, \`Heading\`, \`Text\`, \`Badge\`, \`Alert\`, \`TextField\`, \`SelectField\`, \`Divider\`, \`Avatar\`, \`Skeleton\`, \`EmptyState\`, \`Stat\`, and \`Table\`, plus the frozen \`VundekaUI\` namespace.
 
-Load \`@vundeka/frontend/ui.css\` once in a CSS-aware bundler, or link the stylesheet from your application. The components use semantic elements, text-node children, bounded data attributes, labelled form controls and explicit ARIA relationships. Form controls require stable IDs so focus and selection can survive reactive root replacement.
+Load \`@vundeka/frontend/ui.css\` once in a CSS-aware bundler, or link the stylesheet from your application. Virtual nodes may compose native tags, function components and `Fragment`. Sibling keys must be unique and stable. The reconciler validates keys before applying a render, patches text/attributes/properties, synchronizes events created through the UI library, and moves keyed nodes in place. The components use semantic elements, text-node children, bounded data attributes, labelled form controls and explicit ARIA relationships. Form controls require stable IDs so focus and selection can survive reactive root replacement.
 
 ### Application mount lifecycle
 
 Register an \`app.onMount(callback)\` hook before mounting (including from a plugin). The callback runs after the initial route has rendered. It may return a synchronous or asynchronous cleanup function; the runtime executes cleanups in reverse registration order on unmount or failed mounting. Hook registrations remain active if the app is mounted again.
+
+
+### Virtual nodes and keyed rendering
+
+    import { createDOMRenderer, h, Fragment } from "@vundeka/frontend";
+
+    function TodoList({ items, onToggle }) {
+      return h("ul", { className: "todo-list" },
+        items.map(item => h("li", { key: item.id, className: item.done ? "done" : "" },
+          h("button", {
+            type: "button",
+            onClick: () => onToggle(item.id)
+          }, item.label)
+        ))
+      );
+    }
+
+    const renderer = createDOMRenderer({ document });
+    const view = await mountReactiveComponent({
+      renderer,
+      component: TodoList,
+      root: document.querySelector("#todos"),
+      state,
+      bindings: {
+        items: { store: "todos", select: value => value.items }
+      }
+    });
+
+Use stable keys for dynamic siblings. A key is scoped to its immediate sibling list; duplicates in a list are rejected before the current mounted tree is mutated. Unkeyed children are matched in order by compatible node type. Function components receive rendered DOM children and may return either a Vundeka virtual node or a DOM Element. Strings become text nodes; raw HTML injection is not supported. The \`Fragment\` helper groups multiple children without requiring application code to manage the fragment host.

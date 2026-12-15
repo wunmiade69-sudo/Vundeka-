@@ -1,3 +1,4 @@
+import { bindDOMEvent } from "./dom-events.js";
 const SPACING = /^(?:0|(?:\d+(?:\.\d+)?)(?:px|rem|em|%))$/;
 const FIELD_TYPES = new Set(["text", "email", "password", "search", "tel", "url", "number", "date"]);
 const TONES = new Set(["neutral", "info", "success", "warning", "danger"]);
@@ -50,6 +51,11 @@ function common(element, props, skip = []) {
   }
   for (const key of ["id", "title", "role", "lang", "dir"]) {
     if (!skip.includes(key) && props[key] !== undefined) element.setAttribute(key, String(props[key]));
+  }
+  if (props.key !== undefined && props.key !== null) {
+    const key = String(props.key);
+    if (!key) throw new TypeError("key must not be empty");
+    element.setAttribute("data-vdk-key", key);
   }
   if (props.ariaLabel !== undefined) element.setAttribute("aria-label", String(props.ariaLabel));
   if (props.tabIndex !== undefined) {
@@ -127,7 +133,7 @@ export function Button(props = {}) {
     element.appendChild(spinner);
   }
   children(doc, element, props.loadingText ?? props.children);
-  if (props.onClick) element.addEventListener("click", props.onClick);
+  if (props.onClick) bindDOMEvent(element, "click", props.onClick);
   return element;
 }
 
@@ -257,7 +263,7 @@ export function TextField(props = {}) {
   const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
   if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
   if (props.error !== undefined && props.error !== null && props.error !== "") input.setAttribute("aria-invalid", "true");
-  if (props.onChange) input.addEventListener("input", event => props.onChange(event.currentTarget.value, event));
+  if (props.onChange) bindDOMEvent(input, "input", event => props.onChange(event.currentTarget.value, event));
   wrapper.insertBefore(input, wrapper.children[1] ?? null);
   common(wrapper, props, ["id"]);
   return wrapper;
@@ -301,7 +307,7 @@ export function SelectField(props = {}) {
   const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
   if (ids.length) select.setAttribute("aria-describedby", ids.join(" "));
   if (props.error !== undefined && props.error !== null && props.error !== "") select.setAttribute("aria-invalid", "true");
-  if (props.onChange) select.addEventListener("change", event => props.onChange(event.currentTarget.value, event));
+  if (props.onChange) bindDOMEvent(select, "change", event => props.onChange(event.currentTarget.value, event));
   wrapper.insertBefore(select, wrapper.children[1] ?? null);
   common(wrapper, props, ["id"]);
   return wrapper;
