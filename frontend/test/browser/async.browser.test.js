@@ -60,13 +60,16 @@ test("Chromium verifies async loading, retry, DOM child forwarding and error-bou
     await page.waitForFunction(() => window.__vundekaAsyncReady === true);
 
     assert.equal(await page.getByRole("status").textContent(), "Loading module");
+    assert.deepEqual(await page.evaluate(() => window.__asyncChildLifecycle), []);
     await page.getByRole("button", { name: /Retry: Module download failed/ }).waitFor();
     assert.equal(await page.locator("#boundary-retry").isVisible(), true);
+    assert.deepEqual(await page.evaluate(() => window.__asyncChildLifecycle), []);
 
     await page.locator("#async-retry").click();
     await page.locator("#async-loaded").waitFor();
     assert.equal(await page.locator("#async-loaded").textContent(), "Loaded component child");
     assert.equal(await page.evaluate(() => window.__loaderAttempts), 2);
+    assert.deepEqual(await page.evaluate(() => window.__asyncChildLifecycle), ["mounted"]);
 
     await page.locator("#boundary-retry").click();
     await page.locator("#boundary-recovered").waitFor();
@@ -75,6 +78,7 @@ test("Chromium verifies async loading, retry, DOM child forwarding and error-bou
 
     await page.evaluate(() => window.__vundekaAsyncView.dispose());
     assert.equal(await page.locator("#app").textContent(), "");
+    assert.deepEqual(await page.evaluate(() => window.__asyncChildLifecycle), ["mounted", "unmounted"]);
     await page.close();
   } finally {
     if (browser) await browser.close();
