@@ -59,10 +59,8 @@ export async function mountReactiveComponent(options = {}) {
     return Object.freeze({ ...baseProps, ...values });
   }
 
-  function requestUpdate() {
-    if (disposed) return Promise.resolve();
-    updatePending = true;
-    if (!handle || updating) return updateTask;
+  function drainUpdates() {
+    if (disposed || !handle || updating || !updatePending) return updateTask;
 
     updating = true;
     updateTask = (async () => {
@@ -79,10 +77,16 @@ export async function mountReactiveComponent(options = {}) {
         }
       } finally {
         updating = false;
-        if (updatePending && !disposed) void requestUpdate();
+        if (updatePending && !disposed) void drainUpdates();
       }
     })();
     return updateTask;
+  }
+
+  function requestUpdate() {
+    if (disposed) return Promise.resolve();
+    updatePending = true;
+    return drainUpdates();
   }
 
   try {
@@ -120,10 +124,11 @@ export async function mountReactiveComponent(options = {}) {
       unsubscribe.push(stop);
     }
 
+    lastProps = buildProps();
     const mounted = await renderer.mount({
       component,
       root,
-      props: buildProps(),
+      props: lastProps,
       state
     });
 
@@ -133,7 +138,7 @@ export async function mountReactiveComponent(options = {}) {
     }
 
     handle = mounted;
-    await requestUpdate();
+    if (updatePending) await drainUpdates();
 
     return Object.freeze({
       setProps(nextProps) {
@@ -143,7 +148,7 @@ export async function mountReactiveComponent(options = {}) {
         return requestUpdate();
       },
       flush() {
-        return requestUpdate();
+        return drainUpdates();
       },
       dispose: async () => {
         if (disposed) return;
