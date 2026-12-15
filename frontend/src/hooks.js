@@ -251,6 +251,29 @@ export function createComponentRuntime(options = {}) {
     }
   }
 
+  function checkpoint() {
+    if (!pass) throw new Error("A component render is required for a runtime checkpoint");
+    return {
+      nextInstances: new Map(pass.nextInstances),
+      drafts: new Map(pass.drafts),
+      hookTypes: new Map(pass.hookTypes)
+    };
+  }
+
+  function rollback(snapshot) {
+    if (!pass || !snapshot ||
+        !(snapshot.nextInstances instanceof Map) ||
+        !(snapshot.drafts instanceof Map) ||
+        !(snapshot.hookTypes instanceof Map)) {
+      throw new TypeError("Invalid component runtime checkpoint");
+    }
+    pass = {
+      nextInstances: new Map(snapshot.nextInstances),
+      drafts: new Map(snapshot.drafts),
+      hookTypes: new Map(snapshot.hookTypes)
+    };
+  }
+
   function abort() {
     pass = null;
   }
@@ -266,6 +289,8 @@ export function createComponentRuntime(options = {}) {
   const api = Object.freeze({
     begin,
     renderComponent,
+    checkpoint,
+    rollback,
     commit,
     abort,
     dispose,
