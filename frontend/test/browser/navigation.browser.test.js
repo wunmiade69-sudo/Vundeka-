@@ -77,6 +77,9 @@ test("Chromium verifies reactive DOM updates and route-aware anchor navigation",
     });
     await page.getByRole("button", { name: "Reorder items" }).click();
     await page.waitForFunction(() =>
+      window.__vundekaFixture.profileStore.getState().items[0].id === "c"
+    );
+    await page.waitForFunction(() =>
       [...document.querySelectorAll("#keyed-list li")].map(node => node.textContent).join(",") === "Gamma,Beta,Alpha"
     );
     assert.equal(await page.evaluate(() =>

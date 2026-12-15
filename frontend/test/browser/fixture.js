@@ -216,5 +216,6 @@ window.__vundekaFixture = {
   app,
   router,
   store,
+  profileStore,
   get listenerCount() { return store.listenerCount; }
 };
