@@ -34,7 +34,7 @@ function nextSlot(kind, create) {
 }
 
 function updateState(runtime, instance, index, action) {
-  if (runtime.disposed || !instance.mounted || runtime.instances.get(instance.id) !== instance) return;
+  if (runtime.isDisposed || !instance.mounted || !runtime.hasInstance(instance)) return;
   if (activeFrame?.runtime === runtime) {
     throw new Error("A component cannot update state while rendering");
   }
@@ -270,6 +270,7 @@ export function createComponentRuntime(options = {}) {
     abort,
     dispose,
     schedule,
+    hasInstance(instance) { return instances.get(instance.id) === instance; },
     get isDisposed() { return disposed; },
     get componentCount() { return instances.size; }
   });
