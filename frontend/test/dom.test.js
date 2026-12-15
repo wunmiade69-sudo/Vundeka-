@@ -297,19 +297,19 @@ test("failed reconciliation restores managed event handlers without duplicating 
     root, component: App, props: { next: false }
   });
   const originalButton = view.element;
-  const originalReplaceChild = originalButton.replaceChild.bind(originalButton);
+  const originalInsertBefore = originalButton.insertBefore.bind(originalButton);
   let injected = false;
-  originalButton.replaceChild = (next, previous) => {
+  originalButton.insertBefore = (next, reference) => {
     if (!injected) {
       injected = true;
-      throw new Error("injected child replacement failure");
+      throw new Error("injected child insertion failure");
     }
-    return originalReplaceChild(next, previous);
+    return originalInsertBefore(next, reference);
   };
 
   assert.throws(
     () => view.update({ next: true }),
-    /injected child replacement failure/
+    /injected child insertion failure/
   );
   assert.equal(view.element, originalButton);
   assert.equal(originalButton.textContent, "before");
@@ -321,7 +321,7 @@ test("failed reconciliation restores managed event handlers without duplicating 
   assert.equal(oldClicks, 1);
   assert.equal(newClicks, 0);
 
-  originalButton.replaceChild = originalReplaceChild;
+  originalButton.insertBefore = originalInsertBefore;
   view.update({ next: true });
   assert.equal(originalButton.textContent, "after");
   assert.equal(originalButton._events.get("click")?.size ?? 0, 1);
