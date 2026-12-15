@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.8-alpha.1
+# Vundeka Frontend Runtime — 0.9.9-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -337,3 +337,12 @@ These features do not introduce concurrent rendering, SSR, hydration or automati
 Async components may now declare `loadKey(props)` when the loaded resource depends on props. The loader receives that value as `resourceKey`. When the value changes, Vundeka aborts the previous load, renders the loading fallback and starts a replacement request. Results from an obsolete request are ignored. Ordinary prop updates do not reload a module while the resource key remains equal under `Object.is`.
 
 See the [0.9.8 runtime hardening guide](../docs/FRONTEND-RUNTIME-0.9.8.md).
+
+
+## 0.9.9.1 — DOM transaction safety
+
+The DOM renderer now snapshots the previously committed DOM tree, reflected form properties and renderer-managed event listeners before applying a commit. If a DOM mutation fails partway through reconciliation, Vundeka restores the original nodes, order, attributes, properties, event bindings and focus/selection before rethrowing the original error. Raw DOM nodes used as VNodes are staged behind placeholders and moved only during the commit phase.
+
+Subtrees removed or replaced by a successful commit have renderer-managed event listeners released after the commit succeeds. Disposing a mounted view also releases listeners from its owned root subtree.
+
+See the [0.9.9.1 transaction safety guide](../docs/FRONTEND-RUNTIME-0.9.9.1.md).

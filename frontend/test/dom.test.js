@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDOMRenderer } from "../src/dom.js";
+import { h } from "../src/vdom.js";
 
 function createFakeDocument() {
   const documentRef = { activeElement: null };
@@ -229,3 +230,107 @@ test("duplicate sibling keys are rejected without corrupting the mounted tree", 
   assert.deepEqual(handle.element.children.map(item => item.textContent), ["a", "b"]);
   handle.dispose();
 });
+
+
+test("failed nested DOM reconciliation restores attributes, text and node identity", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  const renderer = createDOMRenderer({ document: documentRef });
+
+  function App({ version }) {
+    const section = documentRef.createElement("section");
+    section.setAttribute("data-version", version);
+    const label = documentRef.createElement("span");
+    label.setAttribute(version === "one" ? "data-old" : "data-new", version);
+    label.textContent = version;
+    section.appendChild(label);
+    return section;
+  }
+
+  const view = renderer.mount({ root, component: App, props: { version: "one" } });
+  const originalSection = view.element;
+  const originalLabel = originalSection.children[0];
+  const originalSetAttribute = originalLabel.setAttribute.bind(originalLabel);
+  let injected = false;
+  originalLabel.setAttribute = (name, value) => {
+    if (!injected && name === "data-new") {
+      injected = true;
+      throw new Error("injected DOM write failure");
+    }
+    return originalSetAttribute(name, value);
+  };
+
+  assert.throws(
+    () => view.update({ version: "two" }),
+    /injected DOM write failure/
+  );
+
+  assert.equal(view.element, originalSection);
+  assert.equal(root.children[0], originalSection);
+  assert.equal(originalSection.getAttribute("data-version"), "one");
+  assert.equal(originalLabel.getAttribute("data-old"), "one");
+  assert.equal(originalLabel.getAttribute("data-new"), null);
+  assert.equal(originalLabel.textContent, "one");
+
+  originalLabel.setAttribute = originalSetAttribute;
+  view.update({ version: "three" });
+  assert.equal(originalSection.getAttribute("data-version"), "three");
+  assert.equal(originalLabel.textContent, "three");
+  view.dispose();
+});
+
+test("failed reconciliation restores managed event handlers without duplicating listeners", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  let oldClicks = 0;
+  let newClicks = 0;
+  const oldHandler = () => { oldClicks += 1; };
+  const newHandler = () => { newClicks += 1; };
+
+  function App({ next }) {
+    return h("button", {
+      onClick: next ? newHandler : oldHandler
+    }, next ? h("span", {}, "after") : "before");
+  }
+
+  const view = createDOMRenderer({ document: documentRef }).mount({
+    root, component: App, props: { next: false }
+  });
+  const originalButton = view.element;
+  const originalInsertBefore = originalButton.insertBefore.bind(originalButton);
+  let injected = false;
+  originalButton.insertBefore = (next, reference) => {
+    if (!injected) {
+      injected = true;
+      throw new Error("injected child insertion failure");
+    }
+    return originalInsertBefore(next, reference);
+  };
+
+  assert.throws(
+    () => view.update({ next: true }),
+    /injected child insertion failure/
+  );
+  assert.equal(view.element, originalButton);
+  assert.equal(originalButton.textContent, "before");
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 1);
+
+  for (const listener of originalButton._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: originalButton, target: originalButton });
+  }
+  assert.equal(oldClicks, 1);
+  assert.equal(newClicks, 0);
+
+  originalButton.insertBefore = originalInsertBefore;
+  view.update({ next: true });
+  assert.equal(originalButton.textContent, "after");
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 1);
+  for (const listener of originalButton._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: originalButton, target: originalButton });
+  }
+  assert.equal(oldClicks, 1);
+  assert.equal(newClicks, 1);
+
+  view.dispose();
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 0);
+});;
