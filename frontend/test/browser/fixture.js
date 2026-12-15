@@ -58,7 +58,7 @@ function ProfileForm(props) {
           description: "Used for account notifications.",
           value: props.email,
           onChange(value) {
-            profileStore.setState({ email: value, saved: false });
+            profileStore.setState({ ...profileStore.getState(), email: value, saved: false });
           }
         }),
         Alert({
