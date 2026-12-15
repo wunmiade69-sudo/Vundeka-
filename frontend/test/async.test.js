@@ -323,3 +323,79 @@ test("error-boundary caches are isolated between mounts from the same renderer",
   first.dispose();
   second.dispose();
 });
+
+
+test("async component reloads on resource-key changes and ignores stale results", async () => {
+  const requests = [];
+  const AsyncPanel = createAsyncComponent(({ signal, resourceKey, props }) =>
+    new Promise(resolve => requests.push({ signal, resourceKey, props, resolve })), {
+    loadKey: props => props.accountId,
+    loading: ({ props }) => h("p", {}, "Loading " + props.accountId)
+  });
+
+  function App({ accountId }) {
+    return h("main", {}, h(AsyncPanel, { accountId }));
+  }
+
+  const { root, view } = mount(App, { accountId: "account-a" });
+  await waitFor(() => requests.length === 1);
+  assert.match(root.textContent, /Loading account-a/);
+  assert.equal(requests[0].resourceKey, "account-a");
+
+  view.update({ accountId: "account-b" });
+  await waitFor(() => requests.length === 2);
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(requests[1].resourceKey, "account-b");
+  assert.match(root.textContent, /Loading account-b/);
+
+  requests[0].resolve(({ props }) => h("p", {}, "Stale " + props.accountId));
+  await tick(5);
+  await view.flush();
+  assert.doesNotMatch(root.textContent, /Stale account-a/);
+
+  requests[1].resolve(({ accountId }) => h("p", {}, "Loaded " + accountId));
+  await waitFor(() => root.textContent.includes("Loaded account-b"));
+  await view.flush();
+  assert.match(root.textContent, /Loaded account-b/);
+  view.dispose();
+});
+
+test("ordinary prop changes do not reload an async module when loadKey is stable", async () => {
+  let loads = 0;
+  const AsyncPanel = createAsyncComponent(async () => {
+    loads += 1;
+    return ({ title }) => h("p", {}, title);
+  }, {
+    loadKey: props => props.accountId
+  });
+
+  function App({ accountId, title }) {
+    return h("main", {}, h(AsyncPanel, { accountId, title }));
+  }
+
+  const { root, view } = mount(App, {
+    accountId: "account-a",
+    title: "First title"
+  });
+  await waitFor(() => root.textContent.includes("First title"));
+  view.update({ accountId: "account-a", title: "Updated title" });
+  assert.match(root.textContent, /Updated title/);
+  assert.equal(loads, 1);
+  view.dispose();
+});
+
+test("async component rejects invalid resource-key definitions", () => {
+  assert.throws(
+    () => createAsyncComponent(() => Promise.resolve(() => h("p", {}, "ok")), {
+      loadKey: "account-id"
+    }),
+    /loadKey must be a function/
+  );
+
+  const AsyncPanel = createAsyncComponent(
+    () => Promise.resolve(() => h("p", {}, "ok")),
+    { loadKey: () => Promise.resolve("not synchronous") }
+  );
+  function App() { return h(AsyncPanel, {}); }
+  assert.throws(() => mount(App), /loadKey must return a synchronous value/);
+});

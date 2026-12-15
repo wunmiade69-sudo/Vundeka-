@@ -24,8 +24,9 @@ function fallbackValue(value, payload, defaultValue, label) {
 
 /**
  * Defines a lazy component backed by a dynamic import or asynchronous loader.
- * The loader receives { signal, props, attempt } and must resolve to a function
- * component or a module whose default export is a function component.
+ * The loader receives { signal, props, attempt, resourceKey } and must resolve
+ * to a function component or a module whose default export is a function component.
+ * When options.loadKey is provided, changing its result aborts the previous load.
  */
 export function createAsyncComponent(loader, options = {}) {
   if (typeof loader !== "function") throw new TypeError("Async component loader must be a function");
@@ -36,15 +37,36 @@ export function createAsyncComponent(loader, options = {}) {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || timeoutMs > 600000) {
     throw new RangeError("Async component timeout must be between 0 and 600000 milliseconds");
   }
+  if (options.loadKey !== undefined && typeof options.loadKey !== "function") {
+    throw new TypeError("Async component loadKey must be a function when provided");
+  }
 
   function AsyncComponent(props = {}) {
+    const resourceKey = typeof options.loadKey === "function"
+      ? options.loadKey(props)
+      : undefined;
+    if (resourceKey !== null && resourceKey !== undefined &&
+        typeof resourceKey.then === "function") {
+      throw new TypeError("Async component loadKey must return a synchronous value");
+    }
+
     const [state, setState] = useState(() => ({
-      status: "loading", component: null, error: null, attempt: 0
+      status: "loading", component: null, error: null, attempt: 0, resourceKey
     }));
 
     useEffect(() => {
       const controller = new AbortController();
       let active = true;
+
+      if (!Object.is(state.resourceKey, resourceKey)) {
+        setState(previous => ({
+          ...previous,
+          status: "loading",
+          component: null,
+          error: null,
+          resourceKey
+        }));
+      }
       let settled = false;
       let timeout = null;
 
@@ -57,7 +79,8 @@ export function createAsyncComponent(loader, options = {}) {
           ...previous,
           status: "error",
           component: null,
-          error: error instanceof Error ? error : new Error(String(error))
+          error: error instanceof Error ? error : new Error(String(error)),
+          resourceKey
         }));
       };
 
@@ -71,7 +94,8 @@ export function createAsyncComponent(loader, options = {}) {
         .then(() => loader({
           signal: controller.signal,
           props,
-          attempt: state.attempt
+          attempt: state.attempt,
+          resourceKey
         }))
         .then(moduleValue => {
           if (!active || settled || controller.signal.aborted) return;
@@ -87,7 +111,8 @@ export function createAsyncComponent(loader, options = {}) {
             ...previous,
             status: "resolved",
             component,
-            error: null
+            error: null,
+            resourceKey
           }));
         })
         .catch(fail);
@@ -97,27 +122,33 @@ export function createAsyncComponent(loader, options = {}) {
         if (timeout !== null) clearTimeout(timeout);
         controller.abort();
       };
-    }, [state.attempt]);
+    }, [state.attempt, resourceKey]);
 
     const retry = () => {
       setState(previous => ({
         status: "loading",
         component: null,
         error: null,
-        attempt: previous.attempt + 1
+        attempt: previous.attempt + 1,
+        resourceKey
       }));
     };
 
-    if (state.status === "resolved" && state.component) {
-      return h(state.component, props);
+    const currentState = Object.is(state.resourceKey, resourceKey)
+      ? state
+      : { ...state, status: "loading", component: null, error: null };
+
+    if (currentState.status === "resolved" && currentState.component) {
+      return h(currentState.component, props);
     }
 
-    if (state.status === "error") {
+    if (currentState.status === "error") {
       return fallbackValue(options.error, {
-        error: state.error,
+        error: currentState.error,
         retry,
         props,
-        attempt: state.attempt
+        attempt: currentState.attempt,
+        resourceKey
       }, h("div", {
         role: "alert",
         "aria-live": "assertive",
@@ -127,7 +158,8 @@ export function createAsyncComponent(loader, options = {}) {
 
     return fallbackValue(options.loading, {
       props,
-      attempt: state.attempt,
+      attempt: currentState.attempt,
+      resourceKey,
       retry
     }, h("span", {
       role: "status",
