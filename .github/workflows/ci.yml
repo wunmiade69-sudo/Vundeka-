@@ -313,7 +313,7 @@ jobs:
 
 
   registry-infrastructure:
-    name: Verify 0.8.6 registry infrastructure adapters
+    name: Verify 0.8.6 registry infrastructure and cache providers
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
