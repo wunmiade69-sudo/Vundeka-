@@ -1,112 +1,96 @@
-# Vundeka Frontend Runtime — 0.9.2-alpha.1
+# Vundeka Frontend Runtime — 0.9.3-alpha.1
 
-This directory is the source-first frontend runtime track. It is intentionally separate from the registry infrastructure package and from the historical compressed source-release chain.
+This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
-## Application runtime and routing
+## Runtime and routing
 
-The package provides browser History API routing with deployment base paths; static, nested, dynamic, optional and catch-all route matching; named route resolution; route parameters; repeated query values; hash fragments; parent-to-child route metadata inheritance; redirects; asynchronous navigation guards; after-navigation hooks; cancellation of superseded navigation; route subscriptions; and popstate support.
-
-The application adapter connects route components to the application's renderer, composes nested route layouts and disposes the previous view on navigation. The renderer remains an explicit adapter: applications pass their existing Vundeka UI renderer through the render callback instead of this package silently choosing a rendering engine.
+The package provides browser History API routing, deployment base paths, nested/dynamic/optional/catch-all route matching, named routes, query and hash handling, redirects, asynchronous guards, cancellation of superseded navigation, route subscriptions and nested route layout descriptors.
 
 ## Install and test
 
-This package has no third-party dependencies and requires Node.js 20 or newer.
+Requires Node.js 20 or newer.
 
     cd frontend
-    npm test
+    npm install
     npm run check
+    npm test
+    npx playwright install chromium
+    npm run test:browser
 
-## Router usage
+The default unit suite has no browser requirement. The browser suite uses Playwright and a real Chromium instance.
 
-    import { createRouter } from "@vundeka/frontend";
+## Reactive component adapter
 
-    const router = createRouter({
-      routes: [
-        { path: "/", name: "home", component: HomePage },
-        {
-          path: "/account",
-          component: AccountLayout,
-          meta: { requiresAuth: true },
-          children: [
-            { path: "profile/:userId", name: "profile", component: ProfilePage }
-          ]
+Vundeka does not force one component renderer on every application. The reactive bridge defines an explicit adapter contract. The adapter mounts a component once and returns an update/dispose handle; Vundeka connects selected state values to that handle.
+
+    import { mountReactiveComponent } from "@vundeka/frontend";
+
+    const view = await mountReactiveComponent({
+      renderer: {
+        mount({ component, root, props }) {
+          const instance = mountWithYourRenderer(component, root, props);
+          return {
+            update(nextProps) {
+              instance.update(nextProps);
+            },
+            dispose() {
+              instance.dispose();
+            }
+          };
         }
-      ]
-    });
-
-    router.beforeEach((to) => {
-      if (to.meta.requiresAuth && !isSignedIn()) return { name: "home" };
-    });
-
-    await router.start();
-    await router.navigate({ name: "profile", params: { userId: "42" } });
-
-## Connect the existing renderer
-
-    import { createFrontendApp, createRouter } from "@vundeka/frontend";
-
-    const router = createRouter({ routes });
-    const app = createFrontendApp({
-      router,
-      root: document.querySelector("#app"),
-      render({ root, component, route }) {
-        renderWithVundekaUI(component, root, { route });
+      },
+      component: Counter,
+      root: document.querySelector("#counter"),
+      state: routeState,
+      props: { label: "Items" },
+      bindings: {
+        count: {
+          store: "cart",
+          select: state => state.items.length
+        }
       }
     });
 
-    await app.mount();
+    // The adapter receives new props when the selected state changes.
+    await view.setProps({ label: "Basket items" });
+    await view.dispose();
 
-The render callback is an adapter boundary. The component factory and renderer invocation must match the application's actual component definitions and the official renderer contract in its restored Vundeka source tree.
+A compatible renderer adapter must provide `mount({ component, root, props, state })` and return `{ update(nextProps), dispose() }`. Updates may be asynchronous; Vundeka serializes overlapping updates and applies the latest queued props. `setProps()` merges ordinary props, while state-bound props remain authoritative. Selector subscriptions are installed before asynchronous mounting and are released on disposal or mount failure.
 
-## Nested route layouts
+This is an integration boundary, not a built-in virtual DOM or a claim that the historical `packages/ui` renderer has gained a diffing engine. Existing UI renderers opt into incremental updates through this adapter.
 
-Route records may declare `layout` as a layout component. A route with children may use its `component` as the parent layout. The leaf route's `component` remains the page component. Layouts are composed from outermost to innermost into an immutable, renderer-neutral `route.view` tree, and `route.layouts` exposes the ordered layout list.
+## Route-aware links
+
+`createRouterLink()` creates a native accessible `<a>` element and connects it to the router.
+
+    import { createRouterLink } from "@vundeka/frontend";
+
+    const link = createRouterLink({
+      router,
+      to: { name: "profile", params: { userId: "42" } },
+      document,
+      children: "Profile",
+      className: "navigation-link",
+      activeClass: "is-active"
+    });
+
+    document.querySelector("nav").append(link.element);
+
+    // Dispose the link when its containing view is removed.
+    link.dispose();
+
+Links use the router's resolved URL, intercept ordinary same-tab clicks, preserve modified clicks and non-`_self` targets, and track active/ARIA-current state across navigation and browser history. Text children are inserted as text, not HTML. The returned controller owns the route subscription and event listener and must be disposed with the containing view.
 
 ## Application state integration
 
-Vundeka 0.9.2 connects existing state stores to the frontend lifecycle. It does not replace the store or dictate how applications mutate it. A compatible store exposes `getState()` and `subscribe(listener)`; the subscription must return an unsubscribe function.
+Vundeka 0.9.2 introduced application and route-view state scopes, dependency providers, store subscriptions, derived selectors and explicit versioned persistence. The reactive adapter accepts a route-view state scope so its subscriptions are automatically released when the application disposes that view.
 
-    import { createFrontendApp, createRouter } from "@vundeka/frontend";
+Persistence remains opt-in and requires an injected storage adapter plus a field-selection function. Do not persist access tokens, private keys, wallet secrets or other credentials.
 
-    const app = createFrontendApp({
-      router: createRouter({ routes }),
-      root: document.querySelector("#app"),
-      render({ component, root, state, select }) {
-        const stop = select("session", value => value.user, user => {
-          renderWithVundekaUI(component, root, { user });
-        }, { immediate: true });
+## Browser verification
 
-        renderWithVundekaUI(component, root, {
-          user: state.snapshot("session", value => value.user)
-        });
-
-        // The returned cleanup is called before the next route view is rendered.
-        return stop;
-      }
-    });
-
-    app.registerStore("session", existingSessionStore);
-    app.provide("api", apiClient);
-    await app.mount();
-
-The application scope provides `app.provide(key, value)`, `app.inject(key, fallback)`, `app.registerStore(name, store)`, `app.store(name)`, `app.subscribe(name, listener)`, `app.select(name, selector, listener, options)` and `app.persist(name, options)`. The renderer receives a child `state` scope and equivalent `provide`, `inject`, `store`, `subscribe`, `select` and `persist` helpers. Child scopes inherit application providers and stores. View-scope subscriptions are disposed on route changes; application-scope subscriptions are disposed on unmount.
-
-Selectors receive the current store state. Subscribers receive `(nextValue, previousValue)` and are called only when the selected value changes according to the supplied equality function (default: `Object.is`). Set `immediate: true` to receive the current value when subscribing.
-
-### Explicit persistence
-
-Persistence is opt-in and requires an explicitly supplied storage adapter and a restore callback. This avoids silently choosing browser storage or persisting credentials and private state.
-
-    app.persist("preferences", {
-      key: "my-app:preferences",
-      version: 1,
-      storage: window.localStorage,
-      select: state => ({ theme: state.theme, compactMode: state.compactMode }),
-      restore: saved => preferencesStore.setState(current => ({ ...current, ...saved }))
-    });
-
-Only the object returned by `select` is persisted. Use a versioned key, select only non-sensitive fields, and keep access tokens, private keys, wallet secrets and other credentials out of persistence. Storage access and serialization errors are reported through the app's `onError` callback; they do not break store updates. Supply a different adapter for tests, server rendering, or non-browser environments.
+The Playwright Chromium suite runs a real browser against the frontend source. It exercises a real click on a router link, history back navigation, active link and `aria-current` updates, state-driven DOM updates through an adapter, and subscription cleanup after app unmount.
 
 ## Current scope and limits
 
-The frontend package remains an alpha framework foundation. The router does not own authentication or authorization; protected data and actions must still be enforced by the backend. The UI renderer remains replaceable and is responsible for actual component instantiation and DOM updates. State subscriptions provide a lifecycle-aware update signal, but this package does not claim automatic DOM reconciliation or impose a component re-render strategy. Server rendering, hydration, code splitting, hot-module replacement and real-browser visual regression testing remain separate milestones.
+The renderer adapter provides lifecycle-safe prop updates, but it does not implement virtual DOM diffing, automatic component dependency tracking or a new built-in DOM renderer. Adapter authors remain responsible for efficient component updates. The native router link helper is a DOM primitive; it is not a visual design-system component. Server rendering, hydration, code splitting, hot-module replacement, visual regression and cross-browser coverage remain separate milestones.

@@ -1,18 +1,25 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.9.2-alpha.1",
+  "version": "0.9.3-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Source-first application runtime, routing and reactive state integration for Vundeka frontends",
+  "description": "Application runtime, reactive component adapter, routing and state integration for Vundeka frontends",
   "exports": {
     ".": "./src/index.js",
     "./router": "./src/router.js",
     "./app": "./src/app.js",
-    "./state": "./src/state.js"
+    "./state": "./src/state.js",
+    "./reactive": "./src/reactive.js",
+    "./navigation": "./src/navigation.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js"
+    "test:browser": "node --test test/browser/*.test.js",
+    "test:all": "npm test && npm run test:browser",
+    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js && node --check src/reactive.js && node --check src/navigation.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
   },
   "engines": {
     "node": ">=20"
