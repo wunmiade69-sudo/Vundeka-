@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vundeka asynchronous operation example</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+    form { display: flex; gap: .6rem; flex-wrap: wrap; }
+    input, button { padding: .7rem; font: inherit; }
+    input { flex: 1; min-width: 12rem; }
+    #result { padding: 1rem; border: 1px solid #8887; border-radius: .75rem; }
+  </style>
+</head>
+<body>
+  <h1>Asynchronous operations</h1>
+  <p>Submit a request, cancel it, or submit another request. New requests supersede older ones.</p>
+  <form id="lookup-form">
+    <input id="query" value="Vundeka" aria-label="Search term">
+    <button id="submit" type="submit">Search</button>
+    <button id="cancel" type="button">Cancel</button>
+  </form>
+  <p id="status" role="status" aria-live="polite">Idle</p>
+  <pre id="result">No result yet.</pre>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
