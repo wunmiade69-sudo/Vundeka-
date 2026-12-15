@@ -1,7 +1,7 @@
 import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
 import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
-import { isErrorBoundary, renderBoundaryFallback } from "./async-components.js";
+import { isAsyncComponent, isErrorBoundary, renderBoundaryFallback } from "./async-components.js";
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -324,6 +324,23 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
       ));
     }
     return fragment;
+  }
+
+  if (isAsyncComponent(vnode.type)) {
+    const componentProps = {
+      ...vnode.props,
+      children: vnode.children.length === 0 ? undefined :
+        vnode.children.length === 1 ? vnode.children[0] : vnode.children
+    };
+    const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
+    const element = isVNode(result)
+      ? renderVNode(result, documentRef, runtime, contexts, path + "/output", renderState)
+      : result;
+    if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
+      throw new TypeError("An async Vundeka component must render a virtual node or DOM node");
+    }
+    if (vnode.key !== null) element.__vdkKey = vnode.key;
+    return element;
   }
 
   if (typeof vnode.type === "function") {
