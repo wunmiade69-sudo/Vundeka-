@@ -57,3 +57,43 @@ export function syncDOMEvents(current, desired) {
   if (nextTable.size) eventTables.set(current, new Map(nextTable));
   else eventTables.delete(current);
 }
+
+
+/** Capture renderer-owned event bindings so a failed DOM commit can be rolled back. */
+export function snapshotDOMEvents(element) {
+  const table = eventTables.get(element);
+  return table ? new Map([...table].map(([type, entry]) => [
+    type, { handler: entry.handler, options: entry.options }
+  ])) : new Map();
+}
+
+/** Restore the exact event bindings that existed before a failed DOM transaction. */
+export function restoreDOMEvents(element, snapshot) {
+  if (!element || typeof element.removeEventListener !== "function" ||
+      typeof element.addEventListener !== "function" || !(snapshot instanceof Map)) {
+    throw new TypeError("Invalid DOM event snapshot");
+  }
+  const current = eventTables.get(element) ?? new Map();
+  for (const [type, entry] of current) {
+    element.removeEventListener(type, entry.handler, entry.options);
+  }
+  for (const [type, entry] of snapshot) {
+    element.addEventListener(type, entry.handler, entry.options);
+  }
+  if (snapshot.size) eventTables.set(element, new Map(snapshot));
+  else eventTables.delete(element);
+}
+
+/** Remove renderer-managed listeners from a detached or disposed DOM subtree. */
+export function disposeDOMEvents(root) {
+  if (!root || typeof root !== "object") return;
+  const children = Array.from(root.childNodes ?? root.children ?? []);
+  for (const child of children) disposeDOMEvents(child);
+
+  const table = eventTables.get(root);
+  if (!table) return;
+  for (const [type, entry] of table) {
+    root.removeEventListener(type, entry.handler, entry.options);
+  }
+  eventTables.delete(root);
+}
