@@ -13,6 +13,7 @@ export function createFrontendApp(options = {}) {
   let unsubscribe = null;
   let activeController = null;
   let disposeView = null;
+  let renderTask = Promise.resolve();
   const installedPlugins = new Set();
 
   function reportError(error, context) {
@@ -86,14 +87,15 @@ export function createFrontendApp(options = {}) {
       if (mounted) return app;
       mounted = true;
       unsubscribe = router.subscribe(route => {
-        void renderRoute(route);
+        renderTask = renderRoute(route);
       });
 
       try {
         await router.start();
         if (router.currentRoute && generation === 0) {
-          await renderRoute(router.currentRoute);
+          renderTask = renderRoute(router.currentRoute);
         }
+        await renderTask;
       } catch (error) {
         mounted = false;
         generation += 1;
@@ -119,6 +121,7 @@ export function createFrontendApp(options = {}) {
       if (stopRouterOnUnmount) router.stop();
     },
 
+    whenIdle() { return renderTask; },
     get isMounted() { return mounted; },
     get router() { return router; },
     get root() { return root; }
