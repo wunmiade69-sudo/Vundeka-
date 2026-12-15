@@ -13,6 +13,7 @@ The loader receives:
 - `signal`: an AbortSignal that is aborted when the component unmounts, retries, or its active load is replaced.
 - `props`: the props supplied to the async component.
 - `attempt`: a zero-based attempt count. Retry increments this value.
+- `resourceKey`: the synchronous value returned by `options.loadKey(props)`, or `undefined` when no load key is configured.
 
 The loader may resolve directly to a function component or to a module object whose `default` (or `component`) property is a function component.
 
@@ -51,7 +52,7 @@ A positive `timeoutMs` (or `timeout`) fails the load after the configured number
 
 The runtime aborts the loader when the async component unmounts or when a retry replaces an earlier attempt. Late results are ignored. Loaders should observe the supplied signal and pass it to `fetch` or other cancellable APIs. Vundeka cannot force-stop arbitrary work that ignores AbortSignal.
 
-A loader is invoked once per mounted async component instance and once per retry. Changing ordinary props does not automatically restart loading. Use a new keyed instance or an explicit retry when a fresh load is required.
+A loader is invoked once per mounted async component instance and once per retry by default. Changing ordinary props does not automatically restart loading. When the requested resource depends on a prop, supply a synchronous `loadKey(props)` option that returns a stable resource identity. A change to that value aborts the previous request, shows the loading fallback, and starts a new request; late results from the previous request are ignored. Keys are compared with `Object.is`, so use a stable primitive or a memoized object reference. The loader receives the current value as `resourceKey`.
 
 ## Render error boundaries
 
