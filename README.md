@@ -8,6 +8,8 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5.
 
+The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
+
 ### 0.6.4 — local module system
 
 - Named component imports with aliases.
