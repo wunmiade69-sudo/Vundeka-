@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The current implementation is an alpha web frontend with a compiler, CLI, runtime, local component modules and optional backend adapters.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active milestone is 0.10.0-alpha.1: compiled .vdk applications now target the source-first frontend runtime by default, while .paxi compatibility is preserved. The repository also keeps a reproducible historical compiler source chain and independent registry infrastructure.
 
 ## Current source version
 

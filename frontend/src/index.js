@@ -26,3 +26,5 @@ export {
 export { useState, useEffect, useMemo, useCallback, useRef, createContext, useContext } from "./hooks.js";
 
 export { createAsyncComponent, ErrorBoundary } from "./async-public.js";
+
+export { createCompilerRuntime } from "./compiler.js";
