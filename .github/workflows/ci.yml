@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka 0.8.1 Registry Architecture
+    name: Restore and verify Vundeka 0.8.0 Package Manager
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -140,19 +140,6 @@ jobs:
           gzip -dc /tmp/vundeka-080.patch.gz > /tmp/vundeka-080.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-080.patch
 
-      - name: Apply 0.8.1 registry architecture and API contracts
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat releases/vundeka-frontend-0.8.1-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-081.patch.gz
-          echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.1-alpha.1.patch.gz.SHA256)  /tmp/vundeka-081.patch.gz" | sha256sum --check -
-          gzip -dc /tmp/vundeka-081.patch.gz > /tmp/vundeka-081.patch
-          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-081.patch
-
-      - name: Verify registry architecture contracts
-        working-directory: /tmp/vundeka-source/vundeka-prototype
-        run: node --test tests/registry-contract.test.js
-
       - name: Install Python reference API test dependencies
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: python -m pip install -r examples/backend_python/requirements.txt
@@ -241,7 +228,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-081-restored-source
+          name: vundeka-080-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
