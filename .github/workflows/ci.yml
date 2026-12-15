@@ -28,6 +28,10 @@ jobs:
         with:
           node-version: 20
 
+      - name: Verify registry architecture contracts
+        run: node --test tests/registry-contract.test.js
+
+
       - name: Restore and verify 0.6.1 baseline
         shell: bash
         run: |

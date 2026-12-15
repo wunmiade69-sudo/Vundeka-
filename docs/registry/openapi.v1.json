@@ -1,0 +1,83 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Vundeka Package Registry API",
+    "version": "1.0.0-alpha.1",
+    "description": "Proposed v1 API contract. No production registry is deployed by Vundeka 0.8.1."
+  },
+  "servers": [{"url": "https://registry.example.invalid/v1", "description": "Placeholder only; not a live endpoint."}],
+  "tags": [{"name": "Packages"}, {"name": "Publishing"}, {"name": "Artifacts"}],
+  "paths": {
+    "/packages/{namespace}/{package}": {
+      "parameters": [{"$ref": "#/components/parameters/Namespace"}, {"$ref": "#/components/parameters/Package"}],
+      "get": {
+        "tags": ["Packages"], "operationId": "getPackage",
+        "responses": {"200": {"description": "Package summary"}, "404": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/packages/{namespace}/{package}/versions": {
+      "parameters": [{"$ref": "#/components/parameters/Namespace"}, {"$ref": "#/components/parameters/Package"}],
+      "get": {
+        "tags": ["Packages"], "operationId": "listPackageVersions",
+        "parameters": [{"name": "cursor", "in": "query", "schema": {"type": "string"}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}}],
+        "responses": {"200": {"description": "Paginated versions"}, "404": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/packages/{namespace}/{package}/versions/{version}": {
+      "parameters": [{"$ref": "#/components/parameters/Namespace"}, {"$ref": "#/components/parameters/Package"}, {"name": "version", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"}}],
+      "get": {
+        "tags": ["Packages"], "operationId": "getPackageVersion",
+        "responses": {"200": {"description": "Immutable package version metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PackageVersion"}}}}, "404": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/search": {
+      "get": {
+        "tags": ["Packages"], "operationId": "searchPackages",
+        "parameters": [{"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 120}}, {"name": "cursor", "in": "query", "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "Search results"}}
+      }
+    },
+    "/publishers/{namespace}/packages/{package}/versions": {
+      "parameters": [{"$ref": "#/components/parameters/Namespace"}, {"$ref": "#/components/parameters/Package"}],
+      "post": {
+        "tags": ["Publishing"], "operationId": "reservePackageVersion", "security": [{"PublisherBearer": []}],
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 16, "maxLength": 128}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["version", "manifest"], "properties": {"version": {"type": "string"}, "manifest": {"type": "object"}, "artifactSize": {"type": "integer", "minimum": 1}}}}}},
+        "responses": {"201": {"description": "Upload reservation and short-lived upload capability"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "422": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/uploads/{uploadId}": {
+      "get": {
+        "tags": ["Publishing"], "operationId": "getUploadStatus", "security": [{"PublisherBearer": []}],
+        "parameters": [{"name": "uploadId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Upload and validation state"}, "404": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/uploads/{uploadId}/complete": {
+      "post": {
+        "tags": ["Publishing"], "operationId": "completeUpload", "security": [{"PublisherBearer": []}],
+        "parameters": [{"name": "uploadId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "responses": {"202": {"description": "Validation queued; poll upload status"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}}
+      }
+    },
+    "/artifacts/sha256/{digest}": {
+      "get": {
+        "tags": ["Artifacts"], "operationId": "downloadArtifact",
+        "parameters": [{"name": "digest", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "responses": {"200": {"description": "Exact artifact bytes", "content": {"application/vnd.vundeka.source-package+tar": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"$ref": "#/components/responses/Error"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {"PublisherBearer": {"type": "http", "scheme": "bearer", "bearerFormat": "short-lived scoped token"}},
+    "parameters": {
+      "Namespace": {"name": "namespace", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"}},
+      "Package": {"name": "package", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,38}[a-z0-9]$"}}
+    },
+    "schemas": {
+      "PackageVersion": {"type": "object", "required": ["name", "version", "format", "type", "exports", "artifact", "status", "publishedAt"], "properties": {"name": {"type": "string", "pattern": "^@[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$"}, "version": {"type": "string"}, "format": {"const": 1}, "type": {"const": "source"}, "exports": {"type": "object", "additionalProperties": {"type": "string"}}, "artifact": {"type": "object", "required": ["sha256", "integrity", "size"], "properties": {"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "integrity": {"type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$"}, "size": {"type": "integer", "minimum": 1}}, "additionalProperties": false}, "status": {"enum": ["available", "deprecated", "yanked"]}, "publishedAt": {"type": "string", "format": "date-time"}}, "additionalProperties": false},
+      "Error": {"type": "object", "required": ["code", "message", "requestId"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "requestId": {"type": "string"}, "details": {"type": "array", "items": {"type": "object"}}}, "additionalProperties": false}
+    },
+    "responses": {"Error": {"description": "Stable safe error envelope", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+  }
+}

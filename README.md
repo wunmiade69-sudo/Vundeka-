@@ -126,6 +126,21 @@ This is curated package integration, not an npm resolver or general async langua
 - Added a runnable sample with `@acme/ui-kit` and transitive `@acme/tokens` packages, documentation and security regression tests.
 
 This is a local-source alpha, not npm or a public registry. Remote downloads, Git/tarball dependencies, lifecycle scripts, JavaScript package execution, package publishing, signatures and multi-version dependency solving are not included. See [the package manager guide](docs/PACKAGES-0.8.0.md).
+## 0.8.1 — Registry architecture and API contract
+
+- Defined the registry trust boundaries, scoped namespace and package identity, immutable version records, digest-addressed artifact storage, and version deprecation/yanking lifecycle.
+- Specified staged publishing: scoped publisher authorization, version reservation, single-use upload URLs, quarantine, archive validation, and atomic publication.
+- Added a versioned HTTP API contract, OpenAPI 3.1 document, JSON Schemas, fixtures and automated contract tests.
+- Kept the 0.8.0 local package manager and compiler offline. Remote installs, publisher accounts, live uploads, artifact hosting, signatures and production registry infrastructure are **not implemented** by this architecture milestone.
+
+The registry design and API contract are included in the restored 0.8.1 source tree under `docs/REGISTRY-ARCHITECTURE-0.8.1.md`, `docs/REGISTRY-API-0.8.1.md` and `docs/registry/openapi.v1.json`.
+
+## 0.8.1 — Registry architecture design
+
+The 0.8.1 architecture milestone defines the future registry trust model, scoped package identity, immutable package-version metadata, digest-addressed artifacts, publisher authorization, staged uploads, quarantine validation, read APIs and package lifecycle. It includes an [architecture specification](docs/REGISTRY-ARCHITECTURE-0.8.1.md), [API contract](docs/REGISTRY-API-0.8.1.md), [OpenAPI 3.1 document](docs/registry/openapi.v1.json), [JSON Schemas](docs/registry/schemas/) and [standalone contract tests](tests/registry-contract.test.js).
+
+**This is an architecture/design deliverable, not a running registry.** Vundeka 0.8.0 remains the latest executable package-manager release. Its compiler remains offline and supports local `file:` dependencies only. Publisher accounts, remote upload/download, signatures, registry hosting and remote dependency resolution remain future implementation work.
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
