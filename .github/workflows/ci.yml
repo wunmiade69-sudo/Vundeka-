@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka 0.8.3 Registry Authentication and API
+    name: Restore and verify Vundeka 0.8.4 Secure Package Publishing
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -171,6 +171,15 @@ jobs:
           gzip -dc /tmp/vundeka-083.patch.gz > /tmp/vundeka-083.patch
           patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-083.patch
 
+      - name: Apply 0.8.4 secure package publishing and upload pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-084.patch.gz
+          echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.SHA256)  /tmp/vundeka-084.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-084.patch.gz > /tmp/vundeka-084.patch
+          patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-084.patch
+
       - name: Install Python reference API test dependencies
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: python -m pip install -r examples/backend_python/requirements.txt
@@ -255,6 +264,14 @@ jobs:
           npm run vundeka:test:registry
           node --test tests/registry-contract.test.js
 
+      - name: Check Vundeka registry publishing and secure upload pipeline
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:registry-publish
+          npm run vundeka:test:registry-publish
+          node --test tests/registry-contract.test.js
+          node --check examples/registry-api/server.mjs
+
       - name: Check typed backend contracts
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npx --yes --package typescript@5.8.3 tsc -p tests/types/tsconfig.json
@@ -273,7 +290,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-083-restored-source
+          name: vundeka-084-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
