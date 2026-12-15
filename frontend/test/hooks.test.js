@@ -367,3 +367,32 @@ test("all effect cleanups run even when one cleanup throws", () => {
   assert.deepEqual(errors, [["cleanup failed", "effect-cleanup"]]);
   assert.equal(view.isDisposed, true);
 });
+
+
+test("functional state updater runs once when its render is retried after failure", async () => {
+  let setValue;
+  let updaterCalls = 0;
+  let shouldFail = false;
+  function Counter() {
+    const [value, update] = useState(0);
+    setValue = update;
+    if (shouldFail) throw new Error("render temporarily unavailable");
+    return h("p", {}, String(value));
+  }
+
+  const { root, view } = setup(Counter);
+  shouldFail = true;
+  setValue(previous => {
+    updaterCalls += 1;
+    return previous + 1;
+  });
+  await view.flush();
+  assert.equal(root.textContent, "0");
+  assert.equal(updaterCalls, 1);
+
+  shouldFail = false;
+  view.update({});
+  assert.equal(root.textContent, "1");
+  assert.equal(updaterCalls, 1);
+  view.dispose();
+});
