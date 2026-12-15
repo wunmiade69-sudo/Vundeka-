@@ -24,6 +24,7 @@ test("mount renders current route and navigation disposes the previous view", as
 
   await app.mount();
   await router.navigate("/settings");
+  await app.whenIdle();
   assert.deepEqual(calls, [
     ["render", "home", "HomeView"],
     ["dispose", "home"],
