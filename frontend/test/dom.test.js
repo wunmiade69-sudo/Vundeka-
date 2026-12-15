@@ -282,49 +282,55 @@ test("failed nested DOM reconciliation restores attributes, text and node identi
 test("failed reconciliation restores managed event handlers without duplicating listeners", () => {
   const { documentRef } = createFakeDocument();
   const root = documentRef.createElement("main");
-  let clicks = 0;
-  const handler = () => { clicks += 1; };
+  let oldClicks = 0;
+  let newClicks = 0;
+  const oldHandler = () => { oldClicks += 1; };
+  const newHandler = () => { newClicks += 1; };
 
-  function App({ label }) {
-    return h("section", { "data-label": label },
-      h("button", { onClick: handler }, label)
-    );
+  function App({ next }) {
+    return h("button", {
+      onClick: next ? newHandler : oldHandler
+    }, next ? h("span", {}, "after") : "before");
   }
 
   const view = createDOMRenderer({ document: documentRef }).mount({
-    root, component: App, props: { label: "before" }
+    root, component: App, props: { next: false }
   });
-  const originalSection = view.element;
-  const originalButton = originalSection.children[0];
-  const originalSetAttribute = originalButton.setAttribute.bind(originalButton);
+  const originalButton = view.element;
+  const originalReplaceChild = originalButton.replaceChild.bind(originalButton);
   let injected = false;
-  originalButton.setAttribute = (name, value) => {
-    if (!injected && name === "data-fail") {
+  originalButton.replaceChild = (next, previous) => {
+    if (!injected) {
       injected = true;
-      throw new Error("injected property failure");
+      throw new Error("injected child replacement failure");
     }
-    return originalSetAttribute(name, value);
+    return originalReplaceChild(next, previous);
   };
 
-  // Force a post-event-sync failure on the live button by changing a custom
-  // attribute using a DOM node returned by the component.
-  const beforeProps = { label: "before" };
-  const originalComponent = App;
-  const patchedApp = ({ label }) => {
-    const section = originalComponent({ label });
-    const button = section.children[0];
-    button.setAttribute("data-fail", label);
-    return section;
-  };
-  assert.throws(() => view.update({ label: "after" }), /injected property failure/);
-  assert.equal(view.element, originalSection);
-  assert.equal(originalSection.children[0], originalButton);
+  assert.throws(
+    () => view.update({ next: true }),
+    /injected child replacement failure/
+  );
+  assert.equal(view.element, originalButton);
+  assert.equal(originalButton.textContent, "before");
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 1);
 
   for (const listener of originalButton._events.get("click") ?? []) {
     listener({ type: "click", currentTarget: originalButton, target: originalButton });
   }
-  assert.equal(clicks, 1);
-  originalButton.setAttribute = originalSetAttribute;
+  assert.equal(oldClicks, 1);
+  assert.equal(newClicks, 0);
+
+  originalButton.replaceChild = originalReplaceChild;
+  view.update({ next: true });
+  assert.equal(originalButton.textContent, "after");
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 1);
+  for (const listener of originalButton._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: originalButton, target: originalButton });
+  }
+  assert.equal(oldClicks, 1);
+  assert.equal(newClicks, 1);
+
   view.dispose();
   assert.equal(originalButton._events.get("click")?.size ?? 0, 0);
-});
+});;
