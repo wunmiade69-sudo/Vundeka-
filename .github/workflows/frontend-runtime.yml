@@ -1,0 +1,35 @@
+name: Vundeka Frontend Runtime
+
+on:
+  push:
+    branches: [main, "release/vundeka-0.9.0-frontend-runtime"]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-runtime.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-runtime.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Test Vundeka frontend runtime
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check frontend source syntax
+        working-directory: frontend
+        run: npm run check
+      - name: Run frontend runtime tests
+        working-directory: frontend
+        run: npm test
