@@ -371,6 +371,7 @@ export function createDOMRenderer(options = {}) {
       let currentElement = null;
       let currentProps = { ...props };
       let scheduled = false;
+      let runningScheduled = false;
       let scheduleAgain = false;
       let scheduledPromise = Promise.resolve();
       let resolveScheduled = null;
@@ -383,16 +384,18 @@ export function createDOMRenderer(options = {}) {
       function scheduleUpdate() {
         if (disposed) return Promise.resolve();
         if (scheduled) {
-          scheduleAgain = true;
+          if (runningScheduled) scheduleAgain = true;
           return scheduledPromise;
         }
         scheduled = true;
         scheduledPromise = new Promise(resolve => { resolveScheduled = resolve; });
         queueMicrotask(() => {
+          runningScheduled = true;
           if (!disposed) {
             try { updateCurrent(currentProps); }
             catch (error) { reportRenderError(error, "scheduled-render"); }
           }
+          runningScheduled = false;
           const repeat = scheduleAgain;
           scheduleAgain = false;
           scheduled = false;
