@@ -181,6 +181,20 @@ The catalogue is part of the reference registry service; it is not a hosted publ
 
 See the [Registry Catalogue guide](docs/REGISTRY-CATALOG-0.8.5.md).
 
+## 0.9.0 — Source-first Frontend Runtime
+
+The 0.9.0 frontend track begins a source-first implementation under the repository's frontend directory, separate from the historical compressed compiler release chain and the registry infrastructure work.
+
+The first runtime slice adds browser-history routing, nested and named routes, dynamic/optional/catch-all parameters, query and hash resolution, route metadata, redirects, asynchronous navigation guards, cancellation of superseded navigations, route subscriptions, and a renderer adapter with view cleanup.
+
+Run its focused checks with Node.js 20 or newer:
+
+    cd frontend
+    npm run check
+    npm test
+
+This is an alpha runtime foundation. It is not yet a complete production frontend framework: advanced UI primitives, state integration, server rendering, hydration, code splitting, hot-module replacement, browser accessibility testing, and visual regression coverage remain separate milestones.
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
