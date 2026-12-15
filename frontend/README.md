@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.5-alpha.1
+# Vundeka Frontend Runtime — 0.9.6-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -152,7 +152,7 @@ The source-first frontend runtime includes a small DOM renderer and an accessibl
     });
     await app.mount();
 
-\`createDOMRenderer\` accepts a component function returning one DOM Element. It replaces that root element when props change and preserves focus/selection for controls with stable IDs. It accepts Vundeka virtual nodes built with `h()` and reconciles nested children by type and stable sibling keys. Keyed nodes are moved rather than recreated, preserving identity and native control state. Legacy components returning DOM Elements also receive recursive keyed DOM reconciliation. This is a client-side virtual DOM renderer; SSR and hydration are not included.
+\`createDOMRenderer\` accepts a component function returning a Vundeka virtual node or a legacy DOM Element. Virtual nodes are reconciled recursively by type and stable sibling key; keyed nodes move rather than being recreated. The renderer now owns component instances and the public hook runtime described in [the 0.9.6 component runtime reference](../docs/FRONTEND-RUNTIME-0.9.6.md). Component state survives keyed reordering, effects run after successful commits, and effect cleanup runs on dependency changes and unmount. This remains a synchronous client-side renderer; SSR and hydration are not included.
 
 ### Starter components
 
@@ -272,3 +272,37 @@ The starter UI kit now includes TextAreaField, CheckboxField, RadioGroup, ThemeP
     // later: dialog.close(); dialog.dispose();
 
 All UI components return semantic DOM Elements and can be composed as children or from Vundeka function components. For larger component trees, use \`h()\` and keyed VNodes so the virtual DOM retains compatible elements and moves keyed list items without rebuilding them.
+
+## Component runtime and hooks
+
+Function components rendered by `createDOMRenderer()` can use the component hooks:
+
+```js
+import {
+  createDOMRenderer, h, useEffect, useMemo, useState
+} from "@vundeka/frontend";
+
+function Counter() {
+  const [count, setCount] = useState(0);
+  const label = useMemo(() => "Clicks: " + count, [count]);
+
+  useEffect(() => {
+    document.title = label;
+    return () => {
+      // Clean up resources created for this effect.
+    };
+  }, [label]);
+
+  return h("button", {
+    type: "button",
+    onClick: () => setCount(value => value + 1)
+  }, label);
+}
+
+const view = createDOMRenderer().mount({
+  component: Counter,
+  root: document.querySelector("#app")
+});
+```
+
+Updates are batched into a microtask; `await view.flush()` waits for pending state-driven renders. Hook order must remain stable. The public API also includes `useCallback`, `useRef`, `createContext` and `useContext`. Read the [0.9.6 component runtime guide](../docs/FRONTEND-RUNTIME-0.9.6.md) for identity, effects, cleanup and error semantics.
