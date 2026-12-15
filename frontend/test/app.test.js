@@ -169,3 +169,62 @@ test("application providers are inherited by each route view", async () => {
   assert.equal(injected, service);
   await app.unmount();
 });
+
+
+test("application mount hooks run after the first view and clean up in reverse order", async () => {
+  const browser = createBrowserHarness();
+  const router = createRouter({ routes, window: browser });
+  const events = [];
+  const app = createFrontendApp({
+    router,
+    root: {},
+    render({ route }) { events.push("render:" + route.name); }
+  });
+
+  app.use({
+    install(application) {
+      application.onMount(async () => {
+        events.push("plugin:mount");
+        return async () => events.push("plugin:dispose");
+      });
+    }
+  });
+  app.onMount(() => {
+    events.push("app:mount");
+    return () => events.push("app:dispose");
+  });
+
+  await app.mount();
+  assert.deepEqual(events, ["render:home", "plugin:mount", "app:mount"]);
+  await app.unmount();
+  assert.deepEqual(events, [
+    "render:home", "plugin:mount", "app:mount", "app:dispose", "plugin:dispose"
+  ]);
+});
+
+test("failed application mount hooks clean up earlier hooks", async () => {
+  const browser = createBrowserHarness();
+  const router = createRouter({ routes, window: browser });
+  const events = [];
+  const failures = [];
+  const app = createFrontendApp({
+    router,
+    root: {},
+    render() {},
+    onError(error, context) { failures.push([error.message, context.phase]); }
+  });
+
+  app.onMount(() => {
+    events.push("first:mount");
+    return () => events.push("first:dispose");
+  });
+  app.onMount(() => {
+    events.push("second:mount");
+    throw new Error("mount hook failed");
+  });
+
+  await assert.rejects(app.mount(), /mount hook failed/);
+  assert.deepEqual(events, ["first:mount", "second:mount", "first:dispose"]);
+  assert.deepEqual(failures, [["mount hook failed", "mount"]]);
+  assert.equal(app.isMounted, false);
+});

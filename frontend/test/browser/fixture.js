@@ -1,7 +1,9 @@
+import { Alert, Button, Card, Heading, Stack, TextField } from "../../src/ui.js";
 import {
   createFrontendApp,
   createRouter,
   createRouterLink,
+  createDOMRenderer,
   mountReactiveComponent
 } from "../../src/index.js";
 
@@ -24,6 +26,45 @@ function createStore(initialState) {
 
 const root = document.querySelector("#app");
 const store = createStore({ count: 0 });
+const profileStore = createStore({ email: "", saved: false });
+
+function ProfileForm(props) {
+  return Card({
+    document,
+    children: Stack({
+      document,
+      gap: "12px",
+      children: [
+        Heading({ document, level: 3, children: "Profile settings" }),
+        TextField({
+          document,
+          id: "ui-email",
+          label: "Email address",
+          description: "Used for account notifications.",
+          value: props.email,
+          onChange(value) {
+            profileStore.setState({ email: value, saved: false });
+          }
+        }),
+        Alert({
+          document,
+          id: "ui-status",
+          tone: props.saved ? "success" : "info",
+          children: props.saved ? "Profile saved" : "Changes are not saved"
+        }),
+        Button({
+          document,
+          id: "ui-save",
+          children: "Save profile",
+          onClick() {
+            profileStore.setState({ ...profileStore.getState(), saved: true });
+          }
+        })
+      ]
+    })
+  });
+}
+
 const router = createRouter({
   window,
   routes: [
@@ -62,7 +103,9 @@ const app = createFrontendApp({
 
     const content = document.createElement("div");
     content.dataset.testid = "content";
-    mountRoot.replaceChildren(nav, content);
+    const uiRoot = document.createElement("div");
+    uiRoot.id = "ui-root";
+    mountRoot.replaceChildren(nav, content, uiRoot);
 
     const renderer = {
       mount({ component, root: componentRoot, props }) {
@@ -106,15 +149,28 @@ const app = createFrontendApp({
       }
     });
 
+    const profileView = await mountReactiveComponent({
+      renderer: createDOMRenderer({ document }),
+      component: ProfileForm,
+      root: uiRoot,
+      state,
+      bindings: {
+        email: { store: "profile", select: value => value.email },
+        saved: { store: "profile", select: value => value.saved }
+      }
+    });
+
     return async () => {
       home.dispose();
       settings.dispose();
       await view.dispose();
+      await profileView.dispose();
     };
   }
 });
 
 app.registerStore("counter", store);
+app.registerStore("profile", profileStore);
 await app.mount();
 
 window.__vundekaReady = true;
