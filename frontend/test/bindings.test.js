@@ -54,7 +54,7 @@ test("createTypedBinding validates its declared type and callbacks", () => {
   assert.equal(binding.type, "integer");
   assert.equal(Object.isFrozen(binding), true);
   assert.throws(() => createTypedBinding({ store: "profile", select: value => value, type: "float" }), /Unsupported binding type/);
-  assert.throws(() => createTypedBinding({ store: "profile", select: value => value, type: "number", update: true }), /State updater/);
+  assert.throws(() => createTypedBinding({ store: "profile", select: value => value, type: "number", update: true }), /state updater/i);
   assert.throws(() => createTypedBinding({ store: "profile", select: value => value, type: "string", changeProp: "onNameChange" }), /requires an update/);
 });
 
