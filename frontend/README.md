@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.9-alpha.1
+# Vundeka Frontend Runtime — 0.9.9-alpha.2
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -346,3 +346,12 @@ The DOM renderer now snapshots the previously committed DOM tree, reflected form
 Subtrees removed or replaced by a successful commit have renderer-managed event listeners released after the commit succeeds. Disposing a mounted view also releases listeners from its owned root subtree.
 
 See the [0.9.9.1 transaction safety guide](../docs/FRONTEND-RUNTIME-0.9.9.1.md).
+
+
+## 0.9.9.2 — Lifecycle and memory safety
+
+Component state setters now queue updates without mutating the committed hook state. Queued values are applied to the next render draft and are consumed only after the DOM commit succeeds. A failed render or failed DOM transaction therefore leaves the previously committed state intact and keeps updates available for a later successful render.
+
+On component unmount, Vundeka runs effect cleanups in reverse hook order, disconnects retained state setters from the renderer, clears pending updates and releases hook slots that may retain large object graphs. Pending updates for components removed before commit are discarded. Renderer-managed DOM listeners are released when subtrees are removed or a view is disposed.
+
+See the [0.9.9.2 lifecycle and memory safety guide](../docs/FRONTEND-RUNTIME-0.9.9.2.md).

@@ -291,3 +291,108 @@ test("unmounted keyed components run effect cleanups and stop state updates", as
   assert.equal(view.element.textContent, "hidden");
   view.dispose();
 });
+
+
+test("state updates remain uncommitted after a failed render and apply on recovery", async () => {
+  let setCount;
+  let shouldFail = false;
+  function Counter() {
+    const [count, update] = useState(0);
+    setCount = update;
+    if (shouldFail) throw new Error("temporary render failure");
+    return h("p", {}, String(count));
+  }
+
+  const { root, view, errors } = setup(Counter);
+  shouldFail = true;
+  setCount(1);
+  setCount(value => value + 1);
+  await view.flush();
+
+  assert.equal(root.textContent, "0");
+  assert.deepEqual(errors, [["temporary render failure", "scheduled-render"]]);
+
+  shouldFail = false;
+  view.update({});
+  assert.equal(root.textContent, "2");
+  view.dispose();
+});
+
+test("state updates queued before unmount are discarded and stale setters are disconnected", async () => {
+  const lifecycle = [];
+  let setItemValue;
+  function Item() {
+    const [value, update] = useState(0);
+    setItemValue = update;
+    useEffect(() => {
+      lifecycle.push("mount");
+      return () => lifecycle.push("unmount");
+    }, []);
+    return h("span", {}, String(value));
+  }
+  function App({ visible }) {
+    return h("div", {}, visible ? h(Item, { key: "item" }) : h("p", {}, "hidden"));
+  }
+
+  const { root, view } = setup(App, { visible: true });
+  setItemValue(7);
+  view.update({ visible: false });
+  await view.flush();
+  assert.equal(root.textContent, "hidden");
+  assert.deepEqual(lifecycle, ["mount", "unmount"]);
+
+  setItemValue(99);
+  await view.flush();
+  assert.equal(root.textContent, "hidden");
+  assert.deepEqual(lifecycle, ["mount", "unmount"]);
+  view.dispose();
+});
+
+test("all effect cleanups run even when one cleanup throws", () => {
+  const events = [];
+  function ResourceOwner() {
+    useEffect(() => () => {
+      events.push("first cleanup");
+      throw new Error("cleanup failed");
+    }, []);
+    useEffect(() => () => {
+      events.push("second cleanup");
+    }, []);
+    return h("p", {}, "resources mounted");
+  }
+
+  const { view, errors } = setup(ResourceOwner);
+  view.dispose();
+  assert.deepEqual(events, ["second cleanup", "first cleanup"]);
+  assert.deepEqual(errors, [["cleanup failed", "effect-cleanup"]]);
+  assert.equal(view.isDisposed, true);
+});
+
+
+test("functional state updater runs once when its render is retried after failure", async () => {
+  let setValue;
+  let updaterCalls = 0;
+  let shouldFail = false;
+  function Counter() {
+    const [value, update] = useState(0);
+    setValue = update;
+    if (shouldFail) throw new Error("render temporarily unavailable");
+    return h("p", {}, String(value));
+  }
+
+  const { root, view } = setup(Counter);
+  shouldFail = true;
+  setValue(previous => {
+    updaterCalls += 1;
+    return previous + 1;
+  });
+  await view.flush();
+  assert.equal(root.textContent, "0");
+  assert.equal(updaterCalls, 1);
+
+  shouldFail = false;
+  view.update({});
+  assert.equal(root.textContent, "1");
+  assert.equal(updaterCalls, 1);
+  view.dispose();
+});

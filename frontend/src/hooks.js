@@ -34,17 +34,24 @@ function nextSlot(kind, create) {
 }
 
 function updateState(runtime, instance, index, action) {
-  if (runtime.isDisposed || !instance.mounted || !runtime.hasInstance(instance)) return;
+  if (!runtime || runtime.isDisposed || !instance ||
+      !instance.mounted || !runtime.hasInstance(instance)) return;
   if (activeFrame?.runtime === runtime) {
     throw new Error("A component cannot update state while rendering");
   }
   const current = instance.hooks[index];
   if (!current || current.kind !== "state") return;
-  const value = typeof action === "function" ? action(current.value) : action;
-  if (Object.is(value, current.value)) return;
-  const hooks = instance.hooks.slice();
-  hooks[index] = { ...current, value };
-  instance.hooks = hooks;
+
+  // Evaluate functional updates against the latest queued value, but leave the
+  // committed hook slot untouched until the matching DOM transaction succeeds.
+  let previousValue = current.value;
+  for (const update of instance.pendingStateUpdates) {
+    if (update.index === index) previousValue = update.value;
+  }
+  const value = typeof action === "function" ? action(previousValue) : action;
+  if (Object.is(value, previousValue)) return;
+
+  instance.pendingStateUpdates.push({ index, value });
   runtime.schedule();
 }
 
@@ -54,8 +61,17 @@ export function useState(initialValue) {
     value: typeof initialValue === "function" ? initialValue() : initialValue,
     set: null
   }));
-  if (!slot.set) {
-    slot.set = action => updateState(frame.runtime, frame.instance, index, action);
+  if (!slot.dispatch) {
+    const dispatch = {
+      runtime: frame.runtime,
+      instance: frame.instance,
+      index
+    };
+    slot.dispatch = dispatch;
+    slot.set = action => {
+      if (!dispatch.runtime || !dispatch.instance) return;
+      updateState(dispatch.runtime, dispatch.instance, dispatch.index, action);
+    };
   }
   return [slot.value, slot.set];
 }
@@ -139,6 +155,19 @@ function disposeInstance(instance, onError) {
     try { cleanup(); }
     catch (error) { report(onError, error, { phase: "effect-cleanup", component: instance.name }); }
   }
+
+  // Stale setters may be retained by user code. Disconnect them from the
+  // renderer and release the hook slots that can retain large object graphs.
+  for (const slot of instance.hooks) {
+    if (slot?.kind === "state" && slot.dispatch) {
+      slot.dispatch.runtime = null;
+      slot.dispatch.instance = null;
+    }
+  }
+  instance.pendingStateUpdates.length = 0;
+  instance.hooks = [];
+  instance.hookTypes = [];
+  instance.type = null;
 }
 
 /**
@@ -159,7 +188,8 @@ export function createComponentRuntime(options = {}) {
     pass = {
       nextInstances: new Map(),
       drafts: new Map(),
-      hookTypes: new Map()
+      hookTypes: new Map(),
+      stateUpdateCounts: new Map()
     };
   }
 
@@ -171,7 +201,7 @@ export function createComponentRuntime(options = {}) {
     if (!instance || instance.type !== component) {
       instance = {
         id, type: component, name: component.displayName || component.name || "Anonymous",
-        hooks: [], hookTypes: [], mounted: false
+        hooks: [], hookTypes: [], mounted: false, pendingStateUpdates: []
       };
     }
     if (pass.nextInstances.has(id)) {
@@ -180,10 +210,15 @@ export function createComponentRuntime(options = {}) {
     pass.nextInstances.set(id, instance);
 
     const draft = instance.hooks.map(slot => ({ ...slot }));
+    const pendingStateUpdates = instance.pendingStateUpdates.slice();
+    for (const update of pendingStateUpdates) {
+      const slot = draft[update.index];
+      if (slot?.kind === "state") slot.value = update.value;
+    }
     const frame = {
       runtime: api,
       instance,
-      hooks: instance.hooks,
+      hooks: draft,
       draft,
       index: 0,
       types: [],
@@ -205,6 +240,7 @@ export function createComponentRuntime(options = {}) {
     }
     pass.drafts.set(instance, draft);
     pass.hookTypes.set(instance, frame.types);
+    pass.stateUpdateCounts.set(instance, pendingStateUpdates.length);
     return output;
   }
 
@@ -221,6 +257,8 @@ export function createComponentRuntime(options = {}) {
     for (const [instance, hooks] of completed.drafts) {
       instance.hooks = hooks;
       instance.hookTypes = completed.hookTypes.get(instance) ?? [];
+      const appliedUpdates = completed.stateUpdateCounts.get(instance) ?? 0;
+      if (appliedUpdates > 0) instance.pendingStateUpdates.splice(0, appliedUpdates);
       instance.mounted = true;
     }
     instances = completed.nextInstances;
@@ -256,7 +294,8 @@ export function createComponentRuntime(options = {}) {
     return {
       nextInstances: new Map(pass.nextInstances),
       drafts: new Map(pass.drafts),
-      hookTypes: new Map(pass.hookTypes)
+      hookTypes: new Map(pass.hookTypes),
+      stateUpdateCounts: new Map(pass.stateUpdateCounts)
     };
   }
 
@@ -264,13 +303,15 @@ export function createComponentRuntime(options = {}) {
     if (!pass || !snapshot ||
         !(snapshot.nextInstances instanceof Map) ||
         !(snapshot.drafts instanceof Map) ||
-        !(snapshot.hookTypes instanceof Map)) {
+        !(snapshot.hookTypes instanceof Map) ||
+        !(snapshot.stateUpdateCounts instanceof Map)) {
       throw new TypeError("Invalid component runtime checkpoint");
     }
     pass = {
       nextInstances: new Map(snapshot.nextInstances),
       drafts: new Map(snapshot.drafts),
-      hookTypes: new Map(snapshot.hookTypes)
+      hookTypes: new Map(snapshot.hookTypes),
+      stateUpdateCounts: new Map(snapshot.stateUpdateCounts)
     };
   }
 
