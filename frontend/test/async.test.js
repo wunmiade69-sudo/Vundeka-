@@ -107,7 +107,7 @@ test("async component shows loading fallback then renders the loaded component",
   }), {
     loading: h("p", { id: "loading" }, "Fetching module…")
   });
-  function App() { return h("main", {}, h(AsyncPanel, {})); }
+  function App() { return h("main", {}, h(AsyncPanel, { title: "Loaded safely" })); }
 
   const { root, view } = mount(App);
   assert.match(root.textContent, /Fetching module/);
