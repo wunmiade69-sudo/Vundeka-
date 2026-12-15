@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vundeka event error propagation</title>
+  <style>
+    body { max-width: 42rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+    button { margin: .25rem; padding: .65rem .9rem; font: inherit; }
+    pre { padding: 1rem; border: 1px solid #8888; border-radius: .6rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Runtime event error reporting</h1>
+  <p>Trigger a synchronous exception or an asynchronous rejection. Both should reach the renderer error callback.</p>
+  <div id="app"></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
