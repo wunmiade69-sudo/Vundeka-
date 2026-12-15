@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createDOMRenderer } from "../src/dom.js";
 import { createAsyncComponent, ErrorBoundary } from "../src/async-components.js";
 import { h } from "../src/vdom.js";
+import { useEffect } from "../src/hooks.js";
 
 function createDocument() {
   const documentRef = { activeElement: null };
@@ -263,4 +264,36 @@ test("a boundary removes descendant component instances from a failed render tra
   assert.match(root.textContent, /safe fallback/);
   assert.equal(view.componentCount, 1);
   view.dispose();
+});
+
+test("async components defer child component instances and effects until the module resolves", async () => {
+  let resolveLoad;
+  const lifecycle = [];
+  const AsyncPanel = createAsyncComponent(() => new Promise(resolve => {
+    resolveLoad = resolve;
+  }));
+  function Child() {
+    useEffect(() => {
+      lifecycle.push("mounted");
+      return () => lifecycle.push("unmounted");
+    }, []);
+    return h("span", {}, "Deferred child");
+  }
+  function App() {
+    return h("main", {}, h(AsyncPanel, {}, h(Child, {})));
+  }
+
+  const { root, view } = mount(App);
+  await waitFor(() => typeof resolveLoad === "function");
+  assert.deepEqual(lifecycle, []);
+  assert.equal(view.componentCount, 2);
+
+  resolveLoad(({ children }) => h("section", {}, children));
+  await waitFor(() => root.textContent.includes("Deferred child"));
+  await view.flush();
+  assert.deepEqual(lifecycle, ["mounted"]);
+  assert.equal(view.componentCount, 3);
+
+  view.dispose();
+  assert.deepEqual(lifecycle, ["mounted", "unmounted"]);
 });
