@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka 0.8.4-alpha.1**
+**Vundeka 0.8.5-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.4.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5.
 
 ### 0.6.4 — local module system
 
@@ -170,6 +170,17 @@ This is a reference publishing pipeline, not a hosted production registry. The v
 
 See the [Registry Publishing guide](docs/REGISTRY-PUBLISH-0.8.4.md).
 
+## 0.8.5 — Package Discovery and Registry Metadata
+
+- Added public package search by package name, description, keywords and categories, with bounded relevance/recent sorting and opaque cursor pagination.
+- Added package detail, version history and exact version metadata endpoints. Search results represent the latest non-yanked matching release; yanked releases are hidden from public discovery and direct lookup.
+- Added immutable package metadata fields for description, keywords, categories, license and README content, plus bounded Markdown sanitization that removes raw HTML, comments, active link schemes and remote image embeds.
+- Added safe public response projections, ETags and short-lived cache headers, OpenAPI 3.1 schemas, TypeScript declarations, PostgreSQL full-text search/index migration and catalogue regression tests.
+
+The catalogue is part of the reference registry service; it is not a hosted public registry. PostgreSQL search is validated with a deterministic SQL-pool test double, not a live PostgreSQL instance. Remote package installation, SemVer dependency resolution, CLI publishing, signatures/provenance and malware scanning remain future milestones. The compiler and local package manager remain offline/local-only.
+
+See the [Registry Catalogue guide](docs/REGISTRY-CATALOG-0.8.5.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -295,6 +306,12 @@ cat releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.b64.part-* | base64 -d > /t
 echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.4-alpha.1.patch.gz" | sha256sum -c -
 gzip -dc /tmp/vundeka-frontend-0.8.4-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.4-alpha.1.patch
 patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.4-alpha.1.patch
+
+# Apply 0.8.5 package discovery and registry metadata
+cat releases/vundeka-frontend-0.8.5-alpha.1.patch.gz.b64.part-* | base64 -d > /tmp/vundeka-frontend-0.8.5-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.5-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.5-alpha.1.patch.gz" | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.8.5-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.5-alpha.1.patch
+patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.5-alpha.1.patch
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -330,6 +347,8 @@ npm run vundeka:check:registry-api
 npm run vundeka:test:registry
 npm run vundeka:check:registry-publish
 npm run vundeka:test:registry-publish
+npm run vundeka:check:registry-catalog
+npm run vundeka:test:registry-catalog
 node --test tests/registry-contract.test.js
 npm run vundeka:check:auth
 node --test tests/auth.test.js tests/data.test.js
@@ -345,7 +364,7 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.8.4 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core, RS256/JWKS identity verification, a protected HTTP API and asynchronous PostgreSQL adapter, the secure package publishing and quarantine pipeline with digest-addressed artifacts, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.8.5 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core, RS256/JWKS identity verification, a protected HTTP API and asynchronous PostgreSQL adapter, secure package publishing and immutable digest-addressed artifacts, public package search and metadata/version discovery, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
 See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
