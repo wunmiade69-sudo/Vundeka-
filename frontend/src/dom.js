@@ -1,5 +1,6 @@
 import {
-  bindDOMEvent, syncDOMEvents, snapshotDOMEvents, restoreDOMEvents, disposeDOMEvents
+  bindDOMEvent, syncDOMEvents, snapshotDOMEvents, restoreDOMEvents,
+  disposeDOMEvents, guardDOMEvents
 } from "./dom-events.js";
 import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
@@ -588,6 +589,40 @@ export function createDOMRenderer(options = {}) {
         try { onError(error, { phase, component }); } catch {}
       }
 
+      const eventHandlerCache = new WeakMap();
+      const guardedEventHandlers = new WeakSet();
+
+      function reportEventError(error, eventType) {
+        try { onError(error, { phase: "event-handler", eventType, component }); } catch {}
+      }
+
+      function guardEventHandler(handler, eventType) {
+        if (guardedEventHandlers.has(handler)) return handler;
+        let byType = eventHandlerCache.get(handler);
+        if (!byType) {
+          byType = new Map();
+          eventHandlerCache.set(handler, byType);
+        }
+        if (byType.has(eventType)) return byType.get(eventType);
+
+        const guarded = function (...args) {
+          let result;
+          try {
+            result = handler.apply(this, args);
+            if (result !== null && result !== undefined &&
+                typeof result.then === "function") {
+              Promise.resolve(result).catch(error => reportEventError(error, eventType));
+            }
+          } catch (error) {
+            reportEventError(error, eventType);
+          }
+          return result;
+        };
+        guardedEventHandlers.add(guarded);
+        byType.set(eventType, guarded);
+        return guarded;
+      }
+
       function scheduleUpdate() {
         if (disposed) return Promise.resolve();
         if (scheduled) {
@@ -644,6 +679,7 @@ export function createDOMRenderer(options = {}) {
           if (element.ownerDocument && element.ownerDocument !== documentRef) {
             throw new TypeError("A DOM component must return a node from the renderer document");
           }
+          guardDOMEvents(element, guardEventHandler);
           validateTreeKeys(element);
           return { element, renderState };
         } catch (error) {
