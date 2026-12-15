@@ -1,9 +1,10 @@
 import {
-  createDOMRenderer, createAsyncComponent, ErrorBoundary, h
+  createDOMRenderer, createAsyncComponent, ErrorBoundary, h, useEffect
 } from "../../src/index.js";
 
 window.__loaderAttempts = 0;
 window.__boundaryFailed = true;
+window.__asyncChildLifecycle = [];
 
 const AsyncPanel = createAsyncComponent(({ attempt, signal }) => {
   window.__loaderAttempts = attempt + 1;
@@ -21,6 +22,14 @@ const AsyncPanel = createAsyncComponent(({ attempt, signal }) => {
   }, "Retry: " + error.message)
 });
 
+function AsyncChild() {
+  useEffect(() => {
+    window.__asyncChildLifecycle.push("mounted");
+    return () => window.__asyncChildLifecycle.push("unmounted");
+  }, []);
+  return h("span", {}, "Loaded component child");
+}
+
 function FlakyPanel() {
   if (window.__boundaryFailed) throw new Error("Panel render failed");
   return h("p", { id: "boundary-recovered" }, "Boundary recovered");
@@ -28,7 +37,7 @@ function FlakyPanel() {
 
 function App() {
   return h("main", {},
-    h(AsyncPanel, {}, "Loaded component child"),
+    h(AsyncPanel, {}, h(AsyncChild, {})),
     h(ErrorBoundary, {
       fallback: ({ error, reset }) => h("button", {
         id: "boundary-retry",
