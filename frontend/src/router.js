@@ -9,7 +9,8 @@ function assertObject(value, label) {
 
 function normalizePath(path, label = "Route path") {
   if (typeof path !== "string" || !path) throw new TypeError(label + " must be a non-empty string");
-  if (/[?#]/.test(path)) throw new TypeError(label + " must not contain a query string or hash");
+  const pathWithoutOptionalMarkers = path.replace(/:[A-Za-z_][A-Za-z0-9_]*\?/g, "");
+  if (/[?#]/.test(pathWithoutOptionalMarkers)) throw new TypeError(label + " must not contain a query string or hash");
   const parts = path.split("/").filter(Boolean);
   return parts.length ? "/" + parts.join("/") : "/";
 }
@@ -73,7 +74,9 @@ function flattenRoutes(routes) {
       const path = route.path.startsWith("/")
         ? normalizePath(route.path)
         : joinPaths(parentPath || "/", route.path);
-      const meta = Object.assign({}, parentMeta, route.meta || {});
+      const ownMeta = route.meta ?? {};
+      assertObject(ownMeta, "Route meta");
+      const meta = Object.assign({}, parentMeta, ownMeta);
       const matched = parents.concat(route);
       const compiled = compilePath(path);
 
@@ -266,8 +269,10 @@ export function createRouter(options = {}) {
       if (to.name !== undefined) {
         const record = byName.get(to.name);
         if (!record) throw new Error("Unknown route name: " + to.name);
-        path = buildNamedPath(record, to.params || {});
-        matched = { record, params: to.params || {} };
+        const params = to.params || {};
+        assertObject(params, "Route params");
+        path = buildNamedPath(record, params);
+        matched = { record, params: { ...params } };
       } else if (typeof to.path === "string") path = normalizePath(to.path);
       else throw new TypeError("Navigation target requires a path or route name");
       location = makeLocation(path, query, hash);
@@ -353,7 +358,7 @@ export function createRouter(options = {}) {
           return { status: "duplicated", route: current };
         }
 
-        if (trigger !== "popstate") {
+        if (trigger !== "popstate" && trigger !== "initial") {
           const method = replace || trigger === "initial" ? "replaceState" : "pushState";
           windowRef.history[method](state, "", target.href);
         }
