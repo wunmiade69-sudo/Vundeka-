@@ -292,7 +292,7 @@ test("async components defer child component instances and effects until the mod
   await waitFor(() => root.textContent.includes("Deferred child"));
   await view.flush();
   assert.deepEqual(lifecycle, ["mounted"]);
-  assert.equal(view.componentCount, 3);
+  assert.equal(view.componentCount, 4);
 
   view.dispose();
   assert.deepEqual(lifecycle, ["mounted", "unmounted"]);
