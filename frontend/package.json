@@ -1,9 +1,9 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.9.4-alpha.2",
+  "version": "0.9.5-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Vundeka frontend runtime with keyed virtual DOM reconciliation, UI components, routing and state integration",
+  "description": "Vundeka frontend runtime with keyed virtual DOM, accessible UI system, validated forms and themes",
   "exports": {
     ".": "./src/index.js",
     "./router": "./src/router.js",
@@ -14,13 +14,17 @@
     "./dom": "./src/dom.js",
     "./ui": "./src/ui.js",
     "./ui.css": "./src/ui.css",
-    "./vdom": "./src/vdom.js"
+    "./vdom": "./src/vdom.js",
+    "./forms": "./src/forms.js",
+    "./themes": "./src/themes.js",
+    "./form-ui": "./src/form-ui.js",
+    "./interactions": "./src/interactions.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/browser/*.test.js",
     "test:all": "npm test && npm run test:browser",
-    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js && node --check src/reactive.js && node --check src/navigation.js && node --check src/dom.js && node --check src/ui.js && node --check src/dom-events.js && node --check src/vdom.js"
+    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js && node --check src/reactive.js && node --check src/navigation.js && node --check src/dom.js && node --check src/ui.js && node --check src/dom-events.js && node --check src/vdom.js && node --check src/forms.js && node --check src/themes.js && node --check src/form-ui.js && node --check src/interactions.js"
   },
   "devDependencies": {
     "playwright": "1.66.0"
