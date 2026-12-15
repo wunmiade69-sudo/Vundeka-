@@ -297,3 +297,29 @@ test("async components defer child component instances and effects until the mod
   view.dispose();
   assert.deepEqual(lifecycle, ["mounted", "unmounted"]);
 });
+
+test("error-boundary caches are isolated between mounts from the same renderer", () => {
+  const document = createDocument();
+  const renderer = createDOMRenderer({ document });
+  const firstRoot = document.createElement("main");
+  const secondRoot = document.createElement("main");
+  function Broken() { throw new Error("first mount failed"); }
+  function Healthy() { return h("p", {}, "second mount healthy"); }
+  function FirstApp() {
+    return h(ErrorBoundary, {
+      fallback: h("p", {}, "first mount fallback")
+    }, h(Broken, {}));
+  }
+  function SecondApp() {
+    return h(ErrorBoundary, {
+      fallback: h("p", {}, "second mount fallback")
+    }, h(Healthy, {}));
+  }
+
+  const first = renderer.mount({ component: FirstApp, root: firstRoot });
+  const second = renderer.mount({ component: SecondApp, root: secondRoot });
+  assert.match(firstRoot.textContent, /first mount fallback/);
+  assert.match(secondRoot.textContent, /second mount healthy/);
+  first.dispose();
+  second.dispose();
+});
