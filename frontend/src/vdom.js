@@ -1,5 +1,6 @@
 const VNODE = Symbol.for("vundeka.vnode");
 const TEXT = Symbol.for("vundeka.text");
+const RAW_NODE = Symbol.for("vundeka.dom-node");
 export const Fragment = Symbol.for("vundeka.fragment");
 
 function flatten(values, output = []) {
@@ -13,7 +14,13 @@ function flatten(values, output = []) {
 }
 
 function normalizeChild(value) {
-  if (value && value.$$typeof === VNODE) return value;
+  if (value && value.$typeof === VNODE) return value;
+  if (value && (value.nodeType === 1 || value.nodeType === 3)) {
+    return Object.freeze({
+      $typeof: VNODE, type: RAW_NODE, props: Object.freeze({}),
+      key: null, children: [], node: value
+    });
+  }
   if (["string", "number", "bigint"].includes(typeof value)) {
     return Object.freeze({ $$typeof: VNODE, type: TEXT, props: Object.freeze({}), key: null, children: [], value: String(value) });
   }
@@ -56,4 +63,8 @@ export function isVNode(value) {
 
 export function text(value) {
   return normalizeChild(value);
+}
+
+export function isRawNode(value) {
+  return Boolean(value && value.$$typeof === VNODE && value.type === RAW_NODE);
 }
