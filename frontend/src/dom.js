@@ -1,5 +1,5 @@
 import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
-import { Fragment, isVNode } from "./vdom.js";
+import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
 
 function assertObject(value, label) {
@@ -248,6 +248,12 @@ function childIdentity(path, child, index) {
 function renderVNode(vnode, documentRef, runtime, contexts, path) {
   if (!isVNode(vnode)) throw new TypeError("DOM renderer expected a Vundeka virtual node");
 
+  if (isRawNode(vnode)) {
+    if (vnode.node.ownerDocument && vnode.node.ownerDocument !== documentRef) {
+      throw new TypeError("A virtual DOM child must belong to the renderer document");
+    }
+    return vnode.node;
+  }
   if (vnode.type === Symbol.for("vundeka.text")) return documentRef.createTextNode(vnode.value);
 
   if (vnode.type === Fragment) {
