@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka 0.8.0-alpha.1**
+**Vundeka 0.8.1-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.0.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.1.
 
 ### 0.6.4 — local module system
 
@@ -126,6 +126,15 @@ This is curated package integration, not an npm resolver or general async langua
 - Added a runnable sample with `@acme/ui-kit` and transitive `@acme/tokens` packages, documentation and security regression tests.
 
 This is a local-source alpha, not npm or a public registry. Remote downloads, Git/tarball dependencies, lifecycle scripts, JavaScript package execution, package publishing, signatures and multi-version dependency solving are not included. See [the package manager guide](docs/PACKAGES-0.8.0.md).
+## 0.8.1 — Registry architecture and API contract
+
+- Defined the registry trust boundaries, scoped namespace and package identity, immutable version records, digest-addressed artifact storage, and version deprecation/yanking lifecycle.
+- Specified staged publishing: scoped publisher authorization, version reservation, single-use upload URLs, quarantine, archive validation, and atomic publication.
+- Added a versioned HTTP API contract, OpenAPI 3.1 document, JSON Schemas, fixtures and automated contract tests.
+- Kept the 0.8.0 local package manager and compiler offline. Remote installs, publisher accounts, live uploads, artifact hosting, signatures and production registry infrastructure are **not implemented** by this architecture milestone.
+
+The registry design and API contract are included in the restored 0.8.1 source tree under `docs/REGISTRY-ARCHITECTURE-0.8.1.md`, `docs/REGISTRY-API-0.8.1.md` and `docs/registry/openapi.v1.json`.
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -227,6 +236,11 @@ cat releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.b64.part-* | base64 -d > /t
 echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.0-alpha.1.patch.gz" | sha256sum -c -
 gzip -dc /tmp/vundeka-frontend-0.8.0-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.0-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.8.0-alpha.1.patch
+# Apply 0.8.1 registry architecture and API contracts
+cat releases/vundeka-frontend-0.8.1-alpha.1.patch.gz.b64.part-* | base64 -d > /tmp/vundeka-frontend-0.8.1-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.1-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.1-alpha.1.patch.gz" | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.8.1-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.1-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.8.1-alpha.1.patch
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -271,7 +285,7 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.8.0 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.8.1 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry architecture and API contract (design only), the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
 See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
