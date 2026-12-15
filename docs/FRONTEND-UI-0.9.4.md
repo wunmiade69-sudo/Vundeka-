@@ -1,54 +1,67 @@
-# Vundeka frontend UI and DOM renderer — 0.9.4-alpha.1
+# Vundeka frontend UI and virtual DOM renderer — 0.9.4-alpha.2
 
 This document describes the source-first JavaScript frontend runtime API in \`frontend/src\`. It is separate from the historical compiler release archive and does not change the compiler's built-in \`vundeka/ui\` import mapping.
 
-## DOM renderer
+## Virtual node API
 
-\`createDOMRenderer({ document })\` returns an adapter implementing the \`mountReactiveComponent\` renderer contract.
+Import \`h\`, \`Fragment\`, \`text\`, and \`isVNode\` from \`@vundeka/frontend\` or \`@vundeka/frontend/vdom\`.
 
-- A component is a function receiving its props and returning exactly one DOM Element.
-- \`mount({ component, root, props })\` renders the first element and returns an update/dispose handle.
-- \`update(nextProps)\` renders the next element before changing the root. A thrown component error leaves the previous element mounted.
-- \`dispose()\` removes only the element owned by the renderer and is safe to call more than once.
-- Focus and text selection are restored when the focused control has a stable, unique ID in the replacement tree.
+- \`h("div", props, ...children)\` creates an immutable element virtual node.
+- \`h(Component, props, ...children)\` creates a component virtual node. A component receives props plus rendered DOM children and returns a virtual node or DOM Element.
+- \`h(Fragment, props, ...children)\` creates a fragment host with \`display: contents\`.
+- Strings, numbers and bigints become text nodes. Null and boolean children are omitted.
+- Sibling keys are supplied through \`props.key\`, are converted to strings, and must be unique within that sibling list.
 
-The renderer replaces the component root on update. It does not diff child nodes, preserve arbitrary local DOM state, reconcile keys, implement fragments, or offer SSR/hydration. Applications needing incremental tree reconciliation can provide a specialised renderer through the same adapter contract.
+Example:
 
-## UI component API
+\`\`\`js
+import { h, Fragment } from "@vundeka/frontend";
 
-Import named functions from \`@vundeka/frontend\` or \`@vundeka/frontend/ui\`. All components accept an optional \`document\` for explicit document selection and return a DOM Element.
+function TodoList({ items, onToggle }) {
+  return h("ul", { className: "todo-list" },
+    items.map(item => h("li", { key: item.id },
+      h("button", { type: "button", onClick: () => onToggle(item.id) }, item.label)
+    ))
+  );
+}
 
-| Component | Purpose |
-|---|---|
-| \`Button\` | Native button with variant, size, loading and disabled states |
-| \`Card\` | Bounded semantic content surface |
-| \`Stack\` / \`Inline\` | Vertical and horizontal flex layouts |
-| \`Grid\` | Responsive grid with a 1–12 column bound |
-| \`Container\` | Narrow, wide or full-width content wrapper |
-| \`Heading\` / \`Text\` | Semantic typography |
-| \`Badge\` / \`Alert\` | Status and feedback elements |
-| \`TextField\` / \`SelectField\` | Labelled, described and validated controls |
-| \`Divider\` | Horizontal or vertical separator |
-| \`Avatar\` | Accessible initials avatar |
-| \`Skeleton\` | Assistive-technology-hidden loading placeholder |
-| \`EmptyState\` | Empty content message |
-| \`Stat\` | Labelled metric |
-| \`Table\` | Semantic table with scoped column headers |
+const view = await mountReactiveComponent({
+  renderer: createDOMRenderer({ document }),
+  component: TodoList,
+  root: document.querySelector("#todos"),
+  state,
+  bindings: {
+    items: { store: "todos", select: value => value.items }
+  }
+});
+\`\`\`
 
-### Form accessibility
+## Reconciliation contract
 
-TextField and SelectField require a unique \`id\` and a visible \`label\`. Description and error messages receive stable IDs and are connected with \`aria-describedby\`; errors set \`aria-invalid\` and use \`role=alert\`. TextField's \`onChange(value, event)\` fires on the native input event. SelectField's matching callback fires on the native change event.
+The renderer builds a desired tree and reconciles it against the mounted DOM.
 
-Component children are restricted to strings, numbers, DOM Elements, or arrays of those values. Strings are inserted as text nodes, never interpreted as HTML. Layout tags, variants, spacing values, input types, and data attribute names are validated. The UI API intentionally does not expose arbitrary HTML injection or arbitrary style objects.
+- Compatible elements retain their DOM node identity; text, attributes, selected DOM properties and tracked event handlers are updated in place.
+- Keyed siblings are matched by key and moved into their new positions. They are not recreated merely because their order changes.
+- Unkeyed siblings match in order by compatible node type.
+- A changed tag/node type replaces only that node and its subtree.
+- Duplicate keys are validated across the desired tree before mutating the mounted tree. Duplicate sibling keys throw an error.
+- Components returning legacy DOM Elements are supported. Their generated DOM descendants are recursively reconciled too; use \`data-vdk-key\` or the UI component \`key\` prop for dynamic siblings.
+- Focus, selection, and native control identity are retained where the same compatible node remains mounted.
 
-## Styles
+This is a client-side virtual DOM with keyed child reconciliation. It does not implement server-side rendering, hydration, concurrent rendering, component hooks, suspense, or a compiler transform.
 
-Load \`@vundeka/frontend/ui.css\` once in a CSS-aware bundler, or link the stylesheet from the application. It defines \`vdk-*\` classes and \`--vdk-*\` design tokens without resetting application-wide element styles. Applications can override the tokens in their own stylesheet. Reduced-motion preferences are respected.
+## Event handling
 
-## Application lifecycle
+Virtual nodes accept camelCase event props such as \`onClick\`, \`onInput\`, \`onChange\`, and \`onKeyDown\`. Handlers must be functions. Event attributes written in lowercase (for example \`onclick\`) are rejected. UI components register their event handlers through the renderer's event registry, allowing handlers to be replaced without accumulating duplicate listeners.
 
-\`app.onMount(callback)\` is registered before mounting, including from a plugin's \`install(app)\` method. Hooks run in registration order after the first route view renders. A hook may return a cleanup function, including an async function. Cleanups run in reverse order after the active route view is disposed, both on normal unmount and when a later mount hook fails. Hook registrations persist across application remounts.
+## UI components
 
-## Explicit non-goals
+The UI module exports \`Button\`, \`Card\`, \`Stack\`, \`Inline\`, \`Grid\`, \`Container\`, \`Heading\`, \`Text\`, \`Badge\`, \`Alert\`, \`TextField\`, \`SelectField\`, \`Divider\`, \`Avatar\`, \`Skeleton\`, \`EmptyState\`, \`Stat\`, and \`Table\`. Load \`@vundeka/frontend/ui.css\` once.
 
-This milestone does not add a virtual DOM, keyed child diffing, hydration, server-side rendering, a router view component, a CSS-in-JS engine, a theme editor, or compiler-level package imports. Those require separate design and compatibility work.
+TextField and SelectField require a stable \`id\` and visible \`label\`. Description and error messages are associated using \`aria-describedby\`; errors set \`aria-invalid\` and use \`role=alert\`. TextField's \`onChange(value, event)\` fires on the native input event. SelectField's matching callback fires on the native change event.
+
+## Security and limitations
+
+Children are restricted to text, numbers, Vundeka virtual nodes, or DOM Elements returned by component functions; strings become text nodes and are never interpreted as HTML. Virtual DOM attributes are assigned through validated names; \`innerHTML\` and inline event attributes are not supported. Inline style props accept a bounded object of property/value pairs.
+
+The renderer runs in the browser and does not provide SSR, hydration, or concurrent rendering. It uses synchronous tree reconciliation. Components must be pure with respect to render output; side effects belong in application lifecycle hooks or explicit event handlers.

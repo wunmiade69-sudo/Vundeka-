@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Heading, Stack, TextField } from "../../src/ui.js";
+import { h } from "../../src/vdom.js";
 import {
   createFrontendApp,
   createRouter,
@@ -26,7 +27,21 @@ function createStore(initialState) {
 
 const root = document.querySelector("#app");
 const store = createStore({ count: 0 });
-const profileStore = createStore({ email: "", saved: false });
+const profileStore = createStore({
+  email: "",
+  saved: false,
+  items: [
+    { id: "a", label: "Alpha" },
+    { id: "b", label: "Beta" },
+    { id: "c", label: "Gamma" }
+  ]
+});
+
+function KeyedList(props) {
+  return h("ul", { id: "keyed-list" },
+    props.items.map(item => h("li", { key: item.id, id: "item-" + item.id }, item.label))
+  );
+}
 
 function ProfileForm(props) {
   return Card({
@@ -43,7 +58,7 @@ function ProfileForm(props) {
           description: "Used for account notifications.",
           value: props.email,
           onChange(value) {
-            profileStore.setState({ email: value, saved: false });
+            profileStore.setState({ ...profileStore.getState(), email: value, saved: false });
           }
         }),
         Alert({
@@ -58,6 +73,16 @@ function ProfileForm(props) {
           children: "Save profile",
           onClick() {
             profileStore.setState({ ...profileStore.getState(), saved: true });
+          }
+        }),
+        Button({
+          document,
+          id: "ui-reorder",
+          variant: "secondary",
+          children: "Reorder items",
+          onClick() {
+            const current = profileStore.getState();
+            profileStore.setState({ ...current, items: [...current.items].reverse() });
           }
         })
       ]
@@ -105,7 +130,9 @@ const app = createFrontendApp({
     content.dataset.testid = "content";
     const uiRoot = document.createElement("div");
     uiRoot.id = "ui-root";
-    mountRoot.replaceChildren(nav, content, uiRoot);
+    const keyedRoot = document.createElement("div");
+    keyedRoot.id = "keyed-root";
+    mountRoot.replaceChildren(nav, content, uiRoot, keyedRoot);
 
     const renderer = {
       mount({ component, root: componentRoot, props }) {
@@ -160,11 +187,22 @@ const app = createFrontendApp({
       }
     });
 
+    const keyedView = await mountReactiveComponent({
+      renderer: createDOMRenderer({ document }),
+      component: KeyedList,
+      root: keyedRoot,
+      state,
+      bindings: {
+        items: { store: "profile", select: value => value.items }
+      }
+    });
+
     return async () => {
       home.dispose();
       settings.dispose();
       await view.dispose();
       await profileView.dispose();
+      await keyedView.dispose();
     };
   }
 });
@@ -178,5 +216,6 @@ window.__vundekaFixture = {
   app,
   router,
   store,
+  profileStore,
   get listenerCount() { return store.listenerCount; }
 };

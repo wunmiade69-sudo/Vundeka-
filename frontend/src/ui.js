@@ -1,3 +1,5 @@
+import { applyTheme, isTheme } from "./themes.js";
+import { bindDOMEvent } from "./dom-events.js";
 const SPACING = /^(?:0|(?:\d+(?:\.\d+)?)(?:px|rem|em|%))$/;
 const FIELD_TYPES = new Set(["text", "email", "password", "search", "tel", "url", "number", "date"]);
 const TONES = new Set(["neutral", "info", "success", "warning", "danger"]);
@@ -50,6 +52,11 @@ function common(element, props, skip = []) {
   }
   for (const key of ["id", "title", "role", "lang", "dir"]) {
     if (!skip.includes(key) && props[key] !== undefined) element.setAttribute(key, String(props[key]));
+  }
+  if (props.key !== undefined && props.key !== null) {
+    const key = String(props.key);
+    if (!key) throw new TypeError("key must not be empty");
+    element.setAttribute("data-vdk-key", key);
   }
   if (props.ariaLabel !== undefined) element.setAttribute("aria-label", String(props.ariaLabel));
   if (props.tabIndex !== undefined) {
@@ -126,8 +133,8 @@ export function Button(props = {}) {
     spinner.setAttribute("aria-hidden", "true");
     element.appendChild(spinner);
   }
-  children(doc, element, props.loadingText ?? props.children);
-  if (props.onClick) element.addEventListener("click", props.onClick);
+  children(doc, element, props.loading === true ? (props.loadingText ?? props.children) : props.children);
+  if (props.onClick) bindDOMEvent(element, "click", props.onClick);
   return element;
 }
 
@@ -257,7 +264,8 @@ export function TextField(props = {}) {
   const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
   if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
   if (props.error !== undefined && props.error !== null && props.error !== "") input.setAttribute("aria-invalid", "true");
-  if (props.onChange) input.addEventListener("input", event => props.onChange(event.currentTarget.value, event));
+  if (props.onChange) bindDOMEvent(input, "input", event => props.onChange(event.currentTarget.value, event));
+  if (props.onBlur) bindDOMEvent(input, "blur", event => props.onBlur(event));
   wrapper.insertBefore(input, wrapper.children[1] ?? null);
   common(wrapper, props, ["id"]);
   return wrapper;
@@ -301,7 +309,8 @@ export function SelectField(props = {}) {
   const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
   if (ids.length) select.setAttribute("aria-describedby", ids.join(" "));
   if (props.error !== undefined && props.error !== null && props.error !== "") select.setAttribute("aria-invalid", "true");
-  if (props.onChange) select.addEventListener("change", event => props.onChange(event.currentTarget.value, event));
+  if (props.onChange) bindDOMEvent(select, "change", event => props.onChange(event.currentTarget.value, event));
+  if (props.onBlur) bindDOMEvent(select, "blur", event => props.onBlur(event));
   wrapper.insertBefore(select, wrapper.children[1] ?? null);
   common(wrapper, props, ["id"]);
   return wrapper;
@@ -415,8 +424,301 @@ export function Table(props = {}) {
   return table;
 }
 
+
+
+export function TextAreaField(props = {}) {
+  const doc = getDocument(props.document);
+  requireText(props.id, "TextAreaField id");
+  requireText(props.label, "TextAreaField label");
+  callback(props.onChange, "onChange");
+  callback(props.onBlur, "onBlur");
+  const wrapper = node(doc, "div", "vdk-field");
+  const label = node(doc, "label", "vdk-field__label");
+  label.htmlFor = props.id;
+  label.textContent = props.label;
+  wrapper.appendChild(label);
+
+  const textarea = node(doc, "textarea", "vdk-input vdk-textarea");
+  textarea.id = props.id;
+  if (props.name !== undefined) textarea.name = String(props.name);
+  if (props.value !== undefined && props.value !== null) textarea.value = String(props.value);
+  if (props.placeholder !== undefined) textarea.placeholder = String(props.placeholder);
+  textarea.rows = Number.isInteger(props.rows) && props.rows >= 2 && props.rows <= 30 ? props.rows : 4;
+  textarea.required = props.required === true;
+  textarea.disabled = props.disabled === true;
+  textarea.readOnly = props.readOnly === true;
+  const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
+  if (ids.length) textarea.setAttribute("aria-describedby", ids.join(" "));
+  if (props.error !== undefined && props.error !== null && props.error !== "") textarea.setAttribute("aria-invalid", "true");
+  if (props.onChange) bindDOMEvent(textarea, "input", event => props.onChange(event.currentTarget.value, event));
+  if (props.onBlur) bindDOMEvent(textarea, "blur", event => props.onBlur(event));
+  wrapper.insertBefore(textarea, wrapper.children[1] ?? null);
+  common(wrapper, props, ["id"]);
+  return wrapper;
+}
+
+export function CheckboxField(props = {}) {
+  const doc = getDocument(props.document);
+  requireText(props.id, "CheckboxField id");
+  requireText(props.label, "CheckboxField label");
+  callback(props.onChange, "onChange");
+  callback(props.onBlur, "onBlur");
+  const wrapper = node(doc, "div", "vdk-checkbox-field");
+  common(wrapper, props, ["id"]);
+  const label = node(doc, "label", "vdk-checkbox-field__label");
+  label.htmlFor = props.id;
+  const input = node(doc, "input", "vdk-checkbox");
+  input.type = "checkbox";
+  input.id = props.id;
+  if (props.name !== undefined) input.name = String(props.name);
+  input.checked = props.checked === true;
+  input.required = props.required === true;
+  input.disabled = props.disabled === true;
+  label.append(input, doc.createTextNode(props.label));
+  wrapper.appendChild(label);
+  const ids = fieldText(doc, wrapper, props.id, props.description, props.error);
+  if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+  if (props.error !== undefined && props.error !== null && props.error !== "") input.setAttribute("aria-invalid", "true");
+  if (props.onChange) bindDOMEvent(input, "change", event => props.onChange(event.currentTarget.checked, event));
+  if (props.onBlur) bindDOMEvent(input, "blur", event => props.onBlur(event));
+  return wrapper;
+}
+
+export function RadioGroup(props = {}) {
+  const doc = getDocument(props.document);
+  requireText(props.id, "RadioGroup id");
+  requireText(props.label, "RadioGroup label");
+  if (!Array.isArray(props.options) || props.options.length === 0) {
+    throw new TypeError("RadioGroup options must be a non-empty array");
+  }
+  callback(props.onChange, "onChange");
+  callback(props.onBlur, "onBlur");
+  const fieldset = node(doc, "fieldset", "vdk-radio-group");
+  fieldset.id = props.id;
+  common(fieldset, props, ["id"]);
+  const legend = node(doc, "legend", "vdk-radio-group__legend");
+  legend.textContent = props.label;
+  fieldset.appendChild(legend);
+  for (const [index, option] of props.options.entries()) {
+    if (!option || typeof option !== "object" || option.value === undefined || option.label === undefined) {
+      throw new TypeError("Each RadioGroup option requires value and label");
+    }
+    const optionId = props.id + "-" + index;
+    const label = node(doc, "label", "vdk-radio-group__option");
+    label.htmlFor = optionId;
+    const input = node(doc, "input", "vdk-radio");
+    input.type = "radio";
+    input.id = optionId;
+    input.name = props.name ?? props.id;
+    input.value = String(option.value);
+    input.checked = String(props.value ?? "") === String(option.value);
+    input.disabled = props.disabled === true || option.disabled === true;
+    label.append(input, doc.createTextNode(String(option.label)));
+    fieldset.appendChild(label);
+    if (props.onChange) bindDOMEvent(input, "change", event => {
+      if (event.currentTarget.checked) props.onChange(option.value, event);
+    });
+    if (props.onBlur) bindDOMEvent(input, "blur", event => props.onBlur(event));
+  }
+  const ids = fieldText(doc, fieldset, props.id, props.description, props.error);
+  for (const id of ids) fieldset.setAttribute("aria-describedby", ids.join(" "));
+  return fieldset;
+}
+
+export function ThemeProvider(props = {}) {
+  const doc = getDocument(props.document);
+  if (!isTheme(props.theme)) throw new TypeError("ThemeProvider requires a Vundeka theme");
+  const tag = props.as ?? "div";
+  if (!["div", "section", "main", "article"].includes(tag)) throw new TypeError("Invalid ThemeProvider element");
+  const element = node(doc, tag, "vdk-theme-provider");
+  applyTheme(element, props.theme);
+  common(element, props);
+  children(doc, element, props.children);
+  return element;
+}
+
+export function Tabs(props = {}) {
+  const doc = getDocument(props.document);
+  requireText(props.id, "Tabs id");
+  if (!Array.isArray(props.tabs) || props.tabs.length === 0) throw new TypeError("Tabs requires a non-empty tabs array");
+  callback(props.onChange, "onChange");
+  const ids = new Set();
+  for (const tab of props.tabs) {
+    if (!tab || typeof tab !== "object" || typeof tab.id !== "string" ||
+        !/^[A-Za-z][A-Za-z0-9_-]*$/.test(tab.id) || typeof tab.label !== "string") {
+      throw new TypeError("Each tab requires a safe id and label");
+    }
+    if (ids.has(tab.id)) throw new TypeError("Duplicate tab id: " + tab.id);
+    ids.add(tab.id);
+  }
+
+  const enabled = props.tabs.filter(tab => tab.disabled !== true);
+  if (!enabled.length) throw new TypeError("Tabs requires at least one enabled tab");
+  let activeId = props.value ?? props.defaultValue ?? enabled[0].id;
+  if (!enabled.some(tab => tab.id === activeId)) activeId = enabled[0].id;
+
+  const root = node(doc, "div", "vdk-tabs");
+  common(root, props, ["id"]);
+  root.id = props.id;
+  const tablist = node(doc, "div", "vdk-tabs__list");
+  tablist.setAttribute("role", "tablist");
+  tablist.setAttribute("aria-label", props.label ?? "Sections");
+  tablist.setAttribute("aria-orientation", props.orientation === "vertical" ? "vertical" : "horizontal");
+  const panels = node(doc, "div", "vdk-tabs__panels");
+  function activate(id, currentButton, shouldFocus = false) {
+    if (!enabled.some(tab => tab.id === id)) return;
+    activeId = id;
+
+    // Resolve the mounted tree from the event target. Event handlers survive
+    // reconciliation, but their construction-time sibling references may not.
+    const liveRoot = currentButton?.closest?.(".vdk-tabs") ??
+      currentButton?.parentElement?.parentElement ?? root;
+    const selectedButtonId = props.id + "-tab-" + id;
+    for (const button of liveRoot.querySelectorAll('[role="tab"]')) {
+      const selected = button.id === selectedButtonId;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    }
+    for (const panel of liveRoot.querySelectorAll('[role="tabpanel"]')) {
+      panel.hidden = panel.getAttribute("aria-labelledby") !== selectedButtonId;
+    }
+
+    if (shouldFocus) {
+      const target = Array.from(liveRoot.querySelectorAll('[role="tab"]'))
+        .find(button => button.id === selectedButtonId);
+      target?.focus();
+    }
+    props.onChange?.(id);
+  }
+
+  for (const [index, tab] of props.tabs.entries()) {
+    const button = node(doc, "button", "vdk-tabs__tab");
+    button.type = "button";
+    button.id = props.id + "-tab-" + tab.id;
+    button.setAttribute("role", "tab");
+    button.setAttribute("data-vdk-key", tab.id);
+    button.setAttribute("aria-controls", props.id + "-panel-" + tab.id);
+    button.setAttribute("aria-selected", tab.id === activeId ? "true" : "false");
+    button.tabIndex = tab.id === activeId ? 0 : -1;
+    button.disabled = tab.disabled === true;
+    button.textContent = tab.label;
+    bindDOMEvent(button, "click", event => activate(tab.id, event.currentTarget));
+    bindDOMEvent(button, "keydown", event => {
+      if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const currentIndex = enabled.findIndex(item => item.id === tab.id);
+      let nextIndex;
+      if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = enabled.length - 1;
+      else if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (currentIndex + 1) % enabled.length;
+      else nextIndex = (currentIndex - 1 + enabled.length) % enabled.length;
+      activate(enabled[nextIndex].id, event.currentTarget, true);
+    });
+    tablist.appendChild(button);
+
+    const panel = node(doc, "section", "vdk-tabs__panel");
+    panel.id = props.id + "-panel-" + tab.id;
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", button.id);
+    panel.setAttribute("data-vdk-key", tab.id);
+    panel.tabIndex = 0;
+    panel.hidden = tab.id !== activeId;
+    children(doc, panel, tab.content);
+    panels.appendChild(panel);
+  }
+
+  root.append(tablist, panels);
+  return root;
+}
+
+export function Accordion(props = {}) {
+  const doc = getDocument(props.document);
+  if (!Array.isArray(props.items) || props.items.length === 0) throw new TypeError("Accordion requires a non-empty items array");
+  const root = node(doc, "div", "vdk-accordion");
+  common(root, props);
+  const seen = new Set();
+  for (const [index, item] of props.items.entries()) {
+    if (!item || typeof item.title !== "string") throw new TypeError("Accordion items require a title");
+    const key = String(item.id ?? index);
+    if (seen.has(key)) throw new TypeError("Duplicate Accordion item id: " + key);
+    seen.add(key);
+    const details = node(doc, "details", "vdk-accordion__item");
+    details.setAttribute("data-vdk-key", key);
+    details.open = item.open === true;
+    const summary = node(doc, "summary", "vdk-accordion__summary");
+    summary.textContent = item.title;
+    const content = node(doc, "div", "vdk-accordion__content");
+    children(doc, content, item.content);
+    details.append(summary, content);
+    if (props.multiple === false) {
+      bindDOMEvent(details, "toggle", event => {
+        const current = event.currentTarget;
+        if (!current.open) return;
+        const liveRoot = current.closest(".vdk-accordion") ?? root;
+        for (const sibling of liveRoot.querySelectorAll("details")) {
+          if (sibling !== current) sibling.open = false;
+        }
+        props.onChange?.(
+          Array.from(liveRoot.querySelectorAll("details[open]"))
+            .map(openItem => openItem.getAttribute("data-vdk-key"))
+        );
+      });
+    }
+    root.appendChild(details);
+  }
+  return root;
+}
+
+export function Dialog(props = {}) {
+  const doc = getDocument(props.document);
+  requireText(props.id, "Dialog id");
+  callback(props.onClose, "onClose");
+  const backdrop = node(doc, "div", "vdk-dialog-backdrop");
+  backdrop.setAttribute("data-vdk-dialog", props.id);
+  backdrop.hidden = props.open !== true;
+  backdrop.setAttribute("aria-hidden", props.open === true ? "false" : "true");
+  const dialog = node(doc, "section", "vdk-dialog");
+  dialog.id = props.id;
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.tabIndex = -1;
+  if (props.title) {
+    const heading = node(doc, "h2", "vdk-dialog__title");
+    heading.id = props.id + "-title";
+    heading.textContent = String(props.title);
+    dialog.setAttribute("aria-labelledby", heading.id);
+    dialog.appendChild(heading);
+  } else {
+    dialog.setAttribute("aria-label", props.ariaLabel ?? "Dialog");
+  }
+  if (props.description) {
+    const description = node(doc, "p", "vdk-dialog__description");
+    description.textContent = String(props.description);
+    dialog.appendChild(description);
+  }
+  const close = Button({
+    document: doc,
+    variant: "tertiary",
+    className: "vdk-dialog__close",
+    ariaLabel: props.closeLabel ?? "Close dialog",
+    children: props.closeLabel ?? "Close",
+    onClick: () => props.onClose?.("button")
+  });
+  dialog.appendChild(close);
+  const content = node(doc, "div", "vdk-dialog__content");
+  children(doc, content, props.children);
+  dialog.appendChild(content);
+  backdrop.appendChild(dialog);
+  bindDOMEvent(backdrop, "click", event => {
+    if (event.target === event.currentTarget) props.onClose?.("backdrop");
+  });
+  return backdrop;
+}
+
 export const VundekaUI = Object.freeze({
   Button, Card, Stack, Inline, Grid, Container, Heading, Text, Badge, Alert,
-  TextField, SelectField, Divider, Avatar, Skeleton, EmptyState, Stat, Table
+  TextField, SelectField, TextAreaField, CheckboxField, RadioGroup,
+  Divider, Avatar, Skeleton, EmptyState, Stat, Table, ThemeProvider,
+  Tabs, Accordion, Dialog
 });
 export default VundekaUI;

@@ -72,6 +72,20 @@ test("Chromium verifies reactive DOM updates and route-aware anchor navigation",
     assert.equal(await page.locator("#ui-status").textContent(), "Profile saved");
     assert.equal(await emailField.inputValue(), "dev@vundeka.dev");
 
+    await page.evaluate(() => {
+      window.__vundekaOriginalKeyedNode = document.querySelector("#item-b");
+    });
+    await page.getByRole("button", { name: "Reorder items" }).click();
+    await page.waitForFunction(() =>
+      window.__vundekaFixture.profileStore.getState().items[0].id === "c"
+    );
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("#keyed-list li")].map(node => node.textContent).join(",") === "Gamma,Beta,Alpha"
+    );
+    assert.equal(await page.evaluate(() =>
+      document.querySelector("#item-b") === window.__vundekaOriginalKeyedNode
+    ), true);
+
     await assert.doesNotReject(() => homeLink.evaluate(element => {
       if (element.getAttribute("aria-current") !== "page") throw new Error("Home link is not current");
       if (!element.classList.contains("is-active")) throw new Error("Home link is not active");
