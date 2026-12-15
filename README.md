@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka 0.8.3-alpha.1**
+**Vundeka 0.8.4-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.3.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.4.
 
 ### 0.6.4 — local module system
 
@@ -159,6 +159,17 @@ The reference API has no live identity-provider configuration or deployed databa
 
 See the [Registry Authentication and API guide](docs/REGISTRY-AUTH-API-0.8.3.md).
 
+## 0.8.4 — Secure Package Publishing and Upload Pipeline
+
+- Added immutable namespace/package/version reservations with idempotency keys and one-time, short-lived upload capabilities.
+- Added exact byte-count and SHA-256 verification, private quarantine storage, and an expiry/recovery sweeper with durable cleanup markers.
+- Added bounded POSIX USTAR validation in a time-limited child process; rejects traversal, links, special/executable files, path collisions, lifecycle scripts, unsafe dependency protocols and invalid package exports. Package code is never executed.
+- Added atomic publication into immutable SHA-256-addressed artifact storage, protected upload/status/completion routes, public digest reads only for published versions, PostgreSQL migration/adapter, filesystem storage adapter, OpenAPI, TypeScript declarations, reference server and security tests.
+
+This is a reference publishing pipeline, not a hosted production registry. The validator child process is time-limited but is not a full OS/container sandbox. The filesystem artifact adapter is single-host, the reference rate limiter is process-local, and the PostgreSQL adapter is test-double tested rather than verified against a live database. Remote package installation, catalogue search, dependency resolution, CLI publishing, publisher signatures and malware scanning remain future milestones. The compiler and existing local package manager remain offline/local-only.
+
+See the [Registry Publishing guide](docs/REGISTRY-PUBLISH-0.8.4.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -278,6 +289,12 @@ cat releases/vundeka-frontend-0.8.3-alpha.1.patch.gz.b64.part-* | base64 -d > /t
 echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.3-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.3-alpha.1.patch.gz" | sha256sum -c -
 gzip -dc /tmp/vundeka-frontend-0.8.3-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.3-alpha.1.patch
 patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.3-alpha.1.patch
+
+# Apply 0.8.4 secure package publishing and upload pipeline
+cat releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.b64.part-* | base64 -d > /tmp/vundeka-frontend-0.8.4-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.4-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.8.4-alpha.1.patch.gz" | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.8.4-alpha.1.patch.gz > /tmp/vundeka-frontend-0.8.4-alpha.1.patch
+patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-frontend-0.8.4-alpha.1.patch
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -311,6 +328,8 @@ npm run vundeka:test:packages
 npm run vundeka:test:registry-identity
 npm run vundeka:check:registry-api
 npm run vundeka:test:registry
+npm run vundeka:check:registry-publish
+npm run vundeka:test:registry-publish
 node --test tests/registry-contract.test.js
 npm run vundeka:check:auth
 node --test tests/auth.test.js tests/data.test.js
@@ -326,7 +345,7 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.8.3 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core, RS256/JWKS identity verification, a protected HTTP API and asynchronous PostgreSQL adapter, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.8.4 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, provider-neutral authentication and application data packages, curated `.vdk` integration for Auth/Data/Supabase/Config, public build-time configuration, the local Vundeka source package manager with deterministic integrity lockfiles, the registry identity and publisher domain core, RS256/JWKS identity verification, a protected HTTP API and asynchronous PostgreSQL adapter, the secure package publishing and quarantine pipeline with digest-addressed artifacts, the optional Supabase bridge, and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
 See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experience guide](docs/DEVELOPER-EXPERIENCE-0.7.1.md), [the Auth and Data contract](docs/AUTH-DATA-0.7.0.md), [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
