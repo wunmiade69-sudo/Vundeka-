@@ -207,6 +207,34 @@ function freezeRoute(route) {
   return Object.freeze(route);
 }
 
+function buildRouteView(matched, component, notFound) {
+  const leafRoute = matched.length ? matched[matched.length - 1] : null;
+  let tree = Object.freeze({
+    type: notFound ? "not-found" : "page",
+    component,
+    route: leafRoute
+  });
+  const layouts = [];
+
+  for (let index = matched.length - 1; index >= 0; index -= 1) {
+    const route = matched[index];
+    // A parent route component is its layout. A leaf can opt into a
+    // layout explicitly without changing its page component.
+    const layoutComponent = route.layout ?? (index < matched.length - 1 ? route.component : null);
+    if (layoutComponent === undefined || layoutComponent === null) continue;
+
+    layouts.unshift(layoutComponent);
+    tree = Object.freeze({
+      type: "layout",
+      component: layoutComponent,
+      route,
+      child: tree
+    });
+  }
+
+  return { view: tree, layouts: Object.freeze(layouts) };
+}
+
 export function createRouter(options = {}) {
   assertObject(options, "Router options");
   const {
@@ -283,11 +311,15 @@ export function createRouter(options = {}) {
 
     if (!matched) matched = matchRecord(records, location.path);
     const record = matched?.record || null;
+    const matchedRoutes = record?.matched || [];
+    const pageComponent = record?.component ?? notFound ?? null;
+    const routeView = buildRouteView(matchedRoutes, pageComponent, !record);
     return freezeRoute({
       path: location.path, fullPath: location.fullPath, href: location.href,
       name: record?.name || null, params: matched?.params || {},
       query: location.query, hash: location.hash, meta: record?.meta || {},
-      matched: record?.matched || [], component: record?.component ?? notFound ?? null,
+      matched: matchedRoutes, component: pageComponent,
+      view: routeView.view, layouts: routeView.layouts,
       record, notFound: !record
     });
   }

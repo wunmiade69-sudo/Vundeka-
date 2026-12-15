@@ -74,3 +74,33 @@ test("render errors are reported without breaking subsequent navigation", async 
   assert.deepEqual(failures, [["initial render failed", "render"]]);
   await app.unmount();
 });
+
+
+test("passes the composed route view tree to the rendering adapter", async () => {
+  const browser = createBrowserHarness("http://vundeka.test/reports");
+  const RootLayout = { name: "RootLayout" };
+  const Page = { name: "ReportsPage" };
+  const router = createRouter({
+    routes: [{
+      path: "/",
+      component: RootLayout,
+      children: [{ path: "reports", name: "reports", component: Page }]
+    }],
+    window: browser
+  });
+  let rendered;
+  const app = createFrontendApp({
+    router,
+    root: {},
+    render(context) { rendered = context; }
+  });
+
+  await app.mount();
+  assert.equal(rendered.component, Page);
+  assert.deepEqual(rendered.layouts, [RootLayout]);
+  assert.equal(rendered.view.type, "layout");
+  assert.equal(rendered.view.component, RootLayout);
+  assert.equal(rendered.view.child.component, Page);
+  assert.equal(rendered.matched.length, 2);
+  await app.unmount();
+});

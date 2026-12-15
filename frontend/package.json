@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.9.0-alpha.1",
+  "version": "0.9.1-alpha.1",
   "private": true,
   "type": "module",
   "description": "Source-first application runtime and routing foundation for Vundeka frontends",
@@ -13,5 +13,7 @@
     "test": "node --test test/*.test.js",
     "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

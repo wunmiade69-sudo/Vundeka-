@@ -174,3 +174,63 @@ test("validates ambiguous route definitions", () => {
     routes: [{ path: "/a", name: "same" }, { path: "/b", name: "same" }]
   }), /Duplicate route name/);
 });
+
+
+test("builds an immutable nested layout view tree from matched routes", () => {
+  const browser = createBrowserHarness();
+  const RootLayout = { name: "RootLayout" };
+  const AccountLayout = { name: "AccountLayout" };
+  const ProfilePage = { name: "ProfilePage" };
+  const router = createRouter({
+    routes: [
+      {
+        path: "/",
+        component: RootLayout,
+        children: [
+          {
+            path: "account",
+            component: AccountLayout,
+            children: [
+              { path: "profile/:id", name: "profile", component: ProfilePage }
+            ]
+          }
+        ]
+      }
+    ],
+    window: browser
+  });
+
+  const route = router.resolve("/account/profile/12");
+  assert.deepEqual(route.layouts, [RootLayout, AccountLayout]);
+  assert.equal(route.view.type, "layout");
+  assert.equal(route.view.component, RootLayout);
+  assert.equal(route.view.child.type, "layout");
+  assert.equal(route.view.child.component, AccountLayout);
+  assert.equal(route.view.child.child.type, "page");
+  assert.equal(route.view.child.child.component, ProfilePage);
+  assert.equal(route.view.child.child.route.path, "profile/:id");
+  assert.equal(Object.isFrozen(route.view), true);
+  assert.equal(Object.isFrozen(route.layouts), true);
+});
+
+test("supports an explicit layout on a leaf route and not-found views", () => {
+  const browser = createBrowserHarness();
+  const Shell = { name: "Shell" };
+  const Page = { name: "Page" };
+  const Missing = { name: "Missing" };
+  const router = createRouter({
+    routes: [{ path: "/", component: Page }, { path: "/reports", layout: Shell, component: Page }],
+    window: browser,
+    notFound: Missing
+  });
+
+  const reports = router.resolve("/reports");
+  assert.deepEqual(reports.layouts, [Shell]);
+  assert.equal(reports.view.type, "layout");
+  assert.equal(reports.view.child.component, Page);
+
+  const missing = router.resolve("/unknown");
+  assert.equal(missing.notFound, true);
+  assert.equal(missing.view.type, "not-found");
+  assert.equal(missing.view.component, Missing);
+});
