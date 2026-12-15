@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.4-alpha.2
+# Vundeka Frontend Runtime — 0.9.5-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -192,3 +192,83 @@ Register an \`app.onMount(callback)\` hook before mounting (including from a plu
     });
 
 Use stable keys for dynamic siblings. A key is scoped to its immediate sibling list; duplicates in a list are rejected before the current mounted tree is mutated. Unkeyed children are matched in order by compatible node type. Function components receive rendered DOM children and may return either a Vundeka virtual node or a DOM Element. Strings become text nodes; raw HTML injection is not supported. The \`Fragment\` helper groups multiple children without requiring application code to manage the fragment host.
+
+
+## Forms runtime
+
+\`createForm()\` provides nested values, field registration, touched/dirty state, synchronous and asynchronous validation, cancellation through AbortSignal, server errors, submission lifecycle, reset and subscriptions.
+
+    import { createForm } from "@vundeka/frontend";
+
+    const form = createForm({
+      initialValues: { profile: { email: "" }, accepted: false },
+      validate(values) {
+        return values.profile.email.includes("@")
+          ? {}
+          : { profile: { email: "Enter a valid email address" } };
+      },
+      async onSubmit(values, { signal }) {
+        await saveProfile(values, { signal });
+      }
+    });
+
+    const email = form.registerField("profile.email", {
+      label: "Email address",
+      required: true
+    });
+    const accepted = form.registerField("accepted", {
+      label: "Terms",
+      required: true
+    });
+
+    await email.setValue("developer@example.dev");
+    await form.submit();
+    form.dispose();
+
+For UI integration, use \`Form\`, \`FormTextField\`, \`FormTextAreaField\`, \`FormSelectField\`, \`FormCheckboxField\`, \`FormRadioGroup\`, \`FormErrorSummary\`, \`FormSubmitButton\`, and \`FormStatus\`. Field components connect registered controllers to the existing accessible UI controls. Form submission marks fields touched, validates the complete form and passes an immutable value snapshot to the submission handler.
+
+The controller rejects prototype-polluting field paths, clones JSON-like form values, aborts stale asynchronous validation, isolates subscriber failures and releases active work on reset/disposal. It does not impose a validation schema library or network client.
+
+## Reusable themes
+
+    import { createTheme, darkTheme, ThemeProvider } from "@vundeka/frontend";
+
+    const brand = createTheme({
+      name: "brand",
+      mode: "light",
+      tokens: {
+        primary: "#3159c8",
+        primaryStrong: "#2444a5",
+        radiusLg: "1.25rem"
+      }
+    });
+
+    const page = ThemeProvider({
+      document,
+      theme: brand,
+      children: Card({ document, children: "Branded content" })
+    });
+
+The built-in \`lightTheme\` and \`darkTheme\` are immutable. Custom themes override a defined set of CSS custom-property tokens; unknown tokens and unsafe CSS values are rejected. \`applyTheme(element, theme)\` returns a cleanup function that restores the element's prior token values and color scheme.
+
+## Advanced UI and interactions
+
+The starter UI kit now includes TextAreaField, CheckboxField, RadioGroup, ThemeProvider, Tabs, Accordion and Dialog in addition to the 0.9.4 components. Tabs supports keyboard navigation and ARIA tab semantics. Accordion uses native details/summary elements and can enforce one open section. Dialog exposes a modal component; pair it with \`createDialogController()\` for Escape handling, focus trapping, focus restoration and cleanup.
+
+    import { Dialog, createDialogController } from "@vundeka/frontend";
+
+    const dialogElement = Dialog({
+      document,
+      id: "account-help",
+      title: "Account help",
+      children: "Help content"
+    });
+    document.body.append(dialogElement);
+
+    const dialog = createDialogController(dialogElement, {
+      trigger: document.querySelector("#open-help")
+    });
+    dialog.open();
+    // later: dialog.close(); dialog.dispose();
+
+All UI components return semantic DOM Elements and can be composed as children or from Vundeka function components. For larger component trees, use \`h()\` and keyed VNodes so the virtual DOM retains compatible elements and moves keyed list items without rebuilding them.
