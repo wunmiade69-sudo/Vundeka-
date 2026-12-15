@@ -1,3 +1,5 @@
+import { createStateScope } from "./state.js";
+
 export function createFrontendApp(options = {}) {
   const { router, root, render, onError = () => {}, stopRouterOnUnmount = true } = options;
 
@@ -13,8 +15,18 @@ export function createFrontendApp(options = {}) {
   let unsubscribe = null;
   let activeController = null;
   let disposeView = null;
+  let activeViewState = null;
   let renderTask = Promise.resolve();
   const installedPlugins = new Set();
+  const state = options.state ?? createStateScope({
+    onError(error, context) { reportError(error, { ...context, phase: "state-" + context.phase }); }
+  });
+
+  if (!state || typeof state.fork !== "function" ||
+      typeof state.provide !== "function" || typeof state.inject !== "function" ||
+      typeof state.dispose !== "function") {
+    throw new TypeError("state must be a Vundeka state scope");
+  }
 
   function reportError(error, context) {
     try { onError(error, context); } catch {}
@@ -27,6 +39,10 @@ export function createFrontendApp(options = {}) {
       try { await dispose(); }
       catch (error) { reportError(error, { phase: "dispose" }); }
     }
+    if (activeViewState) {
+      activeViewState.dispose();
+      activeViewState = null;
+    }
   }
 
   async function renderRoute(route) {
@@ -38,6 +54,20 @@ export function createFrontendApp(options = {}) {
     await clearView();
     if (!mounted || controller.signal.aborted || renderId !== generation) return;
 
+    const viewState = state.fork();
+    let released = false;
+
+    async function releaseView(cleanup) {
+      if (released) return;
+      released = true;
+      try {
+        if (cleanup) await cleanup();
+      } finally {
+        viewState.dispose();
+        if (activeViewState === viewState) activeViewState = null;
+      }
+    }
+
     try {
       const result = await render({
         root,
@@ -46,25 +76,33 @@ export function createFrontendApp(options = {}) {
         view: route.view,
         layouts: route.layouts,
         matched: route.matched,
+        state: viewState,
+        provide: (key, value) => viewState.provide(key, value),
+        inject: (key, fallback) => viewState.inject(key, fallback),
+        store: name => viewState.get(name),
+        subscribe: (name, listener) => viewState.subscribe(name, listener),
+        select: (name, selector, listener, selectionOptions) =>
+          viewState.select(name, selector, listener, selectionOptions),
+        persist: (name, persistenceOptions) => viewState.persist(name, persistenceOptions),
         signal: controller.signal
       });
 
-      const cleanup = typeof result === "function"
+      const rendererCleanup = typeof result === "function"
         ? result
         : result && typeof result.dispose === "function"
           ? () => result.dispose()
           : null;
+      const cleanup = () => releaseView(rendererCleanup);
 
       if (!mounted || controller.signal.aborted || renderId !== generation) {
-        if (cleanup) {
-          try { await cleanup(); }
-          catch (error) { reportError(error, { phase: "stale-render-dispose" }); }
-        }
+        await cleanup();
         return;
       }
 
+      activeViewState = viewState;
       disposeView = cleanup;
     } catch (error) {
+      await releaseView(null);
       if (!controller.signal.aborted && renderId === generation) {
         reportError(error, { phase: "render", route });
       }
@@ -84,6 +122,35 @@ export function createFrontendApp(options = {}) {
       if (typeof plugin === "function") plugin(app);
       else plugin.install(app);
       return app;
+    },
+
+    provide(key, value) {
+      state.provide(key, value);
+      return app;
+    },
+
+    inject(key, fallback) {
+      return state.inject(key, fallback);
+    },
+
+    registerStore(name, store) {
+      return state.register(name, store);
+    },
+
+    store(name) {
+      return state.get(name);
+    },
+
+    subscribe(name, listener) {
+      return state.subscribe(name, listener);
+    },
+
+    select(name, selector, listener, selectionOptions) {
+      return state.select(name, selector, listener, selectionOptions);
+    },
+
+    persist(name, persistenceOptions) {
+      return state.persist(name, persistenceOptions);
     },
 
     async mount() {
@@ -106,6 +173,8 @@ export function createFrontendApp(options = {}) {
         activeController = null;
         if (unsubscribe) unsubscribe();
         unsubscribe = null;
+        await clearView();
+        state.dispose();
         reportError(error, { phase: "mount" });
         throw error;
       }
@@ -121,13 +190,15 @@ export function createFrontendApp(options = {}) {
       if (unsubscribe) unsubscribe();
       unsubscribe = null;
       await clearView();
+      state.dispose();
       if (stopRouterOnUnmount) router.stop();
     },
 
     whenIdle() { return renderTask; },
     get isMounted() { return mounted; },
     get router() { return router; },
-    get root() { return root; }
+    get root() { return root; },
+    get state() { return state; }
   };
 
   return Object.freeze(app);

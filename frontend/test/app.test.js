@@ -9,6 +9,23 @@ const routes = [
   { path: "/settings", name: "settings", component: "SettingsView" }
 ];
 
+function createStore(initialState) {
+  let state = initialState;
+  const listeners = new Set();
+  return {
+    getState() { return state; },
+    setState(next) {
+      state = next;
+      for (const listener of [...listeners]) listener(state);
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    get listenerCount() { return listeners.size; }
+  };
+}
+
 test("mount renders current route and navigation disposes the previous view", async () => {
   const browser = createBrowserHarness();
   const router = createRouter({ routes, window: browser });
@@ -75,7 +92,6 @@ test("render errors are reported without breaking subsequent navigation", async 
   await app.unmount();
 });
 
-
 test("passes the composed route view tree to the rendering adapter", async () => {
   const browser = createBrowserHarness("http://vundeka.test/reports");
   const RootLayout = { name: "RootLayout" };
@@ -102,5 +118,54 @@ test("passes the composed route view tree to the rendering adapter", async () =>
   assert.equal(rendered.view.component, RootLayout);
   assert.equal(rendered.view.child.component, Page);
   assert.equal(rendered.matched.length, 2);
+  await app.unmount();
+});
+
+test("shares application state with the renderer and cleans view subscriptions on navigation", async () => {
+  const browser = createBrowserHarness();
+  const router = createRouter({ routes, window: browser });
+  const store = createStore({ count: 0 });
+  const seen = [];
+  let app;
+  app = createFrontendApp({
+    router,
+    root: {},
+    render({ route, select }) {
+      select("counter", state => state.count, value => seen.push([route.name, value]), { immediate: true });
+    }
+  });
+  app.registerStore("counter", store);
+
+  await app.mount();
+  assert.equal(store.listenerCount, 1);
+  store.setState({ count: 1 });
+  assert.deepEqual(seen, [["home", 0], ["home", 1]]);
+
+  await router.navigate("/settings");
+  await app.whenIdle();
+  assert.equal(store.listenerCount, 1);
+  store.setState({ count: 2 });
+  assert.deepEqual(seen, [["home", 0], ["home", 1], ["settings", 1], ["settings", 2]]);
+
+  await app.unmount();
+  assert.equal(store.listenerCount, 0);
+  store.setState({ count: 3 });
+  assert.deepEqual(seen, [["home", 0], ["home", 1], ["settings", 1], ["settings", 2]]);
+});
+
+test("application providers are inherited by each route view", async () => {
+  const browser = createBrowserHarness();
+  const router = createRouter({ routes, window: browser });
+  const token = Symbol("api");
+  const service = { ready: true };
+  let injected;
+  const app = createFrontendApp({
+    router,
+    root: {},
+    render({ inject }) { injected = inject(token); }
+  });
+  app.provide(token, service);
+  await app.mount();
+  assert.equal(injected, service);
   await app.unmount();
 });
