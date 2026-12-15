@@ -43,6 +43,9 @@ export function createFrontendApp(options = {}) {
         root,
         route,
         component: route.component,
+        view: route.view,
+        layouts: route.layouts,
+        matched: route.matched,
         signal: controller.signal
       });
 
