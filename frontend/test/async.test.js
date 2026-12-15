@@ -111,6 +111,7 @@ test("async component shows loading fallback then renders the loaded component",
 
   const { root, view } = mount(App);
   assert.match(root.textContent, /Fetching module/);
+  await waitFor(() => typeof resolveLoad === "function");
 
   resolveLoad({
     default: ({ title }) => h("h2", { id: "loaded" }, title)
