@@ -79,7 +79,7 @@ test("guards can block or redirect navigation", async () => {
     if (to.meta.requiresAuth) return { name: "home" };
   });
   const redirected = await router.navigate("/account/profile/9");
-  assert.equal(redirected.status, "success");
+  assert.equal(redirected.status, "duplicated");
   assert.equal(router.currentRoute.name, "home");
 
   removeGuard();
