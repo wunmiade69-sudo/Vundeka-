@@ -2,6 +2,7 @@ export { createRouter } from "./router.js";
 export { createFrontendApp } from "./app.js";
 export { attachStatePersistence, createStateScope } from "./state.js";
 export { mountReactiveComponent } from "./reactive.js";
+export { createTypedBinding } from "./bindings.js";
 export { createRouterLink } from "./navigation.js";
 export { createDOMRenderer } from "./dom.js";
 export { h, Fragment, text, isVNode } from "./vdom.js";
