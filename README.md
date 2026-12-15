@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.8-alpha.1**
+**Vundeka Web 0.6.9-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.6.8.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.6.9.
 
 ### 0.6.4 — local module system
 
@@ -84,6 +84,17 @@ The compiler's built-in `import UI from "vundeka/ui"` remains supported. The nam
 
 The Forms source is local JavaScript and its package metadata remains private. Arbitrary npm-style package resolution, package publishing, Forms syntax in the Vundeka compiler and backend/network submission are not part of this release. See [the Forms Library contract](docs/FORMS-LIBRARY.md).
 
+### 0.6.9 — Backend and API Integration
+
+- Upgraded the provider-independent HTTP client with typed JavaScript/TypeScript declarations, runtime request/response validators, query serialization, metadata responses, timeouts and cancellation.
+- Added consistent HTTP, network, timeout, cancellation, origin, response and validation error classes.
+- Added destination-origin allowlists, HTTPS validation, token-provider origin checks, same-origin credentials by default and redirect rejection to protect credentials.
+- Added a named-endpoint API client and reusable Node.js and Python FastAPI reference backends.
+- Extended the optional Supabase adapter with AbortSignal support and safer single-row query options.
+- Added integration examples, backend security guidance, TypeScript contracts, real Node HTTP tests and FastAPI ASGI tests.
+
+This milestone does not add a new static type system to .vdk source or remote package installation. TypeScript declarations target JavaScript/TypeScript consumers. Supabase remains optional and is tested with an adapter mock, not a live customer project. The reference backends are examples, not production hosting deployments. See [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -157,6 +168,15 @@ echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.8-alpha.1.patch.gz.SHA256)  
 gzip -dc /tmp/vundeka-frontend-0.6.8-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.8-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.8-alpha.1.patch
 
+
+# Apply 0.6.9 backend/API integration
+cat releases/vundeka-frontend-0.6.9-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.9-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.9-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.6.9-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.9-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.9-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.9-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -180,6 +200,12 @@ node --check /tmp/vundeka-std-demo.js
 npm run vundeka:check:ui
 npm run vundeka:check:forms
 npm run vundeka:build:forms
+npm run vundeka:check:network
+npm run vundeka:check:api
+npm run vundeka:check:types
+npm run vundeka:test:python
+node --test tests/http.test.js
+node --test tests/backend-integration.test.js
 node --test tests/forms-library.test.js
 node --check packages/forms/index.js
 node --check packages/ui/index.js
@@ -189,9 +215,9 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.8 source chain includes the compiler, local module system, Standard Library, official UI library and the new Forms Library. CI restores the complete versioned source chain and verifies the full automated suite, library contracts, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.9 source chain includes the compiler, local module system, Standard Library, official UI and Forms Libraries, typed HTTP/API client, optional Supabase adapter updates and Node/Python backend examples. CI restores the complete versioned source chain and verifies automated tests, types, backend integration, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
-See [the UI library guide](docs/UI-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
+See [the backend integration guide](docs/BACKEND-INTEGRATION-0.6.9.md), [the UI library guide](docs/UI-LIBRARY.md), [the Forms Library guide](docs/FORMS-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 
 
 ### 0.6.6 — function/value modules and Standard Library imports

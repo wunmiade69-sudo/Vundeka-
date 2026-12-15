@@ -12,11 +12,16 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.8
+    name: Restore and verify Vundeka Frontend 0.6.9
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -99,6 +104,19 @@ jobs:
           gzip -dc /tmp/vundeka-068.patch.gz > /tmp/vundeka-068.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-068.patch
 
+      - name: Apply 0.6.9 backend/API integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.9-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-069.patch.gz
+          echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.9-alpha.1.patch.gz.SHA256)  /tmp/vundeka-069.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-069.patch.gz > /tmp/vundeka-069.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-069.patch
+
+      - name: Install Python reference API test dependencies
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: python -m pip install -r examples/backend_python/requirements.txt
+
       - name: Run Standard Library contract tests
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
@@ -144,6 +162,17 @@ jobs:
           node --check packages/forms/index.js
           node --check examples/forms-library/main.js
 
+      - name: Check typed backend contracts
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: npx --yes --package typescript@5.8.3 tsc -p tests/types/tsconfig.json
+
+      - name: Check Node and Python backend integration
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:network
+          npm run vundeka:check:api
+          npm run vundeka:test:python
+
       - name: Verify legacy PAXI compatibility
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm run paxi:check
@@ -151,7 +180,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-068-restored-source
+          name: vundeka-069-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
