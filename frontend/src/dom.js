@@ -1,6 +1,7 @@
 import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
 import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
+import { isErrorBoundary, renderBoundaryFallback } from "./async-components.js";
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -245,7 +246,7 @@ function childIdentity(path, child, index) {
   return path + "/" + segment;
 }
 
-function renderVNode(vnode, documentRef, runtime, contexts, path) {
+function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
   if (!isVNode(vnode)) throw new TypeError("DOM renderer expected a Vundeka virtual node");
 
   if (isRawNode(vnode)) {
@@ -256,6 +257,60 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
   }
   if (vnode.type === Symbol.for("vundeka.text")) return documentRef.createTextNode(vnode.value);
 
+  if (isErrorBoundary(vnode.type)) {
+    const boundaryId = path;
+    renderState.seenBoundaries.add(boundaryId);
+    const resetKey = vnode.props.resetKey;
+    let cached = renderState.boundaryErrors.get(boundaryId);
+    if (cached && !Object.is(cached.resetKey, resetKey)) {
+      renderState.boundaryErrors.delete(boundaryId);
+      cached = null;
+    }
+
+    const reset = () => {
+      const current = renderState.committedBoundaryErrors.get(boundaryId);
+      if (!current) return;
+      renderState.committedBoundaryErrors.delete(boundaryId);
+      try { vnode.props.onReset?.(); } catch (error) {
+        reportRenderError(error, "boundary-reset");
+      }
+      void scheduleUpdate();
+    };
+
+    const renderFallback = error => {
+      const fallback = renderBoundaryFallback(vnode.props.fallback, {
+        error,
+        reset,
+        resetKey
+      }, documentRef);
+      return renderVNode(
+        fallback, documentRef, runtime, contexts, path + "/fallback", renderState
+      );
+    };
+
+    if (cached) return renderFallback(cached.error);
+
+    const checkpoint = runtime.checkpoint();
+    try {
+      const fragment = documentRef.createElement("vdk-fragment");
+      fragment.style?.setProperty?.("display", "contents");
+      if (vnode.key !== null) fragment.__vdkKey = vnode.key;
+      for (let index = 0; index < vnode.children.length; index += 1) {
+        const child = vnode.children[index];
+        fragment.appendChild(renderVNode(
+          child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
+        ));
+      }
+      renderState.boundaryErrors.delete(boundaryId);
+      return fragment;
+    } catch (error) {
+      runtime.rollback(checkpoint);
+      renderState.boundaryErrors.set(boundaryId, { error, resetKey });
+      reportRenderError(error, "boundary-render");
+      return renderFallback(error);
+    }
+  }
+
   if (vnode.type === Fragment) {
     const fragment = documentRef.createElement("vdk-fragment");
     fragment.style?.setProperty?.("display", "contents");
@@ -263,7 +318,7 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
     for (let index = 0; index < vnode.children.length; index += 1) {
       const child = vnode.children[index];
       fragment.appendChild(renderVNode(
-        child, documentRef, runtime, contexts, childIdentity(path, child, index)
+        child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
       ));
     }
     return fragment;
@@ -280,14 +335,14 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
       for (let index = 0; index < vnode.children.length; index += 1) {
         const child = vnode.children[index];
         fragment.appendChild(renderVNode(
-          child, documentRef, runtime, nestedContexts, childIdentity(path, child, index)
+          child, documentRef, runtime, nestedContexts, childIdentity(path, child, index), renderState
         ));
       }
       return fragment;
     }
 
     const renderedChildren = vnode.children.map((child, index) =>
-      renderVNode(child, documentRef, runtime, contexts, childIdentity(path, child, index))
+      renderVNode(child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState)
     );
     const componentProps = {
       ...vnode.props,
@@ -297,7 +352,7 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
     const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
     let element;
     if (isVNode(result)) {
-      element = renderVNode(result, documentRef, runtime, contexts, path + "/output");
+      element = renderVNode(result, documentRef, runtime, contexts, path + "/output", renderState);
     } else if (result && (result.nodeType === 1 || result.nodeType === 3)) {
       element = result;
     } else {
@@ -316,7 +371,7 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
   for (let index = 0; index < vnode.children.length; index += 1) {
     const child = vnode.children[index];
     element.appendChild(renderVNode(
-      child, documentRef, runtime, contexts, childIdentity(path, child, index)
+      child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
     ));
   }
   return element;
@@ -361,6 +416,7 @@ export function createDOMRenderer(options = {}) {
     throw new TypeError("A browser document is required");
   }
   const onError = typeof options.onError === "function" ? options.onError : () => {};
+  let boundaryErrors = new Map();
 
   return Object.freeze({
     mount({ component, root, props = {} } = {}) {
@@ -382,6 +438,7 @@ export function createDOMRenderer(options = {}) {
       let scheduledPromise = Promise.resolve();
       let resolveScheduled = null;
       let runtime;
+      let currentRenderState = null;
 
       function reportRenderError(error, phase = "render") {
         try { onError(error, { phase, component }); } catch {}
@@ -417,10 +474,15 @@ export function createDOMRenderer(options = {}) {
 
       function renderTree(nextProps) {
         runtime.begin();
+        const renderState = {
+          boundaryErrors: new Map(boundaryErrors),
+          committedBoundaryErrors: boundaryErrors,
+          seenBoundaries: new Set()
+        };
         try {
           const output = runtime.renderComponent(component, nextProps, "$root", new Map());
           const element = isVNode(output)
-            ? renderVNode(output, documentRef, runtime, new Map(), "$root/output")
+            ? renderVNode(output, documentRef, runtime, new Map(), "$root/output", renderState)
             : output;
           if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
             throw new TypeError("A DOM component must return one virtual node or DOM root");
@@ -429,14 +491,14 @@ export function createDOMRenderer(options = {}) {
             throw new TypeError("A DOM component must return a node from the renderer document");
           }
           validateTreeKeys(element);
-          return element;
+          return { element, renderState };
         } catch (error) {
           runtime.abort();
           throw error;
         }
       }
 
-      function commitTree(nextElement, nextProps, initial = false) {
+      function commitTree(nextElement, nextProps, renderState, initial = false) {
         try {
           if (initial) {
             root.replaceChildren(nextElement);
@@ -451,6 +513,9 @@ export function createDOMRenderer(options = {}) {
           }
           if (initial) currentElement = nextElement;
           runtime.commit();
+          boundaryErrors = new Map(
+            [...renderState.boundaryErrors].filter(([id]) => renderState.seenBoundaries.has(id))
+          );
           currentProps = { ...nextProps };
         } catch (error) {
           runtime.abort();
@@ -459,12 +524,12 @@ export function createDOMRenderer(options = {}) {
       }
 
       function updateCurrent(nextProps) {
-        const nextElement = renderTree(nextProps);
-        commitTree(nextElement, nextProps, false);
+        const rendered = renderTree(nextProps);
+        commitTree(rendered.element, nextProps, rendered.renderState, false);
       }
 
-      const firstElement = renderTree(currentProps);
-      commitTree(firstElement, currentProps, true);
+      const firstRender = renderTree(currentProps);
+      commitTree(firstRender.element, currentProps, firstRender.renderState, true);
 
       return Object.freeze({
         update(nextProps) {
@@ -486,6 +551,7 @@ export function createDOMRenderer(options = {}) {
           runtime.dispose();
           if (currentElement && currentElement.parentNode === root) root.removeChild(currentElement);
           currentElement = null;
+          boundaryErrors.clear();
         },
 
         get element() { return currentElement; },
