@@ -88,6 +88,15 @@ function mount(component, props = {}, onError = () => {}) {
   return { document, root, view };
 }
 
+function findById(root, id) {
+  if (root?.getAttribute?.("id") === id) return root;
+  for (const child of root?.childNodes ?? []) {
+    const found = findById(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 function tick(ms = 0) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -142,7 +151,8 @@ test("async component reports loader errors and retry starts a fresh request", a
 
   const { root, view } = mount(App);
   await waitFor(() => root.textContent.includes("Retry: network unavailable"));
-  const button = root.childNodes[0].children[0].children[0];
+  const button = findById(root, "retry");
+  assert.ok(button);
   button.dispatch("click");
   await waitFor(() => root.textContent.includes("Loaded after retry"));
   assert.equal(attempts, 2);
@@ -207,7 +217,9 @@ test("error boundary catches descendant rendering errors and retry recovers", as
   assert.match(root.textContent, /Recover: panel crashed/);
   assert.deepEqual(errors, [["panel crashed", "boundary-render"]]);
 
-  root.childNodes[0].children[1].children[0].children[0].dispatch("click");
+  const retryButton = findById(root, "recover");
+  assert.ok(retryButton);
+  retryButton.dispatch("click");
   await waitFor(() => root.textContent.includes("Panel recovered"));
   await view.flush();
   assert.deepEqual(errors, [["panel crashed", "boundary-render"]]);
