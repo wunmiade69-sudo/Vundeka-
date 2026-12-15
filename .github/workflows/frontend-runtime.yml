@@ -7,7 +7,7 @@ on:
       - "frontend/**"
       - ".github/workflows/frontend-runtime.yml"
   pull_request:
-    branches: [main]
+    branches: [main, "release/vundeka-0.9.6-component-runtime"]
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-runtime.yml"
