@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDOMRenderer } from "../src/dom.js";
 import { h } from "../src/vdom.js";
+import { Button } from "../src/ui.js";
 
 function createFakeDocument() {
   const documentRef = { activeElement: null };
@@ -364,4 +365,84 @@ test("committed subtree removal and view disposal release managed event listener
   view.dispose();
   assert.equal(currentButton._events.get("click")?.size ?? 0, 0);
   assert.equal(calls, 0);
+});
+
+
+test("reports synchronous VNode event handler failures through onError", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  const failures = [];
+
+  function App() {
+    return h("button", {
+      onClick() { throw new Error("synchronous click failed"); }
+    }, "Trigger");
+  }
+
+  const view = createDOMRenderer({
+    document: documentRef,
+    onError(error, context) { failures.push([error.message, context.phase, context.eventType, context.component]); }
+  }).mount({ root, component: App });
+  const button = view.element;
+
+  for (const listener of button._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: button, target: button });
+  }
+
+  assert.deepEqual(failures, [["synchronous click failed", "event-handler", "click", App]]);
+  view.dispose();
+});
+
+test("reports rejected asynchronous Vundeka UI event handlers without an unhandled rejection", async () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  let report;
+  const reported = new Promise(resolve => { report = resolve; });
+
+  function App() {
+    return Button({
+      document: documentRef,
+      children: "Save",
+      onClick: async () => { throw new Error("asynchronous save failed"); }
+    });
+  }
+
+  const view = createDOMRenderer({
+    document: documentRef,
+    onError(error, context) { report([error, context]); }
+  }).mount({ root, component: App });
+
+  const button = view.element;
+  for (const listener of button._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: button, target: button });
+  }
+
+  const [error, context] = await reported;
+  assert.equal(error.message, "asynchronous save failed");
+  assert.equal(context.phase, "event-handler");
+  assert.equal(context.eventType, "click");
+  assert.equal(context.component, App);
+  view.dispose();
+});
+
+test("keeps guarded event listener identity stable across ordinary rerenders", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  const onClick = () => {};
+
+  function App({ label }) {
+    return h("button", { onClick }, label);
+  }
+
+  const view = createDOMRenderer({ document: documentRef }).mount({
+    root, component: App, props: { label: "Before" }
+  });
+  const button = view.element;
+  const originalListener = [...button._events.get("click")][0];
+
+  view.update({ label: "After" });
+
+  assert.equal(button._events.get("click").size, 1);
+  assert.equal([...button._events.get("click")][0], originalListener);
+  view.dispose();
 });
