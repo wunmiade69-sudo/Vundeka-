@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDOMRenderer } from "../src/dom.js";
+import { h } from "../src/vdom.js";
 
 function createFakeDocument() {
   const documentRef = { activeElement: null };
@@ -228,4 +229,102 @@ test("duplicate sibling keys are rejected without corrupting the mounted tree", 
   assert.equal(handle.element, originalRoot);
   assert.deepEqual(handle.element.children.map(item => item.textContent), ["a", "b"]);
   handle.dispose();
+});
+
+
+test("failed nested DOM reconciliation restores attributes, text and node identity", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  const renderer = createDOMRenderer({ document: documentRef });
+
+  function App({ version }) {
+    const section = documentRef.createElement("section");
+    section.setAttribute("data-version", version);
+    const label = documentRef.createElement("span");
+    label.setAttribute(version === "one" ? "data-old" : "data-new", version);
+    label.textContent = version;
+    section.appendChild(label);
+    return section;
+  }
+
+  const view = renderer.mount({ root, component: App, props: { version: "one" } });
+  const originalSection = view.element;
+  const originalLabel = originalSection.children[0];
+  const originalSetAttribute = originalLabel.setAttribute.bind(originalLabel);
+  let injected = false;
+  originalLabel.setAttribute = (name, value) => {
+    if (!injected && name === "data-new") {
+      injected = true;
+      throw new Error("injected DOM write failure");
+    }
+    return originalSetAttribute(name, value);
+  };
+
+  assert.throws(
+    () => view.update({ version: "two" }),
+    /injected DOM write failure/
+  );
+
+  assert.equal(view.element, originalSection);
+  assert.equal(root.children[0], originalSection);
+  assert.equal(originalSection.getAttribute("data-version"), "one");
+  assert.equal(originalLabel.getAttribute("data-old"), "one");
+  assert.equal(originalLabel.getAttribute("data-new"), null);
+  assert.equal(originalLabel.textContent, "one");
+
+  originalLabel.setAttribute = originalSetAttribute;
+  view.update({ version: "three" });
+  assert.equal(originalSection.getAttribute("data-version"), "three");
+  assert.equal(originalLabel.textContent, "three");
+  view.dispose();
+});
+
+test("failed reconciliation restores managed event handlers without duplicating listeners", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  let clicks = 0;
+  const handler = () => { clicks += 1; };
+
+  function App({ label }) {
+    return h("section", { "data-label": label },
+      h("button", { onClick: handler }, label)
+    );
+  }
+
+  const view = createDOMRenderer({ document: documentRef }).mount({
+    root, component: App, props: { label: "before" }
+  });
+  const originalSection = view.element;
+  const originalButton = originalSection.children[0];
+  const originalSetAttribute = originalButton.setAttribute.bind(originalButton);
+  let injected = false;
+  originalButton.setAttribute = (name, value) => {
+    if (!injected && name === "data-fail") {
+      injected = true;
+      throw new Error("injected property failure");
+    }
+    return originalSetAttribute(name, value);
+  };
+
+  // Force a post-event-sync failure on the live button by changing a custom
+  // attribute using a DOM node returned by the component.
+  const beforeProps = { label: "before" };
+  const originalComponent = App;
+  const patchedApp = ({ label }) => {
+    const section = originalComponent({ label });
+    const button = section.children[0];
+    button.setAttribute("data-fail", label);
+    return section;
+  };
+  assert.throws(() => view.update({ label: "after" }), /injected property failure/);
+  assert.equal(view.element, originalSection);
+  assert.equal(originalSection.children[0], originalButton);
+
+  for (const listener of originalButton._events.get("click") ?? []) {
+    listener({ type: "click", currentTarget: originalButton, target: originalButton });
+  }
+  assert.equal(clicks, 1);
+  originalButton.setAttribute = originalSetAttribute;
+  view.dispose();
+  assert.equal(originalButton._events.get("click")?.size ?? 0, 0);
 });
