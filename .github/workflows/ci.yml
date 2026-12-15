@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka 0.7.1 Developer Experience
+    name: Restore and verify Vundeka 0.8.0 Package Manager
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -131,6 +131,15 @@ jobs:
           gzip -dc /tmp/vundeka-071.patch.gz > /tmp/vundeka-071.patch
           patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-071.patch
 
+      - name: Apply 0.8.0 local source package manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-080.patch.gz
+          echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.8.0-alpha.1.patch.gz.SHA256)  /tmp/vundeka-080.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-080.patch.gz > /tmp/vundeka-080.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-080.patch
+
       - name: Install Python reference API test dependencies
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: python -m pip install -r examples/backend_python/requirements.txt
@@ -195,6 +204,12 @@ jobs:
           node --check examples/auth-data/main.js
           node --check examples/auth-data/vundeka.config.js
 
+      - name: Check Vundeka package manager and installed source exports
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          node --check packages/manager/index.js
+          npm run vundeka:test:packages
+
       - name: Check typed backend contracts
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npx --yes --package typescript@5.8.3 tsc -p tests/types/tsconfig.json
@@ -213,7 +228,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-071-restored-source
+          name: vundeka-080-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
