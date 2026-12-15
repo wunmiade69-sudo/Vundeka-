@@ -334,3 +334,34 @@ test("failed reconciliation restores managed event handlers without duplicating 
   view.dispose();
   assert.equal(originalButton._events.get("click")?.size ?? 0, 0);
 });;
+
+
+test("committed subtree removal and view disposal release managed event listeners", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  let calls = 0;
+  const handler = () => { calls += 1; };
+
+  function App({ visible }) {
+    return h("div", {}, visible
+      ? h("button", { onClick: handler }, "active")
+      : h("p", {}, "inactive"));
+  }
+
+  const view = createDOMRenderer({ document: documentRef }).mount({
+    root, component: App, props: { visible: true }
+  });
+  const oldButton = view.element.children[0];
+  assert.equal(oldButton._events.get("click")?.size, 1);
+
+  view.update({ visible: false });
+  assert.equal(oldButton._events.get("click")?.size ?? 0, 0);
+  assert.equal(view.element.textContent, "inactive");
+
+  view.update({ visible: true });
+  const currentButton = view.element.children[0];
+  assert.equal(currentButton._events.get("click")?.size, 1);
+  view.dispose();
+  assert.equal(currentButton._events.get("click")?.size ?? 0, 0);
+  assert.equal(calls, 0);
+});
