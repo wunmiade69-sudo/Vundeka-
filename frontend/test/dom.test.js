@@ -7,8 +7,21 @@ function createFakeDocument() {
   function createNode(nodeType = 1) {
     return {
       nodeType, ownerDocument: documentRef, parentNode: null, children: [],
-      id: "", textContent: "", nodeName: nodeType === 3 ? "#text" : "DIV",
+      id: "", _textContent: "", nodeName: nodeType === 3 ? "#text" : "DIV",
       namespaceURI: "http://www.w3.org/1999/xhtml",
+      get textContent() {
+        if (nodeType === 3) return this.nodeValue ?? this._textContent;
+        return this.children.length ? this.children.map(child => child.textContent).join("") : this._textContent;
+      },
+      set textContent(value) {
+        this._textContent = String(value);
+        if (nodeType === 3) {
+          this.nodeValue = String(value);
+          return;
+        }
+        for (const child of [...this.children]) this.removeChild(child);
+        if (String(value)) this.appendChild(documentRef.createTextNode(String(value)));
+      },
       _attributes: new Map(),
       _events: new Map(),
       get attributes() { return [...this._attributes].map(([name, value]) => ({ name, value })); },
