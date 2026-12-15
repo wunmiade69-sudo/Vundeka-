@@ -1,0 +1,67 @@
+import { createHash } from "node:crypto";
+
+const LOCK_ID = "731928406";
+const NAME = /^[0-9]{4,}_[a-z0-9_]+\.sql$/;
+
+export function migrationChecksum(sql) {
+  return createHash("sha256").update(sql, "utf8").digest("hex");
+}
+
+export async function runMigrations(pool, migrations) {
+  if (!pool || typeof pool.connect !== "function") throw new TypeError("A PostgreSQL pool is required");
+  if (!Array.isArray(migrations)) throw new TypeError("Migrations must be an array");
+
+  const ordered = [...migrations].sort((a, b) => a.name.localeCompare(b.name));
+  const seen = new Set();
+  for (const item of ordered) {
+    if (!item || typeof item.name !== "string" || !NAME.test(item.name) || typeof item.sql !== "string" || !item.sql.trim()) {
+      throw new TypeError("Each migration requires a safe numbered .sql name and non-empty SQL");
+    }
+    if (seen.has(item.name)) throw new Error(`Duplicate migration: ${item.name}`);
+    seen.add(item.name);
+  }
+
+  const client = await pool.connect();
+  const applied = [];
+  let locked = false;
+  try {
+    await client.query("SELECT pg_advisory_lock($1::bigint)", [LOCK_ID]);
+    locked = true;
+    await client.query(`CREATE TABLE IF NOT EXISTS vundeka_schema_migrations (
+      name text PRIMARY KEY,
+      checksum char(64) NOT NULL,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+
+    const existing = await client.query("SELECT name, checksum FROM vundeka_schema_migrations ORDER BY name");
+    const known = new Map(existing.rows.map(row => [row.name, row.checksum.trim()]));
+
+    for (const migration of ordered) {
+      const checksum = migrationChecksum(migration.sql);
+      if (known.has(migration.name)) {
+        if (known.get(migration.name) !== checksum) throw new Error(`Applied migration was modified: ${migration.name}`);
+        continue;
+      }
+
+      await client.query("BEGIN");
+      try {
+        await client.query(migration.sql);
+        await client.query(
+          "INSERT INTO vundeka_schema_migrations(name, checksum) VALUES ($1, $2)",
+          [migration.name, checksum]
+        );
+        await client.query("COMMIT");
+        applied.push(migration.name);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    }
+    return { applied, current: ordered.length };
+  } finally {
+    if (locked) {
+      try { await client.query("SELECT pg_advisory_unlock($1::bigint)", [LOCK_ID]); } catch {}
+    }
+    client.release();
+  }
+}
