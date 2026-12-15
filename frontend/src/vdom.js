@@ -14,10 +14,10 @@ function flatten(values, output = []) {
 }
 
 function normalizeChild(value) {
-  if (value && value.$typeof === VNODE) return value;
+  if (value && value.$$typeof === VNODE) return value;
   if (value && (value.nodeType === 1 || value.nodeType === 3)) {
     return Object.freeze({
-      $typeof: VNODE, type: RAW_NODE, props: Object.freeze({}),
+      $$typeof: VNODE, type: RAW_NODE, props: Object.freeze({}),
       key: null, children: [], node: value
     });
   }
