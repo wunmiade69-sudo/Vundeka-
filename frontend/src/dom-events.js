@@ -69,9 +69,13 @@ export function snapshotDOMEvents(element) {
 
 /** Restore the exact event bindings that existed before a failed DOM transaction. */
 export function restoreDOMEvents(element, snapshot) {
-  if (!element || typeof element.removeEventListener !== "function" ||
-      typeof element.addEventListener !== "function" || !(snapshot instanceof Map)) {
+  if (!element || typeof element !== "object" || !(snapshot instanceof Map)) {
     throw new TypeError("Invalid DOM event snapshot");
+  }
+  if (typeof element.removeEventListener !== "function" ||
+      typeof element.addEventListener !== "function") {
+    if (snapshot.size === 0 && !eventTables.has(element)) return;
+    throw new TypeError("DOM event snapshot target is not an EventTarget");
   }
   const current = eventTables.get(element) ?? new Map();
   for (const [type, entry] of current) {
@@ -93,7 +97,8 @@ export function disposeDOMEvents(root) {
   const table = eventTables.get(root);
   if (!table) return;
   for (const [type, entry] of table) {
-    root.removeEventListener(type, entry.handler, entry.options);
+    try { root.removeEventListener(type, entry.handler, entry.options); }
+    catch {}
   }
   eventTables.delete(root);
 }
