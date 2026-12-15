@@ -268,13 +268,10 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
     }
 
     const reset = () => {
-      const current = renderState.committedBoundaryErrors.get(boundaryId);
-      if (!current) return;
-      renderState.committedBoundaryErrors.delete(boundaryId);
+      if (!renderState.resetBoundary(boundaryId)) return;
       try { vnode.props.onReset?.(); } catch (error) {
-        reportRenderError(error, "boundary-reset");
+        renderState.reportRenderError(error, "boundary-reset");
       }
-      void scheduleUpdate();
     };
 
     const renderFallback = error => {
@@ -291,6 +288,8 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
     if (cached) return renderFallback(cached.error);
 
     const checkpoint = runtime.checkpoint();
+    const previousBoundaryErrors = new Map(renderState.boundaryErrors);
+    const previousSeenBoundaries = new Set(renderState.seenBoundaries);
     try {
       const fragment = documentRef.createElement("vdk-fragment");
       fragment.style?.setProperty?.("display", "contents");
@@ -305,8 +304,11 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
       return fragment;
     } catch (error) {
       runtime.rollback(checkpoint);
+      renderState.boundaryErrors = previousBoundaryErrors;
+      renderState.seenBoundaries = previousSeenBoundaries;
+      renderState.seenBoundaries.add(boundaryId);
       renderState.boundaryErrors.set(boundaryId, { error, resetKey });
-      reportRenderError(error, "boundary-render");
+      renderState.reportRenderError(error, "boundary-render");
       return renderFallback(error);
     }
   }
@@ -438,7 +440,6 @@ export function createDOMRenderer(options = {}) {
       let scheduledPromise = Promise.resolve();
       let resolveScheduled = null;
       let runtime;
-      let currentRenderState = null;
 
       function reportRenderError(error, phase = "render") {
         try { onError(error, { phase, component }); } catch {}
@@ -476,8 +477,16 @@ export function createDOMRenderer(options = {}) {
         runtime.begin();
         const renderState = {
           boundaryErrors: new Map(boundaryErrors),
-          committedBoundaryErrors: boundaryErrors,
-          seenBoundaries: new Set()
+          seenBoundaries: new Set(),
+          reportRenderError,
+          resetBoundary(id) {
+            if (!boundaryErrors.has(id)) return false;
+            const next = new Map(boundaryErrors);
+            next.delete(id);
+            boundaryErrors = next;
+            void scheduleUpdate();
+            return true;
+          }
         };
         try {
           const output = runtime.renderComponent(component, nextProps, "$root", new Map());
