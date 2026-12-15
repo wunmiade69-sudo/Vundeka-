@@ -77,7 +77,7 @@ test("render errors are reported without breaking subsequent navigation", async 
 
 
 test("passes the composed route view tree to the rendering adapter", async () => {
-  const browser = createBrowserHarness();
+  const browser = createBrowserHarness("http://vundeka.test/reports");
   const RootLayout = { name: "RootLayout" };
   const Page = { name: "ReportsPage" };
   const router = createRouter({
