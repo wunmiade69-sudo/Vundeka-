@@ -28,7 +28,7 @@ test("Cloudflare KV adapter passes TTL and delete to namespace", async () => {
   };
   const adapter = new CloudflareKvCacheAdapter(namespace);
   await adapter.set("k", "v", 60);
-  await assert.rejects(() => adapter.set("short", "v", 30), /at least 60 seconds/);
+  assert.throws(() => adapter.set("short", "v", 30), /at least 60 seconds/);
   await adapter.get("k");
   await adapter.delete("k");
   assert.deepEqual(calls[0], ["put", "k", "v", { expirationTtl: 60 }]);
