@@ -1,6 +1,7 @@
 import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
-import { Fragment, isVNode } from "./vdom.js";
+import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
+import { isAsyncComponent, isErrorBoundary, renderBoundaryFallback } from "./async-components.js";
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -245,10 +246,72 @@ function childIdentity(path, child, index) {
   return path + "/" + segment;
 }
 
-function renderVNode(vnode, documentRef, runtime, contexts, path) {
+function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
   if (!isVNode(vnode)) throw new TypeError("DOM renderer expected a Vundeka virtual node");
 
+  if (isRawNode(vnode)) {
+    if (vnode.node.ownerDocument && vnode.node.ownerDocument !== documentRef) {
+      throw new TypeError("A virtual DOM child must belong to the renderer document");
+    }
+    return vnode.node;
+  }
   if (vnode.type === Symbol.for("vundeka.text")) return documentRef.createTextNode(vnode.value);
+
+  if (isErrorBoundary(vnode.type)) {
+    const boundaryId = path;
+    renderState.seenBoundaries.add(boundaryId);
+    const resetKey = vnode.props.resetKey;
+    let cached = renderState.boundaryErrors.get(boundaryId);
+    if (cached && !Object.is(cached.resetKey, resetKey)) {
+      renderState.boundaryErrors.delete(boundaryId);
+      cached = null;
+    }
+
+    const reset = () => {
+      if (!renderState.resetBoundary(boundaryId)) return;
+      try { vnode.props.onReset?.(); } catch (error) {
+        renderState.reportRenderError(error, "boundary-reset");
+      }
+    };
+
+    const renderFallback = error => {
+      const fallback = renderBoundaryFallback(vnode.props.fallback, {
+        error,
+        reset,
+        resetKey
+      }, documentRef);
+      return renderVNode(
+        fallback, documentRef, runtime, contexts, path + "/fallback", renderState
+      );
+    };
+
+    if (cached) return renderFallback(cached.error);
+
+    const checkpoint = runtime.checkpoint();
+    const previousBoundaryErrors = new Map(renderState.boundaryErrors);
+    const previousSeenBoundaries = new Set(renderState.seenBoundaries);
+    try {
+      const fragment = documentRef.createElement("vdk-fragment");
+      fragment.style?.setProperty?.("display", "contents");
+      if (vnode.key !== null) fragment.__vdkKey = vnode.key;
+      for (let index = 0; index < vnode.children.length; index += 1) {
+        const child = vnode.children[index];
+        fragment.appendChild(renderVNode(
+          child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
+        ));
+      }
+      renderState.boundaryErrors.delete(boundaryId);
+      return fragment;
+    } catch (error) {
+      runtime.rollback(checkpoint);
+      renderState.boundaryErrors = previousBoundaryErrors;
+      renderState.seenBoundaries = previousSeenBoundaries;
+      renderState.seenBoundaries.add(boundaryId);
+      renderState.boundaryErrors.set(boundaryId, { error, resetKey });
+      renderState.reportRenderError(error, "boundary-render");
+      return renderFallback(error);
+    }
+  }
 
   if (vnode.type === Fragment) {
     const fragment = documentRef.createElement("vdk-fragment");
@@ -257,10 +320,27 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
     for (let index = 0; index < vnode.children.length; index += 1) {
       const child = vnode.children[index];
       fragment.appendChild(renderVNode(
-        child, documentRef, runtime, contexts, childIdentity(path, child, index)
+        child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
       ));
     }
     return fragment;
+  }
+
+  if (isAsyncComponent(vnode.type)) {
+    const componentProps = {
+      ...vnode.props,
+      children: vnode.children.length === 0 ? undefined :
+        vnode.children.length === 1 ? vnode.children[0] : vnode.children
+    };
+    const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
+    const element = isVNode(result)
+      ? renderVNode(result, documentRef, runtime, contexts, path + "/output", renderState)
+      : result;
+    if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
+      throw new TypeError("An async Vundeka component must render a virtual node or DOM node");
+    }
+    if (vnode.key !== null) element.__vdkKey = vnode.key;
+    return element;
   }
 
   if (typeof vnode.type === "function") {
@@ -274,14 +354,14 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
       for (let index = 0; index < vnode.children.length; index += 1) {
         const child = vnode.children[index];
         fragment.appendChild(renderVNode(
-          child, documentRef, runtime, nestedContexts, childIdentity(path, child, index)
+          child, documentRef, runtime, nestedContexts, childIdentity(path, child, index), renderState
         ));
       }
       return fragment;
     }
 
     const renderedChildren = vnode.children.map((child, index) =>
-      renderVNode(child, documentRef, runtime, contexts, childIdentity(path, child, index))
+      renderVNode(child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState)
     );
     const componentProps = {
       ...vnode.props,
@@ -291,7 +371,7 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
     const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
     let element;
     if (isVNode(result)) {
-      element = renderVNode(result, documentRef, runtime, contexts, path + "/output");
+      element = renderVNode(result, documentRef, runtime, contexts, path + "/output", renderState);
     } else if (result && (result.nodeType === 1 || result.nodeType === 3)) {
       element = result;
     } else {
@@ -310,7 +390,7 @@ function renderVNode(vnode, documentRef, runtime, contexts, path) {
   for (let index = 0; index < vnode.children.length; index += 1) {
     const child = vnode.children[index];
     element.appendChild(renderVNode(
-      child, documentRef, runtime, contexts, childIdentity(path, child, index)
+      child, documentRef, runtime, contexts, childIdentity(path, child, index), renderState
     ));
   }
   return element;
@@ -358,6 +438,7 @@ export function createDOMRenderer(options = {}) {
 
   return Object.freeze({
     mount({ component, root, props = {} } = {}) {
+      let boundaryErrors = new Map();
       if (typeof component !== "function") {
         throw new TypeError("DOM components must be functions that return a virtual node or Element");
       }
@@ -411,10 +492,23 @@ export function createDOMRenderer(options = {}) {
 
       function renderTree(nextProps) {
         runtime.begin();
+        const renderState = {
+          boundaryErrors: new Map(boundaryErrors),
+          seenBoundaries: new Set(),
+          reportRenderError,
+          resetBoundary(id) {
+            if (!boundaryErrors.has(id)) return false;
+            const next = new Map(boundaryErrors);
+            next.delete(id);
+            boundaryErrors = next;
+            void scheduleUpdate();
+            return true;
+          }
+        };
         try {
           const output = runtime.renderComponent(component, nextProps, "$root", new Map());
           const element = isVNode(output)
-            ? renderVNode(output, documentRef, runtime, new Map(), "$root/output")
+            ? renderVNode(output, documentRef, runtime, new Map(), "$root/output", renderState)
             : output;
           if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
             throw new TypeError("A DOM component must return one virtual node or DOM root");
@@ -423,14 +517,14 @@ export function createDOMRenderer(options = {}) {
             throw new TypeError("A DOM component must return a node from the renderer document");
           }
           validateTreeKeys(element);
-          return element;
+          return { element, renderState };
         } catch (error) {
           runtime.abort();
           throw error;
         }
       }
 
-      function commitTree(nextElement, nextProps, initial = false) {
+      function commitTree(nextElement, nextProps, renderState, initial = false) {
         try {
           if (initial) {
             root.replaceChildren(nextElement);
@@ -445,6 +539,9 @@ export function createDOMRenderer(options = {}) {
           }
           if (initial) currentElement = nextElement;
           runtime.commit();
+          boundaryErrors = new Map(
+            [...renderState.boundaryErrors].filter(([id]) => renderState.seenBoundaries.has(id))
+          );
           currentProps = { ...nextProps };
         } catch (error) {
           runtime.abort();
@@ -453,12 +550,12 @@ export function createDOMRenderer(options = {}) {
       }
 
       function updateCurrent(nextProps) {
-        const nextElement = renderTree(nextProps);
-        commitTree(nextElement, nextProps, false);
+        const rendered = renderTree(nextProps);
+        commitTree(rendered.element, nextProps, rendered.renderState, false);
       }
 
-      const firstElement = renderTree(currentProps);
-      commitTree(firstElement, currentProps, true);
+      const firstRender = renderTree(currentProps);
+      commitTree(firstRender.element, currentProps, firstRender.renderState, true);
 
       return Object.freeze({
         update(nextProps) {
@@ -480,6 +577,7 @@ export function createDOMRenderer(options = {}) {
           runtime.dispose();
           if (currentElement && currentElement.parentNode === root) root.removeChild(currentElement);
           currentElement = null;
+          boundaryErrors.clear();
         },
 
         get element() { return currentElement; },
