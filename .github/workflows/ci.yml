@@ -202,15 +202,9 @@ jobs:
           from pathlib import Path
 
           patch_file = Path("/tmp/vundeka-0100.patch")
-          content = patch_file.read_text()
-          # Remove the duplicate environment-template add-file section already supplied by the restored source.
-          python - <<'PY'
-          from pathlib import Path
-
-          patch_file = Path("/tmp/vundeka-0100.patch")
           lines = patch_file.read_text().splitlines(keepends=True)
           marker = "diff --git a/examples/auth-data/.env.example b/examples/auth-data/.env.example"
-          positions = [index for index, line in enumerate(lines) if line.rstrip("\n") == marker]
+          positions = [index for index, line in enumerate(lines) if line.rstrip("\\n") == marker]
           if len(positions) != 1:
               raise SystemExit(f"Expected one duplicate .env.example section, found {len(positions)}")
           start = positions[0]
