@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.9-alpha.2
+# Vundeka Frontend Runtime — 0.10.0-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -355,3 +355,12 @@ Component state setters now queue updates without mutating the committed hook st
 On component unmount, Vundeka runs effect cleanups in reverse hook order, disconnects retained state setters from the renderer, clears pending updates and releases hook slots that may retain large object graphs. Pending updates for components removed before commit are discarded. Renderer-managed DOM listeners are released when subtrees are removed or a view is disposed.
 
 See the [0.9.9.2 lifecycle and memory safety guide](../docs/FRONTEND-RUNTIME-0.9.9.2.md).
+
+
+## Compiler integration — 0.10.0-alpha.1
+
+The frontend package exports `createCompilerRuntime()`, a compatibility facade for the compiler's existing UI calls. It returns the `UI` namespace and Vundeka virtual-node helpers; it does not use the historical DOM renderer. Compiled `.vdk` applications mount through `createDOMRenderer()`, so keyed reconciliation, component hooks, transaction rollback and event cleanup remain owned by the source-first runtime.
+
+The facade preserves the compiler's layout, form, typography, media, table, link, conditional and keyed-collection helpers. `each()` can receive a key selector; stable keys are represented by keyed Vundeka fragments and duplicate keys are rejected. Link and image helpers reject executable URL schemes. `.paxi` projects continue to use the legacy runtime unless explicitly migrated.
+
+The compiler development server imports `/frontend/src/index.js`. Production output defaults to `@vundeka/frontend`; configure `runtime.import` in `vundeka.json` when the application uses another package alias or bundled entry. This alpha package remains private and the compiler does not install or bundle it automatically.
