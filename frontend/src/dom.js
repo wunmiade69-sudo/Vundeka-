@@ -1,5 +1,6 @@
 import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
 import { Fragment, isVNode } from "./vdom.js";
+import { createComponentRuntime, getContextProvider } from "./hooks.js";
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -237,31 +238,65 @@ function applyVirtualProps(element, props) {
   }
 }
 
-function renderVNode(vnode, documentRef) {
+function childIdentity(path, child, index) {
+  const segment = child.key === null
+    ? "i:" + index
+    : "k:" + encodeURIComponent(child.key);
+  return path + "/" + segment;
+}
+
+function renderVNode(vnode, documentRef, runtime, contexts, path) {
   if (!isVNode(vnode)) throw new TypeError("DOM renderer expected a Vundeka virtual node");
 
   if (vnode.type === Symbol.for("vundeka.text")) return documentRef.createTextNode(vnode.value);
 
   if (vnode.type === Fragment) {
     const fragment = documentRef.createElement("vdk-fragment");
-    fragment.style.setProperty("display", "contents");
+    fragment.style?.setProperty?.("display", "contents");
     if (vnode.key !== null) fragment.__vdkKey = vnode.key;
-    for (const child of vnode.children) fragment.appendChild(renderVNode(child, documentRef));
+    for (let index = 0; index < vnode.children.length; index += 1) {
+      const child = vnode.children[index];
+      fragment.appendChild(renderVNode(
+        child, documentRef, runtime, contexts, childIdentity(path, child, index)
+      ));
+    }
     return fragment;
   }
 
   if (typeof vnode.type === "function") {
-    const renderedChildren = vnode.children.map(child => renderVNode(child, documentRef));
+    const providedContext = getContextProvider(vnode.type);
+    if (providedContext) {
+      const nestedContexts = new Map(contexts);
+      nestedContexts.set(providedContext.id, vnode.props.value);
+      const fragment = documentRef.createElement("vdk-fragment");
+      fragment.style?.setProperty?.("display", "contents");
+      if (vnode.key !== null) fragment.__vdkKey = vnode.key;
+      for (let index = 0; index < vnode.children.length; index += 1) {
+        const child = vnode.children[index];
+        fragment.appendChild(renderVNode(
+          child, documentRef, runtime, nestedContexts, childIdentity(path, child, index)
+        ));
+      }
+      return fragment;
+    }
+
+    const renderedChildren = vnode.children.map((child, index) =>
+      renderVNode(child, documentRef, runtime, contexts, childIdentity(path, child, index))
+    );
     const componentProps = {
       ...vnode.props,
       children: renderedChildren.length === 0 ? undefined :
         renderedChildren.length === 1 ? renderedChildren[0] : renderedChildren
     };
-    const result = vnode.type(componentProps);
+    const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
     let element;
-    if (isVNode(result)) element = renderVNode(result, documentRef);
-    else if (result && result.nodeType === 1) element = result;
-    else throw new TypeError("A Vundeka component must return a virtual node or DOM Element");
+    if (isVNode(result)) {
+      element = renderVNode(result, documentRef, runtime, contexts, path + "/output");
+    } else if (result && (result.nodeType === 1 || result.nodeType === 3)) {
+      element = result;
+    } else {
+      throw new TypeError("A Vundeka component must return a virtual node or DOM Element");
+    }
     if (vnode.key !== null) element.__vdkKey = vnode.key;
     return element;
   }
@@ -272,7 +307,12 @@ function renderVNode(vnode, documentRef) {
   const element = documentRef.createElement(vnode.type);
   if (vnode.key !== null) element.__vdkKey = vnode.key;
   applyVirtualProps(element, vnode.props);
-  for (const child of vnode.children) element.appendChild(renderVNode(child, documentRef));
+  for (let index = 0; index < vnode.children.length; index += 1) {
+    const child = vnode.children[index];
+    element.appendChild(renderVNode(
+      child, documentRef, runtime, contexts, childIdentity(path, child, index)
+    ));
+  }
   return element;
 }
 
@@ -314,6 +354,7 @@ export function createDOMRenderer(options = {}) {
       typeof documentRef.createTextNode !== "function") {
     throw new TypeError("A browser document is required");
   }
+  const onError = typeof options.onError === "function" ? options.onError : () => {};
 
   return Object.freeze({
     mount({ component, root, props = {} } = {}) {
@@ -328,49 +369,109 @@ export function createDOMRenderer(options = {}) {
 
       let disposed = false;
       let currentElement = null;
+      let currentProps = { ...props };
+      let scheduled = false;
+      let scheduledPromise = Promise.resolve();
+      let resolveScheduled = null;
+      let runtime;
 
-      function render(nextProps) {
-        const output = component(nextProps);
-        const element = isVNode(output) ? renderVNode(output, documentRef) : output;
-        if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
-          throw new TypeError("A DOM component must return one virtual node or DOM root");
-        }
-        if (element.ownerDocument && element.ownerDocument !== documentRef) {
-          throw new TypeError("A DOM component must return a node from the renderer document");
-        }
-        return element;
+      function reportRenderError(error, phase = "render") {
+        try { onError(error, { phase, component }); } catch {}
       }
 
-      currentElement = render(props);
-      validateTreeKeys(currentElement);
-      root.replaceChildren(currentElement);
+      function scheduleUpdate() {
+        if (disposed) return Promise.resolve();
+        if (scheduled) return scheduledPromise;
+        scheduled = true;
+        scheduledPromise = new Promise(resolve => { resolveScheduled = resolve; });
+        queueMicrotask(() => {
+          if (!disposed) {
+            try { updateCurrent(currentProps); }
+            catch (error) { reportRenderError(error, "scheduled-render"); }
+          }
+          scheduled = false;
+          const resolve = resolveScheduled;
+          resolveScheduled = null;
+          resolve?.();
+        });
+        return scheduledPromise;
+      }
+
+      runtime = createComponentRuntime({ schedule: scheduleUpdate, onError });
+
+      function renderTree(nextProps) {
+        runtime.begin();
+        try {
+          const output = runtime.renderComponent(component, nextProps, "$root", new Map());
+          const element = isVNode(output)
+            ? renderVNode(output, documentRef, runtime, new Map(), "$root/output")
+            : output;
+          if (!element || (element.nodeType !== 1 && element.nodeType !== 3)) {
+            throw new TypeError("A DOM component must return one virtual node or DOM root");
+          }
+          if (element.ownerDocument && element.ownerDocument !== documentRef) {
+            throw new TypeError("A DOM component must return a node from the renderer document");
+          }
+          validateTreeKeys(element);
+          return element;
+        } catch (error) {
+          runtime.abort();
+          throw error;
+        }
+      }
+
+      function commitTree(nextElement, nextProps, initial = false) {
+        try {
+          if (initial) {
+            root.replaceChildren(nextElement);
+          } else if (nextElement !== currentElement) {
+            const focus = captureFocus(documentRef, root);
+            if (compatible(currentElement, nextElement)) {
+              currentElement = patchNode(root, currentElement, nextElement);
+            } else {
+              currentElement = replaceNode(root, currentElement, nextElement);
+            }
+            restoreFocus(root, focus);
+          }
+          if (initial) currentElement = nextElement;
+          runtime.commit();
+          currentProps = { ...nextProps };
+        } catch (error) {
+          runtime.abort();
+          throw error;
+        }
+      }
+
+      function updateCurrent(nextProps) {
+        const nextElement = renderTree(nextProps);
+        commitTree(nextElement, nextProps, false);
+      }
+
+      const firstElement = renderTree(currentProps);
+      commitTree(firstElement, currentProps, true);
 
       return Object.freeze({
         update(nextProps) {
           if (disposed) throw new Error("Cannot update a disposed DOM renderer");
           assertObject(nextProps, "Next DOM component props");
-          const nextElement = render(nextProps);
-          if (nextElement === currentElement) return;
-          validateTreeKeys(nextElement);
+          updateCurrent(nextProps);
+        },
 
-          const focus = captureFocus(documentRef, root);
-          if (compatible(currentElement, nextElement)) {
-            currentElement = patchNode(root, currentElement, nextElement);
-          } else {
-            currentElement = replaceNode(root, currentElement, nextElement);
-          }
-          restoreFocus(root, focus);
+        flush() {
+          return scheduledPromise;
         },
 
         dispose() {
           if (disposed) return;
           disposed = true;
+          runtime.dispose();
           if (currentElement && currentElement.parentNode === root) root.removeChild(currentElement);
           currentElement = null;
         },
 
         get element() { return currentElement; },
-        get isDisposed() { return disposed; }
+        get isDisposed() { return disposed; },
+        get componentCount() { return runtime.componentCount; }
       });
     }
   });
