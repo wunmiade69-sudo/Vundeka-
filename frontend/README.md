@@ -309,7 +309,7 @@ Updates are batched into a microtask; `await view.flush()` waits for pending sta
 
 ## Async components and render recovery
 
-The runtime exports `createAsyncComponent(loader, options)` and the `ErrorBoundary` renderer primitive. Async components provide loading and error fallbacks, retries, timeout handling, and AbortSignal cancellation when their component instance is removed. A loaded module may export its component as `default`.
+The runtime exports `createAsyncComponent(loader, options)` and the `ErrorBoundary` renderer primitive. Async components provide loading and error fallbacks, retries, timeout handling, and AbortSignal cancellation when their component instance is removed or its configured resource key changes. Set `loadKey: props => props.accountId` when a changed prop must trigger a fresh load; unchanged keys do not reload for ordinary prop updates. A loaded module may export its component as `default`.
 
 ```js
 import { createAsyncComponent, h } from "@vundeka/frontend";
