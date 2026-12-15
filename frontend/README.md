@@ -59,6 +59,51 @@ A compatible renderer adapter must provide `mount({ component, root, props, stat
 
 This is an integration boundary, not a built-in virtual DOM or a claim that the historical `packages/ui` renderer has gained a diffing engine. Existing UI renderers opt into incremental updates through this adapter.
 
+## Typed component-to-state bindings — 0.10.1-alpha.1
+
+Use `createTypedBinding()` for a component prop that must always match a declared value type. A binding selects a value from a named application store, validates the initial value and every subsequent store update, and optionally exposes a paired change callback that writes a validated value back through the state scope.
+
+~~~js
+import {
+  createStateScope, createTypedBinding, mountReactiveComponent
+} from "@vundeka/frontend";
+
+const profileStore = createStore({ name: "Ada", age: 36 });
+const state = createStateScope();
+state.register("profile", profileStore);
+
+const view = await mountReactiveComponent({
+  renderer: yourRendererAdapter,
+  component: ProfileEditor,
+  root: document.querySelector("#profile"),
+  state,
+  bindings: {
+    name: createTypedBinding({
+      store: "profile",
+      select: profile => profile.name,
+      type: "string",
+      update: (profile, name) => ({ ...profile, name })
+    }),
+    age: createTypedBinding({
+      store: "profile",
+      select: profile => profile.age,
+      type: "integer",
+      validate: age => age >= 0 && age <= 130 || "Age must be between 0 and 130.",
+      update: (profile, age) => ({ ...profile, age })
+    })
+  }
+});
+
+// ProfileEditor receives name, age, onNameChange and onAgeChange props.
+~~~
+
+Supported types are `string`, finite `number`, safe `integer`, `boolean`, plain `object` and `array`. Set `nullable: true` to permit `null`. Numeric bindings convert native input strings to numbers; boolean bindings read checkbox state. A custom `parse(rawValue, context)` can define another input conversion, and `validate(value, context)` may return `true`/undefined or an error message.
+
+For a writable binding, `update(currentStoreState, nextValue, context)` must return the next complete store state. The runtime injects `on<Name>Change` by default; `changeProp` can override that name. Read-only bindings omit the callback. State-scope `update(storeName, updater)` is synchronous by design; asynchronous workflows are handled by the dedicated async-runtime increment.
+
+Invalid initial values fail mounting and clean up subscriptions. Invalid later values from external store writes are reported through `onError` and are not passed to the component. Invalid component input throws to the event handler and does not write to the store. See [the typed binding reference](../docs/STATE-BINDINGS-0.10.1-alpha.1.md) and the executable browser example in `frontend/examples/typed-state-binding/`.
+
+
 ## Route-aware links
 
 `createRouterLink()` creates a native accessible `<a>` element and connects it to the router.

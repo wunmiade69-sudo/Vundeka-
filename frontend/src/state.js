@@ -233,6 +233,20 @@ export function createStateScope(options = {}) {
     return stop;
   }
 
+  function update(name, updater) {
+    const store = resolveStore(name);
+    assertCallback(updater, "State update");
+    if (typeof store.setState !== "function") {
+      throw new TypeError("State store '" + name + "' is read-only; update requires setState(nextState)");
+    }
+    const nextState = updater(store.getState());
+    if (nextState && typeof nextState.then === "function") {
+      throw new TypeError("State updates must be synchronous; use an asynchronous operation outside the state updater");
+    }
+    store.setState(nextState);
+    return store.getState();
+  }
+
   function persist(name, persistenceOptions = {}) {
     const store = resolveStore(name);
     const persistence = attachStatePersistence(store, {
@@ -267,6 +281,7 @@ export function createStateScope(options = {}) {
     },
     subscribe,
     select,
+    update,
     persist,
     fork() {
       const child = createStateScope({ parent: scope, onError });

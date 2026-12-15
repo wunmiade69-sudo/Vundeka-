@@ -1,3 +1,5 @@
+import { createTypedBinding, parseTypedBindingInput, validateTypedBindingValue } from "./bindings.js";
+
 function assertRecord(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(label + " must be an object");
@@ -47,6 +49,8 @@ export async function mountReactiveComponent(options = {}) {
 
   let baseProps = { ...props };
   const values = {};
+  const normalizedBindings = new Map();
+  const changeHandlers = {};
   const unsubscribe = [];
   let handle = null;
   let disposed = false;
@@ -56,7 +60,7 @@ export async function mountReactiveComponent(options = {}) {
   let lastProps = Object.freeze({ ...baseProps });
 
   function buildProps() {
-    return Object.freeze({ ...baseProps, ...values });
+    return Object.freeze({ ...baseProps, ...values, ...changeHandlers });
   }
 
   function drainUpdates() {
@@ -90,31 +94,66 @@ export async function mountReactiveComponent(options = {}) {
   }
 
   try {
-    for (const [prop, binding] of Object.entries(bindings)) {
+    for (const [prop, sourceBinding] of Object.entries(bindings)) {
       if (!prop.trim()) throw new TypeError("Binding prop names must not be empty");
-      assertRecord(binding, "Binding for " + prop);
+      assertRecord(sourceBinding, "Binding for " + prop);
+      const binding = Object.hasOwn(sourceBinding, "type")
+        ? createTypedBinding(sourceBinding)
+        : sourceBinding;
       if (typeof binding.store !== "string" || !binding.store.trim()) {
         throw new TypeError("Binding " + prop + " requires a store name");
       }
       assertFunction(binding.select, "Binding selector for " + prop);
       if (binding.equals !== undefined) assertFunction(binding.equals, "Binding equality for " + prop);
+      normalizedBindings.set(prop, binding);
+    }
+
+    // Typed writable bindings add a paired callback prop. The callback writes
+    // through the state scope, so the store remains the single source of truth.
+    for (const [prop, binding] of normalizedBindings) {
+      if (binding.type !== undefined && typeof binding.update === "function") {
+        const changeProp = binding.changeProp ?? ("on" + prop.charAt(0).toUpperCase() + prop.slice(1) + "Change");
+        if (Object.hasOwn(baseProps, changeProp) || Object.hasOwn(changeHandlers, changeProp)) {
+          throw new TypeError("Binding callback prop '" + changeProp + "' conflicts with an existing prop");
+        }
+        const context = Object.freeze({ store: binding.store, prop, type: binding.type, component });
+        changeHandlers[changeProp] = input => {
+          if (disposed) throw new Error("Cannot update a typed binding after its component is disposed");
+          try {
+            const value = parseTypedBindingInput(input, binding, context);
+            return state.update(binding.store, currentState =>
+              binding.update(currentState, value, context)
+            );
+          } catch (error) {
+            report(onError, error, { phase: "binding-write", store: binding.store, prop, component });
+            throw error;
+          }
+        };
+      }
     }
 
     // Subscribe with immediate delivery so the selected value and listener are
     // established together before the renderer mounts. This avoids a snapshot/
     // subscription gap if the store changes while an asynchronous mount runs.
-    for (const [prop, binding] of Object.entries(bindings)) {
+    for (const [prop, binding] of normalizedBindings) {
       let firstDelivery = true;
+      let initialError = null;
+      const context = Object.freeze({ store: binding.store, prop, type: binding.type, component });
       const stop = state.select(
         binding.store,
         binding.select,
         nextValue => {
-          values[prop] = nextValue;
-          if (firstDelivery) {
-            firstDelivery = false;
-            return;
+          try {
+            values[prop] = binding.type !== undefined
+              ? validateTypedBindingValue(nextValue, binding, context)
+              : nextValue;
+          } catch (error) {
+            if (firstDelivery) initialError = error;
+            else report(onError, error, { phase: "binding-value", store: binding.store, prop, component });
           }
-          void requestUpdate();
+          const initial = firstDelivery;
+          firstDelivery = false;
+          if (!initial && !initialError) void requestUpdate();
         },
         { immediate: true, equals: binding.equals ?? Object.is }
       );
@@ -122,6 +161,7 @@ export async function mountReactiveComponent(options = {}) {
         throw new TypeError("State selectors must return an unsubscribe function");
       }
       unsubscribe.push(stop);
+      if (initialError) throw initialError;
     }
 
     lastProps = buildProps();
