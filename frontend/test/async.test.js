@@ -353,7 +353,7 @@ test("async component reloads on resource-key changes and ignores stale results"
   await view.flush();
   assert.doesNotMatch(root.textContent, /Stale account-a/);
 
-  requests[1].resolve(({ props }) => h("p", {}, "Loaded " + props.accountId));
+  requests[1].resolve(({ accountId }) => h("p", {}, "Loaded " + accountId));
   await waitFor(() => root.textContent.includes("Loaded account-b"));
   await view.flush();
   assert.match(root.textContent, /Loaded account-b/);
