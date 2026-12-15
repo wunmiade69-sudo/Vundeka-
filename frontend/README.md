@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.7-alpha.1
+# Vundeka Frontend Runtime — 0.9.8-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -330,3 +330,10 @@ const Reports = createAsyncComponent(
 Wrap synchronous render subtrees in `h(ErrorBoundary, { fallback, resetKey }, child)`. Its fallback callback receives `{ error, reset, resetKey }`. Calling `reset()` or changing `resetKey` retries the subtree. Failed subtree component drafts are rolled back; the prior committed outer view remains mounted. See the [0.9.7 async and recovery reference](../docs/FRONTEND-RUNTIME-0.9.7.md) for cancellation rules, timeout semantics and error-boundary limits.
 
 These features do not introduce concurrent rendering, SSR, hydration or automatic cancellation for arbitrary application work.
+
+
+## 0.9.8 — Resource-aware async component lifecycle
+
+Async components may now declare `loadKey(props)` when the loaded resource depends on props. The loader receives that value as `resourceKey`. When the value changes, Vundeka aborts the previous load, renders the loading fallback and starts a replacement request. Results from an obsolete request are ignored. Ordinary prop updates do not reload a module while the resource key remains equal under `Object.is`.
+
+See the [0.9.8 runtime hardening guide](../docs/FRONTEND-RUNTIME-0.9.8.md).
