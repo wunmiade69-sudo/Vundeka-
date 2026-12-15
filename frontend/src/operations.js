@@ -94,9 +94,14 @@ export function createAsyncOperation(execute, options = {}) {
       }, timeoutMs);
     }
 
-    const work = Promise.resolve().then(() => execute(input, Object.freeze({
-      signal: controller.signal, attempt, previousData: snapshot.data
-    })));
+    const work = Promise.resolve().then(() => {
+      if (controller.signal.aborted) {
+        throw normalizeError(controller.signal.reason, "Operation cancelled");
+      }
+      return execute(input, Object.freeze({
+        signal: controller.signal, attempt, previousData: snapshot.data
+      }));
+    });
 
     return Promise.race([work, aborted]).then(data => {
       if (active === record && !disposed) {
@@ -132,7 +137,7 @@ export function createAsyncOperation(execute, options = {}) {
     stopActive("Operation reset");
     publish({
       status: "idle", data: initialData, error: null,
-      attempt: 0, startedAt: null, finishedAt: null
+      attempt: snapshot.attempt, startedAt: null, finishedAt: null
     });
   }
 
@@ -140,7 +145,10 @@ export function createAsyncOperation(execute, options = {}) {
     if (disposed) throw new Error("Cannot subscribe to a disposed async operation");
     assertFunction(listener, "Async operation subscriber");
     listeners.add(listener);
-    if (subscribeOptions.immediate === true) listener(snapshot);
+    if (subscribeOptions.immediate === true) {
+      try { listener(snapshot); }
+      catch (error) { report(error, { phase: "subscriber", attempt: snapshot.attempt }); }
+    }
     let subscribed = true;
     return () => {
       if (!subscribed) return;

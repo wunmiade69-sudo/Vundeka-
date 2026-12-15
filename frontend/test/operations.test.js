@@ -120,3 +120,22 @@ test("disposed operations reject new work and release subscribers", async () => 
   assert.throws(() => operation.subscribe(() => {}), /disposed/);
   assert.equal(calls, 1);
 });
+
+test("cancelling before the executor starts prevents the request from being invoked", async () => {
+  let invoked = false;
+  const operation = createAsyncOperation(async () => { invoked = true; });
+  const pending = operation.run();
+  operation.cancel("Cancelled before dispatch");
+  await assert.rejects(pending, error => error.name === "AbortError");
+  assert.equal(invoked, false);
+  operation.dispose();
+});
+
+test("reset preserves the attempt sequence for later runs", async () => {
+  const operation = createAsyncOperation(async value => value);
+  await operation.run("first");
+  operation.reset();
+  await operation.run("second");
+  assert.equal(operation.getSnapshot().attempt, 2);
+  operation.dispose();
+});

@@ -26,7 +26,6 @@ lookup.subscribe(state => {
       : state.status === "error" || state.status === "cancelled"
         ? state.error?.message ?? state.status
         : state.status;
-  submit.disabled = state.status === "pending";
   cancel.disabled = state.status !== "pending";
   if (state.status === "success") result.textContent = JSON.stringify(state.data, null, 2);
 }, { immediate: true });
