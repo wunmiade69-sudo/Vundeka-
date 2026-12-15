@@ -158,7 +158,10 @@ test("Chromium verifies async resource-key changes abort stale requests", async 
     assert.deepEqual(browserErrors, []);
 
     await page.evaluate(() => window.__resourceKeyView.dispose());
-    await page.locator("#resource-key-app").waitFor({ state: "detached" });
+    await page.waitForFunction(() => {
+      const root = document.querySelector("#resource-key-app");
+      return root !== null && root.isConnected && root.childNodes.length === 0;
+    });
     await page.close();
   } finally {
     if (browser) await browser.close();
