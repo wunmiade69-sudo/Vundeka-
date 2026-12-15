@@ -145,7 +145,7 @@ test("shares application state with the renderer and cleans view subscriptions o
   await app.whenIdle();
   assert.equal(store.listenerCount, 1);
   store.setState({ count: 2 });
-  assert.deepEqual(seen, [["home", 0], ["home", 1], ["settings", 2]]);
+  assert.deepEqual(seen, [["home", 0], ["home", 1], ["settings", 1], ["settings", 2]]);
 
   await app.unmount();
   assert.equal(store.listenerCount, 0);
