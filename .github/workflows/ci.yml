@@ -310,3 +310,18 @@ jobs:
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
+
+
+  registry-infrastructure:
+    name: Verify 0.8.6 registry infrastructure adapters
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run infrastructure adapter tests
+        working-directory: infrastructure/registry
+        run: npm test
