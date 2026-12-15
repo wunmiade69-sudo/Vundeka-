@@ -651,11 +651,17 @@ export function Accordion(props = {}) {
     children(doc, content, item.content);
     details.append(summary, content);
     if (props.multiple === false) {
-      bindDOMEvent(details, "toggle", () => {
-        if (!details.open) return;
-        for (const sibling of root.querySelectorAll("details")) {
-          if (sibling !== details) sibling.open = false;
+      bindDOMEvent(details, "toggle", event => {
+        const current = event.currentTarget;
+        if (!current.open) return;
+        const liveRoot = current.closest(".vdk-accordion") ?? root;
+        for (const sibling of liveRoot.querySelectorAll("details")) {
+          if (sibling !== current) sibling.open = false;
         }
+        props.onChange?.(
+          Array.from(liveRoot.querySelectorAll("details[open]"))
+            .map(openItem => openItem.getAttribute("data-vdk-key"))
+        );
       });
     }
     root.appendChild(details);
@@ -704,7 +710,7 @@ export function Dialog(props = {}) {
   dialog.appendChild(content);
   backdrop.appendChild(dialog);
   bindDOMEvent(backdrop, "click", event => {
-    if (event.target === backdrop) props.onClose?.("backdrop");
+    if (event.target === event.currentTarget) props.onClose?.("backdrop");
   });
   return backdrop;
 }
