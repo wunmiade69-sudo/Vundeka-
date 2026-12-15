@@ -206,12 +206,7 @@ export function createStateScope(options = {}) {
       throw error;
     }
 
-    if (selectionOptions.immediate === true) {
-      try { listener(previous, undefined); }
-      catch (error) { report(error, { phase: "selector-subscriber", store: name }); }
-    }
-
-    return subscribe(name, state => {
+    const stop = subscribe(name, state => {
       let next;
       try { next = selector(state); }
       catch (error) {
@@ -230,6 +225,12 @@ export function createStateScope(options = {}) {
       try { listener(next, before); }
       catch (error) { report(error, { phase: "selector-subscriber", store: name }); }
     });
+
+    if (selectionOptions.immediate === true) {
+      try { listener(previous, undefined); }
+      catch (error) { report(error, { phase: "selector-subscriber", store: name }); }
+    }
+    return stop;
   }
 
   function persist(name, persistenceOptions = {}) {
