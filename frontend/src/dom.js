@@ -467,8 +467,11 @@ export function createDOMRenderer(options = {}) {
           updateCurrent(nextProps);
         },
 
-        flush() {
-          return scheduledPromise;
+        async flush() {
+          while (scheduled) {
+            const pending = scheduledPromise;
+            await pending;
+          }
         },
 
         dispose() {
