@@ -196,7 +196,23 @@ jobs:
           cat releases/vundeka-frontend-0.10.0-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-0100.patch.gz
           echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.10.0-alpha.1.patch.gz.SHA256)  /tmp/vundeka-0100.patch.gz" | sha256sum --check -
           gzip -dc /tmp/vundeka-0100.patch.gz > /tmp/vundeka-0100.patch
-          patch --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-0100.patch
+          # The 0.8.5 restore chain already supplies this environment template.
+          # Remove only the duplicate add-file hunk from the newer source patch.
+          python - <<'PY'
+          from pathlib import Path
+
+          patch_file = Path("/tmp/vundeka-0100.patch")
+          content = patch_file.read_text()
+          start_marker = "diff --git a/examples/auth-data/.env.example b/examples/auth-data/.env.example\\n"
+          start = content.find(start_marker)
+          if start >= 0:
+              end = content.find("\\ndiff --git ", start + len(start_marker))
+              if end < 0:
+                  raise SystemExit("Could not locate the end of the duplicate .env.example patch section")
+              content = content[:start] + content[end + 1:]
+              patch_file.write_text(content)
+          PY
+          patch --batch --forward --directory=/tmp/vundeka-source/vundeka-prototype -p1 < /tmp/vundeka-0100.patch
 
       - name: Overlay source-first frontend runtime for compiler integration
         run: cp -R frontend /tmp/vundeka-source/vundeka-prototype/frontend
