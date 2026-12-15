@@ -1,9 +1,9 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.9.7-alpha.1",
+  "version": "0.9.8-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Vundeka frontend runtime with keyed virtual DOM, component hooks, async components and error recovery",
+  "description": "Vundeka frontend runtime with keyed virtual DOM, component hooks, resource-aware async components and error recovery",
   "exports": {
     ".": "./src/index.js",
     "./router": "./src/router.js",
