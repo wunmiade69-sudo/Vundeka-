@@ -565,19 +565,29 @@ export function Tabs(props = {}) {
   tablist.setAttribute("aria-label", props.label ?? "Sections");
   tablist.setAttribute("aria-orientation", props.orientation === "vertical" ? "vertical" : "horizontal");
   const panels = node(doc, "div", "vdk-tabs__panels");
-  const buttons = new Map();
-  const panelMap = new Map();
-
-  function activate(id, shouldFocus = false) {
+  function activate(id, currentButton, shouldFocus = false) {
     if (!enabled.some(tab => tab.id === id)) return;
     activeId = id;
-    for (const [tabId, button] of buttons) {
-      const selected = tabId === id;
+
+    // Resolve the mounted tree from the event target. Event handlers survive
+    // reconciliation, but their construction-time sibling references may not.
+    const liveRoot = currentButton?.closest?.(".vdk-tabs") ??
+      currentButton?.parentElement?.parentElement ?? root;
+    const selectedButtonId = props.id + "-tab-" + id;
+    for (const button of liveRoot.querySelectorAll('[role="tab"]')) {
+      const selected = button.id === selectedButtonId;
       button.setAttribute("aria-selected", selected ? "true" : "false");
       button.tabIndex = selected ? 0 : -1;
-      panelMap.get(tabId).hidden = !selected;
     }
-    if (shouldFocus) buttons.get(id)?.focus();
+    for (const panel of liveRoot.querySelectorAll('[role="tabpanel"]')) {
+      panel.hidden = panel.getAttribute("aria-labelledby") !== selectedButtonId;
+    }
+
+    if (shouldFocus) {
+      const target = Array.from(liveRoot.querySelectorAll('[role="tab"]'))
+        .find(button => button.id === selectedButtonId);
+      target?.focus();
+    }
     props.onChange?.(id);
   }
 
@@ -592,7 +602,7 @@ export function Tabs(props = {}) {
     button.tabIndex = tab.id === activeId ? 0 : -1;
     button.disabled = tab.disabled === true;
     button.textContent = tab.label;
-    bindDOMEvent(button, "click", () => activate(tab.id));
+    bindDOMEvent(button, "click", event => activate(tab.id, event.currentTarget));
     bindDOMEvent(button, "keydown", event => {
       if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
@@ -602,9 +612,8 @@ export function Tabs(props = {}) {
       else if (event.key === "End") nextIndex = enabled.length - 1;
       else if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (currentIndex + 1) % enabled.length;
       else nextIndex = (currentIndex - 1 + enabled.length) % enabled.length;
-      activate(enabled[nextIndex].id, true);
+      activate(enabled[nextIndex].id, event.currentTarget, true);
     });
-    buttons.set(tab.id, button);
     tablist.appendChild(button);
 
     const panel = node(doc, "section", "vdk-tabs__panel");
@@ -615,7 +624,6 @@ export function Tabs(props = {}) {
     panel.tabIndex = 0;
     panel.hidden = tab.id !== activeId;
     children(doc, panel, tab.content);
-    panelMap.set(tab.id, panel);
     panels.appendChild(panel);
   }
 
