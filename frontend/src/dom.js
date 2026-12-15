@@ -1,4 +1,6 @@
-import { bindDOMEvent, syncDOMEvents } from "./dom-events.js";
+import {
+  bindDOMEvent, syncDOMEvents, snapshotDOMEvents, restoreDOMEvents, disposeDOMEvents
+} from "./dom-events.js";
 import { Fragment, isRawNode, isVNode } from "./vdom.js";
 import { createComponentRuntime, getContextProvider } from "./hooks.js";
 import { isAsyncComponent, isErrorBoundary, renderBoundaryFallback } from "./async-components.js";
@@ -94,8 +96,11 @@ function replaceNode(parent, current, desired) {
   throw new TypeError("DOM parent must support child replacement");
 }
 
-function patchNode(parent, current, desired) {
-  if (!compatible(current, desired)) return replaceNode(parent, current, desired);
+function patchNode(parent, current, desired, pendingDisposals) {
+  if (!compatible(current, desired)) {
+    pendingDisposals.push(current);
+    return replaceNode(parent, current, desired);
+  }
 
   if (current.nodeType === 3 || current.nodeType === 8) {
     if (current.nodeValue !== desired.nodeValue) current.nodeValue = desired.nodeValue;
@@ -109,13 +114,13 @@ function patchNode(parent, current, desired) {
   if (key === null) delete current.__vdkKey;
   else current.__vdkKey = key;
 
-  patchChildren(current, childNodes(desired));
+  patchChildren(current, childNodes(desired), pendingDisposals);
   syncProperties(current, desired);
   return current;
 }
 
 /** Reconcile siblings by stable key; unkeyed children match in order by node type. */
-function patchChildren(parent, desiredChildren) {
+function patchChildren(parent, desiredChildren, pendingDisposals) {
   const previousChildren = childNodes(parent);
   validateUniqueKeys(previousChildren, "existing DOM children");
   validateUniqueKeys(desiredChildren, "new DOM children");
@@ -152,7 +157,7 @@ function patchChildren(parent, desiredChildren) {
     let next;
     if (candidate) {
       used.add(candidate);
-      next = patchNode(parent, candidate, desired);
+      next = patchNode(parent, candidate, desired, pendingDisposals);
     } else {
       next = desired;
     }
@@ -165,6 +170,7 @@ function patchChildren(parent, desiredChildren) {
 
   for (const previous of previousChildren) {
     if (!used.has(previous) && previous.parentNode === parent && !nextChildren.includes(previous)) {
+      pendingDisposals.push(previous);
       parent.removeChild(previous);
     }
   }
@@ -253,7 +259,12 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
     if (vnode.node.ownerDocument && vnode.node.ownerDocument !== documentRef) {
       throw new TypeError("A virtual DOM child must belong to the renderer document");
     }
-    return vnode.node;
+    // Keep caller-owned DOM nodes in place while constructing the detached
+    // render tree. They are moved into the candidate tree only at commit time.
+    const placeholder = documentRef.createElement("vdk-raw-placeholder");
+    renderState.rawNodePlaceholders.set(placeholder, vnode.node);
+    renderState.rawNodes.add(vnode.node);
+    return placeholder;
   }
   if (vnode.type === Symbol.for("vundeka.text")) return documentRef.createTextNode(vnode.value);
 
@@ -396,6 +407,121 @@ function renderVNode(vnode, documentRef, runtime, contexts, path, renderState) {
   return element;
 }
 
+function captureDOMTransaction(root, additionalNodes = []) {
+  const records = new Map();
+  const roots = new Set([root]);
+
+  for (const node of additionalNodes) {
+    if (!node) continue;
+    roots.add(node.parentNode ?? node);
+  }
+
+  function capture(node) {
+    if (!node || records.has(node)) return;
+    const children = childNodes(node);
+    const attributes = node.attributes
+      ? Array.from(node.attributes, attribute => [attribute.name, attribute.value])
+      : null;
+    const properties = {};
+    for (const property of synchronizedProperties) {
+      if (property in node) {
+        try { properties[property] = node[property]; } catch {}
+      }
+    }
+    records.set(node, {
+      children,
+      attributes,
+      properties,
+      nodeValue: node.nodeType === 3 || node.nodeType === 8 ? node.nodeValue : undefined,
+      hasVNodeKey: Object.prototype.hasOwnProperty.call(node, "__vdkKey"),
+      vnodeKey: node.__vdkKey,
+      events: snapshotDOMEvents(node)
+    });
+    for (const child of children) capture(child);
+  }
+
+  for (const node of roots) capture(node);
+  return records;
+}
+
+function restoreDOMTransaction(snapshot) {
+  const errors = [];
+  const entries = [...snapshot.entries()];
+
+  // First detach children that were introduced or moved by the failed commit.
+  for (const [node, record] of entries) {
+    if (!record.children) continue;
+    const expected = new Set(record.children);
+    for (const child of childNodes(node)) {
+      if (expected.has(child)) continue;
+      try { node.removeChild(child); }
+      catch (error) { errors.push(error); }
+    }
+  }
+
+  // Then restore the original child identity and ordering.
+  for (const [node, record] of entries) {
+    if (!record.children) continue;
+    for (let index = 0; index < record.children.length; index += 1) {
+      const wanted = record.children[index];
+      const current = childNodes(node)[index] ?? null;
+      if (current === wanted) continue;
+      try {
+        if (typeof node.insertBefore === "function") node.insertBefore(wanted, current);
+        else if (typeof node.appendChild === "function") node.appendChild(wanted);
+        else throw new TypeError("DOM node cannot restore its original child order");
+      } catch (error) { errors.push(error); }
+    }
+  }
+
+  // Restore node data, reflected properties and managed listeners.
+  for (const [node, record] of entries) {
+    try {
+      if (record.attributes && node.attributes) {
+        const wanted = new Map(record.attributes);
+        for (const attribute of Array.from(node.attributes)) {
+          if (!wanted.has(attribute.name)) node.removeAttribute(attribute.name);
+        }
+        for (const [name, value] of wanted) {
+          if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+        }
+      }
+    } catch (error) { errors.push(error); }
+
+    for (const [property, value] of Object.entries(record.properties)) {
+      try { node[property] = value; }
+      catch (error) { errors.push(error); }
+    }
+    if (record.nodeValue !== undefined) {
+      try { node.nodeValue = record.nodeValue; }
+      catch (error) { errors.push(error); }
+    }
+    try {
+      if (record.hasVNodeKey) node.__vdkKey = record.vnodeKey;
+      else delete node.__vdkKey;
+    } catch (error) { errors.push(error); }
+    try { restoreDOMEvents(node, record.events); }
+    catch (error) { errors.push(error); }
+  }
+
+  if (errors.length) {
+    throw new AggregateError(errors, "DOM rollback could not fully restore the previous tree");
+  }
+}
+
+function materializeRawNodes(rootNode, placeholders) {
+  if (placeholders.has(rootNode)) return placeholders.get(rootNode);
+  for (const child of childNodes(rootNode)) {
+    const rawNode = placeholders.get(child);
+    if (rawNode) {
+      rootNode.replaceChild(rawNode, child);
+    } else {
+      materializeRawNodes(child, placeholders);
+    }
+  }
+  return rootNode;
+}
+
 function captureFocus(documentRef, root) {
   const active = documentRef.activeElement;
   if (!active || !root.contains(active)) return null;
@@ -495,6 +621,8 @@ export function createDOMRenderer(options = {}) {
         const renderState = {
           boundaryErrors: new Map(boundaryErrors),
           seenBoundaries: new Set(),
+          rawNodePlaceholders: new Map(),
+          rawNodes: new Set(),
           reportRenderError,
           resetBoundary(id) {
             if (!boundaryErrors.has(id)) return false;
@@ -525,26 +653,48 @@ export function createDOMRenderer(options = {}) {
       }
 
       function commitTree(nextElement, nextProps, renderState, initial = false) {
+        const previousElement = currentElement;
+        const focus = captureFocus(documentRef, root);
+        const snapshot = captureDOMTransaction(root, renderState.rawNodes);
+        const pendingDisposals = [];
+
         try {
+          nextElement = materializeRawNodes(nextElement, renderState.rawNodePlaceholders);
+
           if (initial) {
             root.replaceChildren(nextElement);
           } else if (nextElement !== currentElement) {
-            const focus = captureFocus(documentRef, root);
             if (compatible(currentElement, nextElement)) {
-              currentElement = patchNode(root, currentElement, nextElement);
+              nextElement = patchNode(root, currentElement, nextElement, pendingDisposals);
             } else {
-              currentElement = replaceNode(root, currentElement, nextElement);
+              pendingDisposals.push(currentElement);
+              nextElement = replaceNode(root, currentElement, nextElement);
             }
-            restoreFocus(root, focus);
           }
-          if (initial) currentElement = nextElement;
+
+          // Component state/effects become committed only after DOM work succeeds.
           runtime.commit();
+          currentElement = nextElement;
           boundaryErrors = new Map(
             [...renderState.boundaryErrors].filter(([id]) => renderState.seenBoundaries.has(id))
           );
           currentProps = { ...nextProps };
+
+          // Release listeners only after the transaction is irrevocably committed.
+          for (const removed of new Set(pendingDisposals)) disposeDOMEvents(removed);
+          restoreFocus(root, focus);
         } catch (error) {
           runtime.abort();
+          currentElement = previousElement;
+          try {
+            restoreDOMTransaction(snapshot);
+            restoreFocus(root, focus);
+          } catch (rollbackError) {
+            throw new AggregateError(
+              [error, rollbackError],
+              "DOM update failed and rollback was incomplete"
+            );
+          }
           throw error;
         }
       }
@@ -575,7 +725,10 @@ export function createDOMRenderer(options = {}) {
           if (disposed) return;
           disposed = true;
           runtime.dispose();
-          if (currentElement && currentElement.parentNode === root) root.removeChild(currentElement);
+          if (currentElement) {
+            disposeDOMEvents(currentElement);
+            if (currentElement.parentNode === root) root.removeChild(currentElement);
+          }
           currentElement = null;
           boundaryErrors.clear();
         },
