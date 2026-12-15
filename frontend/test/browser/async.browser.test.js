@@ -85,3 +85,83 @@ test("Chromium verifies async loading, retry, DOM child forwarding and error-bou
     await server.close();
   }
 });
+
+
+test("Chromium verifies async resource-key changes abort stale requests", async () => {
+  const server = await startFixtureServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    const browserErrors = [];
+    page.on("pageerror", error => browserErrors.push(error.message));
+    await page.goto(server.url + "/test/browser/async.fixture.html");
+    await page.waitForFunction(() => window.__vundekaAsyncReady === true);
+
+    await page.evaluate(async () => {
+      const [{ createDOMRenderer }, { h }, { createAsyncComponent }] = await Promise.all([
+        import("/src/dom.js"),
+        import("/src/vdom.js"),
+        import("/src/async-public.js")
+      ]);
+      window.__resourceLoads = [];
+      const AsyncPanel = createAsyncComponent(
+        ({ signal, resourceKey }) => new Promise(resolve => {
+          window.__resourceLoads.push({ signal, resourceKey, resolve });
+        }),
+        {
+          loadKey: props => props.accountId,
+          loading: ({ props }) => h("p", { role: "status" }, "Loading " + props.accountId)
+        }
+      );
+      function App({ accountId }) {
+        return h("section", {}, h(AsyncPanel, { accountId }));
+      }
+      const root = document.createElement("div");
+      root.id = "resource-key-app";
+      document.body.append(root);
+      window.__resourceKeyView = createDOMRenderer({ document }).mount({
+        component: App,
+        root,
+        props: { accountId: "account-a" }
+      });
+    });
+
+    await page.waitForFunction(() => window.__resourceLoads?.length === 1);
+    assert.equal(await page.locator("#resource-key-app").textContent(), "Loading account-a");
+
+    await page.evaluate(() => window.__resourceKeyView.update({ accountId: "account-b" }));
+    await page.waitForFunction(() =>
+      window.__resourceLoads?.length === 2 && window.__resourceLoads[0].signal.aborted
+    );
+    assert.equal(await page.locator("#resource-key-app").textContent(), "Loading account-b");
+
+    await page.evaluate(() => {
+      window.__resourceLoads[0].resolve(({ resourceKey }) => {
+        const element = document.createElement("p");
+        element.textContent = "Stale " + resourceKey;
+        return element;
+      });
+    });
+    await page.waitForTimeout(10);
+    assert.equal(await page.locator("#resource-key-app").textContent(), "Loading account-b");
+
+    await page.evaluate(() => {
+      window.__resourceLoads[1].resolve(({ accountId }) => {
+        const element = document.createElement("p");
+        element.textContent = "Loaded " + accountId;
+        return element;
+      });
+    });
+    await page.getByText("Loaded account-b").waitFor();
+    assert.equal(await page.locator("#resource-key-app").textContent(), "Loaded account-b");
+    assert.deepEqual(browserErrors, []);
+
+    await page.evaluate(() => window.__resourceKeyView.dispose());
+    await page.locator("#resource-key-app").waitFor({ state: "detached" });
+    await page.close();
+  } finally {
+    if (browser) await browser.close();
+    await server.close();
+  }
+});
