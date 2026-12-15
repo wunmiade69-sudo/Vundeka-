@@ -2,7 +2,7 @@ name: Vundeka Frontend Runtime
 
 on:
   push:
-    branches: [main, "release/vundeka-0.9.0-frontend-runtime"]
+    branches: [main, "release/vundeka-0.9.0-frontend-runtime", "release/vundeka-0.9.1-layout-composition"]
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-runtime.yml"
