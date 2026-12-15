@@ -133,7 +133,7 @@ export function Button(props = {}) {
     spinner.setAttribute("aria-hidden", "true");
     element.appendChild(spinner);
   }
-  children(doc, element, props.loadingText ?? props.children);
+  children(doc, element, props.loading === true ? (props.loadingText ?? props.children) : props.children);
   if (props.onClick) bindDOMEvent(element, "click", props.onClick);
   return element;
 }
