@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.6-alpha.1
+# Vundeka Frontend Runtime — 0.9.7-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -306,3 +306,27 @@ const view = createDOMRenderer().mount({
 ```
 
 Updates are batched into a microtask; `await view.flush()` waits for pending state-driven renders. Hook order must remain stable. The public API also includes `useCallback`, `useRef`, `createContext` and `useContext`. Read the [0.9.6 component runtime guide](../docs/FRONTEND-RUNTIME-0.9.6.md) for identity, effects, cleanup and error semantics.
+
+## Async components and render recovery
+
+The runtime exports `createAsyncComponent(loader, options)` and the `ErrorBoundary` renderer primitive. Async components provide loading and error fallbacks, retries, timeout handling, and AbortSignal cancellation when their component instance is removed. A loaded module may export its component as `default`.
+
+```js
+import { createAsyncComponent, h } from "@vundeka/frontend";
+
+const Reports = createAsyncComponent(
+  ({ signal }) => import("./Reports.js"),
+  {
+    timeoutMs: 15000,
+    loading: h("p", { role: "status" }, "Loading reports…"),
+    error: ({ error, retry }) => h("button", {
+      type: "button",
+      onClick: retry
+    }, "Retry: " + error.message)
+  }
+);
+```
+
+Wrap synchronous render subtrees in `h(ErrorBoundary, { fallback, resetKey }, child)`. Its fallback callback receives `{ error, reset, resetKey }`. Calling `reset()` or changing `resetKey` retries the subtree. Failed subtree component drafts are rolled back; the prior committed outer view remains mounted. See the [0.9.7 async and recovery reference](../docs/FRONTEND-RUNTIME-0.9.7.md) for cancellation rules, timeout semantics and error-boundary limits.
+
+These features do not introduce concurrent rendering, SSR, hydration or automatic cancellation for arbitrary application work.
