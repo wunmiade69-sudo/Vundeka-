@@ -63,6 +63,15 @@ test("Chromium verifies reactive DOM updates and route-aware anchor navigation",
 
     assert.equal(await page.getByTestId("view-title").textContent(), "HomePage");
     assert.equal(await count.textContent(), "0");
+
+    const emailField = page.getByRole("textbox", { name: "Email address" });
+    await emailField.fill("dev@vundeka.dev");
+    assert.equal(await emailField.inputValue(), "dev@vundeka.dev");
+    assert.equal(await emailField.evaluate(element => document.activeElement === element), true);
+    await page.getByRole("button", { name: "Save profile" }).click();
+    assert.equal(await page.locator("#ui-status").textContent(), "Profile saved");
+    assert.equal(await emailField.inputValue(), "dev@vundeka.dev");
+
     await assert.doesNotReject(() => homeLink.evaluate(element => {
       if (element.getAttribute("aria-current") !== "page") throw new Error("Home link is not current");
       if (!element.classList.contains("is-active")) throw new Error("Home link is not active");
@@ -75,6 +84,7 @@ test("Chromium verifies reactive DOM updates and route-aware anchor navigation",
     await page.waitForURL("**/settings");
     await page.waitForFunction(() => document.querySelector('[data-testid="view-title"]')?.textContent === "SettingsPage");
     assert.equal(await page.getByTestId("count").textContent(), "1");
+    assert.equal(await page.getByRole("textbox", { name: "Email address" }).inputValue(), "dev@vundeka.dev");
     assert.equal(await settingsLink.getAttribute("aria-current"), "page");
     assert.equal(await settingsLink.evaluate(element => element.classList.contains("is-active")), true);
     assert.equal(await homeLink.getAttribute("aria-current"), null);

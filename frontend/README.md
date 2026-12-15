@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.9.3-alpha.1
+# Vundeka Frontend Runtime — 0.9.4-alpha.1
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -94,3 +94,72 @@ The Playwright Chromium suite runs a real browser against the frontend source. I
 ## Current scope and limits
 
 The renderer adapter provides lifecycle-safe prop updates, but it does not implement virtual DOM diffing, automatic component dependency tracking or a new built-in DOM renderer. Adapter authors remain responsible for efficient component updates. The native router link helper is a DOM primitive; it is not a visual design-system component. Server rendering, hydration, code splitting, hot-module replacement, visual regression and cross-browser coverage remain separate milestones.
+
+
+## DOM renderer and UI kit
+
+The source-first frontend runtime includes a small DOM renderer and an accessible starter UI kit. Import from the package root or the \`./dom\` and \`./ui\` subpaths.
+
+    import {
+      createDOMRenderer, createFrontendApp, createRouter,
+      mountReactiveComponent, Card, Stack, Heading, TextField, Button
+    } from "@vundeka/frontend";
+
+    const router = createRouter({ routes, window });
+    const renderer = createDOMRenderer({ document });
+
+    function Dashboard({ email }) {
+      return Card({
+        document,
+        children: Stack({
+          document,
+          gap: "1rem",
+          children: [
+            Heading({ document, level: 1, children: "Account" }),
+            TextField({
+              document,
+              id: "account-email",
+              label: "Email address",
+              value: email
+            }),
+            Button({ document, children: "Continue", variant: "primary" })
+          ]
+        })
+      });
+    }
+
+    const app = createFrontendApp({
+      router,
+      root: document.querySelector("#app"),
+      async render({ root, state }) {
+        const view = await mountReactiveComponent({
+          renderer,
+          component: Dashboard,
+          root,
+          state,
+          bindings: {
+            email: { store: "profile", select: profile => profile.email }
+          }
+        });
+        return () => view.dispose();
+      }
+    });
+
+    app.registerStore("profile", profileStore);
+    app.onMount(() => {
+      const stop = subscribeToExternalService();
+      return () => stop();
+    });
+    await app.mount();
+
+\`createDOMRenderer\` accepts a component function returning one DOM Element. It replaces that root element when props change and preserves focus/selection for controls with stable IDs. It is intentionally a full-root renderer: it does not reconcile child trees, implement a virtual DOM, or provide SSR/hydration.
+
+### Starter components
+
+The UI module exports \`Button\`, \`Card\`, \`Stack\`, \`Inline\`, \`Grid\`, \`Container\`, \`Heading\`, \`Text\`, \`Badge\`, \`Alert\`, \`TextField\`, \`SelectField\`, \`Divider\`, \`Avatar\`, \`Skeleton\`, \`EmptyState\`, \`Stat\`, and \`Table\`, plus the frozen \`VundekaUI\` namespace.
+
+Load \`@vundeka/frontend/ui.css\` once in a CSS-aware bundler, or link the stylesheet from your application. The components use semantic elements, text-node children, bounded data attributes, labelled form controls and explicit ARIA relationships. Form controls require stable IDs so focus and selection can survive reactive root replacement.
+
+### Application mount lifecycle
+
+Register an \`app.onMount(callback)\` hook before mounting (including from a plugin). The callback runs after the initial route has rendered. It may return a synchronous or asynchronous cleanup function; the runtime executes cleanups in reverse registration order on unmount or failed mounting. Hook registrations remain active if the app is mounted again.

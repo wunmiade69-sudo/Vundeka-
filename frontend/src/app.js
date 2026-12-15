@@ -18,6 +18,8 @@ export function createFrontendApp(options = {}) {
   let activeViewState = null;
   let renderTask = Promise.resolve();
   const installedPlugins = new Set();
+  const mountHooks = new Set();
+  const activeMountCleanups = [];
   const state = options.state ?? createStateScope({
     onError(error, context) { reportError(error, { ...context, phase: "state-" + context.phase }); }
   });
@@ -111,7 +113,26 @@ export function createFrontendApp(options = {}) {
     }
   }
 
+  async function cleanupMountHooks() {
+    for (const cleanup of activeMountCleanups.splice(0).reverse()) {
+      try { await cleanup(); }
+      catch (error) { reportError(error, { phase: "mount-cleanup" }); }
+    }
+  }
+
   const app = {
+    onMount(callback) {
+      if (mounted) throw new Error("Mount hooks must be registered before mounting");
+      if (typeof callback !== "function") throw new TypeError("onMount requires a function");
+      mountHooks.add(callback);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        mountHooks.delete(callback);
+      };
+    },
+
     use(plugin) {
       if (mounted) throw new Error("Plugins must be installed before mounting");
       if (!plugin || (typeof plugin !== "function" && typeof plugin.install !== "function")) {
@@ -166,6 +187,10 @@ export function createFrontendApp(options = {}) {
           renderTask = renderRoute(router.currentRoute);
         }
         await renderTask;
+        for (const hook of mountHooks) {
+          const cleanup = await hook(app);
+          if (typeof cleanup === "function") activeMountCleanups.push(cleanup);
+        }
       } catch (error) {
         mounted = false;
         generation += 1;
@@ -174,6 +199,7 @@ export function createFrontendApp(options = {}) {
         if (unsubscribe) unsubscribe();
         unsubscribe = null;
         await clearView();
+        await cleanupMountHooks();
         state.dispose();
         reportError(error, { phase: "mount" });
         throw error;
@@ -190,6 +216,7 @@ export function createFrontendApp(options = {}) {
       if (unsubscribe) unsubscribe();
       unsubscribe = null;
       await clearView();
+      await cleanupMountHooks();
       state.dispose();
       if (stopRouterOnUnmount) router.stop();
     },
