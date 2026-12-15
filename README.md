@@ -4,9 +4,9 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 ## Current source version
 
-**Vundeka Web 0.6.7-alpha.1**
+**Vundeka Web 0.6.8-alpha.1**
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by patches for 0.6.2, 0.6.3, 0.6.4, 0.6.5, 0.6.6 and 0.6.7.
+The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.6.8.
 
 ### 0.6.4 — local module system
 
@@ -74,6 +74,16 @@ Vundeka 0.6.6 adds curated source imports for built-in standard-library namespac
 
 The compiler's built-in `import UI from "vundeka/ui"` remains supported. The named PascalCase API is currently available to JavaScript consumers; arbitrary package imports are not added to the Vundeka compiler. See [the UI library contract](docs/UI-LIBRARY.md).
 
+### 0.6.8 — Forms Library
+
+- Added a dependency-free Forms controller for nested field values, touched/dirty state, validation and submission lifecycle.
+- Added required, email, pattern, min/max length, numeric bounds and custom synchronous/asynchronous validation rules.
+- Prevented stale asynchronous validation results from overwriting newer field values; validators receive an AbortSignal.
+- Added accessible bindings for Vundeka TextField and SelectField, a linked error summary, first-invalid focus, server-side field errors, reset and subscriptions.
+- Added a native Form helper, a runnable browser showcase and 20 dedicated Forms tests.
+
+The Forms source is local JavaScript and its package metadata remains private. Arbitrary npm-style package resolution, package publishing, Forms syntax in the Vundeka compiler and backend/network submission are not part of this release. See [the Forms Library contract](docs/FORMS-LIBRARY.md).
+
 ## Restore the latest source
 
 Run from the repository root on Linux, macOS or Termux:
@@ -138,6 +148,15 @@ echo "98517205f5219e30047d320fd269009f6b61963fe842072fc4000c05e1e171fc  /tmp/vun
 gzip -dc /tmp/vundeka-frontend-0.6.7-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.7-alpha.1.patch
 patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.7-alpha.1.patch
 
+
+# Apply 0.6.8 Forms Library
+cat releases/vundeka-frontend-0.6.8-alpha.1.patch.gz.b64.part-* \
+  | base64 -d > /tmp/vundeka-frontend-0.6.8-alpha.1.patch.gz
+echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.8-alpha.1.patch.gz.SHA256)  /tmp/vundeka-frontend-0.6.8-alpha.1.patch.gz" \
+  | sha256sum -c -
+gzip -dc /tmp/vundeka-frontend-0.6.8-alpha.1.patch.gz > /tmp/vundeka-frontend-0.6.8-alpha.1.patch
+patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-frontend-0.6.8-alpha.1.patch
+
 cd /tmp/vundeka-source/vundeka-prototype
 ```
 
@@ -159,6 +178,10 @@ npm run vundeka:check:std
 npm run vundeka:build:std
 node --check /tmp/vundeka-std-demo.js
 npm run vundeka:check:ui
+npm run vundeka:check:forms
+npm run vundeka:build:forms
+node --test tests/forms-library.test.js
+node --check packages/forms/index.js
 node --check packages/ui/index.js
 node --check examples/ui-library/main.js
 npm run paxi:check
@@ -166,7 +189,7 @@ npm run paxi:check
 
 ## Project status
 
-This is an alpha prototype, not a stable production release. The 0.6.7 source chain retains compiler and standard-library verification and adds the official UI library, accessible component contracts, responsive styling and showcase verification and adds function/value module and Standard Library import coverage. The website check/build, local module example check/build, generated JavaScript syntax checks and legacy PAXI CLI check remain part of CI. The development-server compile endpoint is verified. Real-browser visual QA and live external Supabase project verification remain outstanding.
+This is an alpha prototype, not a stable production release. The 0.6.8 source chain includes the compiler, local module system, Standard Library, official UI library and the new Forms Library. CI restores the complete versioned source chain and verifies the full automated suite, library contracts, examples, generated JavaScript and legacy PAXI compatibility. Real-browser visual regression testing and live external Supabase project verification remain outstanding.
 
 See [the UI library guide](docs/UI-LIBRARY.md), [the module guide](docs/MODULES.md), [the standard-library guide](docs/STANDARD-LIBRARY-0.6.5.md) and [the library architecture](docs/LIBRARY-ARCHITECTURE.md) for current scope and limitations.
 

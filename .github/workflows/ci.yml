@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Restore and verify Vundeka Frontend 0.6.7
+    name: Restore and verify Vundeka Frontend 0.6.8
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -90,6 +90,15 @@ jobs:
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
 
+      - name: Apply 0.6.8 Forms Library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat releases/vundeka-frontend-0.6.8-alpha.1.patch.gz.b64.part-* | base64 --decode > /tmp/vundeka-068.patch.gz
+          echo "$(cut -d' ' -f1 releases/vundeka-frontend-0.6.8-alpha.1.patch.gz.SHA256)  /tmp/vundeka-068.patch.gz" | sha256sum --check -
+          gzip -dc /tmp/vundeka-068.patch.gz > /tmp/vundeka-068.patch
+          patch --directory=/tmp/vundeka-source -p1 < /tmp/vundeka-068.patch
+
       - name: Run Standard Library contract tests
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: node --test packages/std/test/std.test.mjs
@@ -126,6 +135,15 @@ jobs:
           node --check packages/ui/index.js
           node --check examples/ui-library/main.js
 
+      - name: Check and verify Forms Library
+        working-directory: /tmp/vundeka-source/vundeka-prototype
+        run: |
+          npm run vundeka:check:forms
+          npm run vundeka:build:forms
+          node --test tests/forms-library.test.js
+          node --check packages/forms/index.js
+          node --check examples/forms-library/main.js
+
       - name: Verify legacy PAXI compatibility
         working-directory: /tmp/vundeka-source/vundeka-prototype
         run: npm run paxi:check
@@ -133,7 +151,7 @@ jobs:
       - name: Publish restored source as short-lived CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vundeka-067-restored-source
+          name: vundeka-068-restored-source
           path: /tmp/vundeka-source/vundeka-prototype/
           retention-days: 1
           if-no-files-found: error
