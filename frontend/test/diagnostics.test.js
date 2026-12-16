@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DiagnosticCode as RootDiagnosticCode } from "../src/index.js";
+import { DiagnosticCode as SubpathDiagnosticCode } from "@vundeka/frontend/diagnostics";
 import {
   DiagnosticBag,
   DiagnosticCode,
