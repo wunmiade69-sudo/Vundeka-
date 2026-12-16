@@ -52,17 +52,18 @@ export function createStateContext() {
     if (typeof equals !== "function") throw new TypeError("Selector equality must be a function");
 
     const scope = useStateScope();
-    const [selected, setSelected] = useState(() => scope.snapshot(name, selector));
+    const snapshot = scope.snapshot(name, selector);
+    const [selected, setSelected] = useState(snapshot);
 
-    // The immediate selector delivery closes the render-to-subscribe gap:
-    // if the store changes before this effect commits, the current value is
-    // delivered as soon as the subscription is established.
+    // The immediate selector delivery closes the render-to-subscribe gap.
+    // Returning the current snapshot also prevents one stale committed render
+    // when the provider, store name or selector changes.
     useEffect(
       () => scope.select(name, selector, setSelected, { equals, immediate: true }),
       [scope, name, selector, equals]
     );
 
-    return selected;
+    return equals(selected, snapshot) ? selected : snapshot;
   }
 
   function useUpdate(name) {
