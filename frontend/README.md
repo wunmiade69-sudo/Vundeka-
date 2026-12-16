@@ -428,3 +428,26 @@ const renderer = createDOMRenderer({
 The context includes `phase: "event-handler"`, the normalized `eventType`, and the mounted root `component`. Synchronous exceptions are reported instead of escaping the DOM event dispatch. Returned promises are observed and their rejections are reported without creating an unhandled rejection. The original returned value is preserved.
 
 Event-handler errors are not render errors and are not caught by `ErrorBoundary`; boundaries continue to handle synchronous descendant render failures. Native listeners added directly with `addEventListener()` are outside the renderer's managed event table and are not intercepted. See [the 0.10.1-alpha.3 error propagation contract](../docs/ERROR-PROPAGATION-0.10.1-alpha.3.md).
+
+
+## Component state hooks — 0.10.1-alpha.4
+
+Create a state context once, provide the application or route-view scope, and consume it directly from function components:
+
+```js
+import { createStateContext, h } from "@vundeka/frontend";
+
+const State = createStateContext();
+
+function Counter() {
+  const count = State.useSelector("counter", state => state.count);
+  const update = State.useUpdate("counter");
+  return h("button", {
+    onClick: () => update(state => ({ ...state, count: state.count + 1 }))
+  }, "Count: " + count);
+}
+
+const tree = h(State.Provider, { value: appState }, h(Counter, {}));
+```
+
+The context exposes `useStateScope()`, `useStore(name)`, `useSelector(name, selector, options?)`, and `useUpdate(name)`. Selector subscriptions are created in component effects, receive an immediate current value, use `Object.is` by default, and are cleaned up automatically when their component unmounts. See [the 0.10.1-alpha.4 component state hooks guide](../docs/COMPONENT-STATE-HOOKS-0.10.1-alpha.4.md) and the runnable `frontend/examples/component-state-hooks/` example.

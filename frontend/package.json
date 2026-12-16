@@ -1,9 +1,9 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.10.1-alpha.3",
+  "version": "0.10.1-alpha.4",
   "private": true,
   "type": "module",
-  "description": "Vundeka frontend runtime with typed state bindings, application async operations, guarded event error reporting and lifecycle-safe rendering",
+  "description": "Vundeka frontend runtime with typed bindings, async operations, runtime error reporting and component state hooks",
   "exports": {
     ".": "./src/index.js",
     "./router": "./src/router.js",
@@ -21,13 +21,14 @@
     "./interactions": "./src/interactions.js",
     "./hooks": "./src/component-hooks.js",
     "./async": "./src/async-public.js",
-    "./operations": "./src/operations.js"
+    "./operations": "./src/operations.js",
+    "./state-hooks": "./src/state-hooks.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/browser/*.test.js",
     "test:all": "npm test && npm run test:browser",
-    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js && node --check src/bindings.js && node --check src/reactive.js && node --check src/navigation.js && node --check src/dom.js && node --check src/async-components.js && node --check src/async-public.js && node --check src/hooks.js && node --check src/component-hooks.js && node --check src/ui.js && node --check src/dom-events.js && node --check src/vdom.js && node --check src/forms.js && node --check src/themes.js && node --check src/form-ui.js && node --check src/interactions.js"
+    "check": "node --check src/index.js && node --check src/router.js && node --check src/app.js && node --check src/state.js && node --check src/bindings.js && node --check src/reactive.js && node --check src/navigation.js && node --check src/dom.js && node --check src/async-components.js && node --check src/async-public.js && node --check src/hooks.js && node --check src/component-hooks.js && node --check src/ui.js && node --check src/dom-events.js && node --check src/vdom.js && node --check src/forms.js && node --check src/themes.js && node --check src/form-ui.js && node --check src/interactions.js && node --check src/state-hooks.js"
   },
   "devDependencies": {
     "playwright": "1.66.0"
