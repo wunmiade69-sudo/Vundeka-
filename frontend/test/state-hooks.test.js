@@ -34,6 +34,10 @@ function createDocument() {
         child.parentNode = null;
         return child;
       },
+      replaceChildren(...children) {
+        for (const child of [...this.childNodes]) this.removeChild(child);
+        for (const child of children) this.appendChild(child);
+      },
       replaceChild(next, previous) {
         const index = this.childNodes.indexOf(previous);
         if (index < 0) throw new Error("Child not found");
