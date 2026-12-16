@@ -12,7 +12,6 @@ export function useAsyncOperation(execute, options = {}) {
   }
 
   const executorRef = useRef(execute);
-  executorRef.current = execute;
 
   const operationRef = useRef(null);
   if (operationRef.current === null) {
@@ -24,6 +23,10 @@ export function useAsyncOperation(execute, options = {}) {
 
   const operation = operationRef.current;
   const [snapshot, setSnapshot] = useState(() => operation.getSnapshot());
+
+  useEffect(() => {
+    executorRef.current = execute;
+  }, [execute]);
 
   useEffect(() => {
     let mounted = true;
