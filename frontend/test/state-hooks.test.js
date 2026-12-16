@@ -230,3 +230,36 @@ test("component state subscriptions are released when keyed components unmount",
   view.dispose();
   scope.dispose();
 });
+
+
+test("useSelector reads the new provider scope immediately when the provider changes", () => {
+  const firstScope = createStateScope();
+  const secondScope = createStateScope();
+  const firstStore = createStore({ count: 1 });
+  const secondStore = createStore({ count: 9 });
+  firstScope.register("counter", firstStore);
+  secondScope.register("counter", secondStore);
+
+  function Counter() {
+    const count = State.useSelector("counter", state => state.count);
+    return h("p", {}, String(count));
+  }
+  function App({ scope }) {
+    return h(State.Provider, { value: scope }, h(Counter, {}));
+  }
+
+  const document = createDocument();
+  const root = document.createElement("main");
+  const view = createDOMRenderer({ document }).mount({
+    root, component: App, props: { scope: firstScope }
+  });
+  assert.equal(root.textContent, "1");
+
+  view.update({ scope: secondScope });
+  assert.equal(root.textContent, "9");
+  view.dispose();
+  assert.equal(firstStore.listenerCount, 0);
+  assert.equal(secondStore.listenerCount, 0);
+  firstScope.dispose();
+  secondScope.dispose();
+});
