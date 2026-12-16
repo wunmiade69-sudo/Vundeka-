@@ -1,9 +1,9 @@
 {
   "name": "@vundeka/frontend",
-  "version": "0.10.1-alpha.1",
+  "version": "0.10.1-alpha.3",
   "private": true,
   "type": "module",
-  "description": "Vundeka frontend runtime with typed reactive state bindings, compiler-compatible virtual DOM, async rendering and lifecycle-safe updates",
+  "description": "Vundeka frontend runtime with typed state bindings, application async operations, guarded event error reporting and lifecycle-safe rendering",
   "exports": {
     ".": "./src/index.js",
     "./router": "./src/router.js",

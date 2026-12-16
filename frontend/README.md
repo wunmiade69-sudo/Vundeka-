@@ -409,3 +409,22 @@ The frontend package exports `createCompilerRuntime()`, a compatibility facade f
 The facade preserves the compiler's layout, form, typography, media, table, link, conditional and keyed-collection helpers. `each()` can receive a key selector; stable keys are represented by keyed Vundeka fragments and duplicate keys are rejected. Link and image helpers reject executable URL schemes. `.paxi` projects continue to use the legacy runtime unless explicitly migrated.
 
 The compiler development server imports `/frontend/src/index.js`. Production output defaults to `@vundeka/frontend`; configure `runtime.import` in `vundeka.json` when the application uses another package alias or bundled entry. This alpha package remains private and the compiler does not install or bundle it automatically.
+
+
+## Runtime event error reporting — 0.10.1-alpha.3
+
+The DOM renderer now routes exceptions and rejected promises from renderer-managed event handlers through its `onError(error, context)` callback. This covers VNode `onClick`-style props and listeners created by Vundeka's UI helpers.
+
+```js
+const renderer = createDOMRenderer({
+  onError(error, context) {
+    if (context.phase === "event-handler") {
+      console.error(context.eventType, error);
+    }
+  }
+});
+```
+
+The context includes `phase: "event-handler"`, the normalized `eventType`, and the mounted root `component`. Synchronous exceptions are reported instead of escaping the DOM event dispatch. Returned promises are observed and their rejections are reported without creating an unhandled rejection. The original returned value is preserved.
+
+Event-handler errors are not render errors and are not caught by `ErrorBoundary`; boundaries continue to handle synchronous descendant render failures. Native listeners added directly with `addEventListener()` are outside the renderer's managed event table and are not intercepted. See [the 0.10.1-alpha.3 error propagation contract](../docs/ERROR-PROPAGATION-0.10.1-alpha.3.md).

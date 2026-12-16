@@ -102,3 +102,46 @@ export function disposeDOMEvents(root) {
   }
   eventTables.delete(root);
 }
+
+
+/**
+ * Wrap renderer-managed event handlers before they are attached to the live
+ * tree. This includes handlers created by VNodes and the Vundeka UI helpers.
+ */
+export function guardDOMEvents(root, wrapHandler) {
+  if (!root || typeof root !== "object") {
+    throw new TypeError("A DOM event root is required");
+  }
+  if (typeof wrapHandler !== "function") {
+    throw new TypeError("An event handler wrapper is required");
+  }
+
+  function visit(node) {
+    const table = eventTables.get(node);
+    if (table) {
+      for (const [type, entry] of [...table]) {
+        const wrapped = wrapHandler(entry.handler, type, node);
+        if (typeof wrapped !== "function") {
+          throw new TypeError("A guarded DOM event handler must be a function");
+        }
+        if (wrapped === entry.handler) continue;
+
+        node.addEventListener(type, wrapped, entry.options);
+        try {
+          node.removeEventListener(type, entry.handler, entry.options);
+        } catch (error) {
+          try { node.removeEventListener(type, wrapped, entry.options); } catch {}
+          throw error;
+        }
+        table.set(type, { handler: wrapped, options: entry.options });
+      }
+    }
+
+    for (const child of Array.from(node.childNodes ?? node.children ?? [])) {
+      visit(child);
+    }
+  }
+
+  visit(root);
+  return root;
+}
