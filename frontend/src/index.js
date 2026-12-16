@@ -30,5 +30,10 @@ export { useState, useEffect, useMemo, useCallback, useRef, createContext, useCo
 
 export { createAsyncComponent, ErrorBoundary } from "./async-public.js";
 export { createAsyncOperation } from "./operations.js";
+export {
+  DiagnosticBag, DiagnosticCode, DiagnosticSeverity,
+  VundekaDiagnosticError, applyDiagnosticFixes, createDiagnostic,
+  formatDiagnostic, formatDiagnostics, isDiagnostic
+} from "./diagnostics.js";
 
 export { createCompilerRuntime } from "./compiler.js";
