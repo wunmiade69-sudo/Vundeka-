@@ -482,3 +482,30 @@ Use the component-owned async hook to expose an application's pending, success, 
     }
 
 The hook returns snapshot fields plus stable run(input), cancel(reason) and reset() methods. Its controller is component-owned, uses the existing cancellable async-operation contract, and is disposed automatically when the component unmounts. The latest executor function is used on future runs; controller options are captured on the first render. Call State.useUpdate(name) explicitly to commit successful results into application state. See the alpha.5 async component state guide and the runnable example at frontend/examples/async-component-state/.
+
+
+## Compiler diagnostics — 0.10.1-alpha.6
+
+The frontend package now provides a shared structured diagnostic contract for compiler integrations and developer tools:
+
+    import {
+      DiagnosticCode, DiagnosticBag, createDiagnostic,
+      formatDiagnostics
+    } from "@vundeka/frontend";
+
+    const diagnostics = new DiagnosticBag();
+    diagnostics.add(createDiagnostic({
+      code: DiagnosticCode.UNKNOWN_IDENTIFIER,
+      severity: "error",
+      message: "Unknown identifier 'total'",
+      source: { name: "src/main.vdk", text: source },
+      range: { start: 18, end: 23 },
+      help: "Declare the value or import it from another module."
+    }));
+
+    console.error(formatDiagnostics(diagnostics.diagnostics));
+    diagnostics.throwIfErrors();
+
+Diagnostics carry stable codes, severity, source offsets, one-based line/column locations, notes, help text and optional source edits. The formatter produces terminal-readable source excerpts. DiagnosticBag collects warnings and errors without stopping analysis; throwIfErrors() raises a VundekaDiagnosticError containing only errors. applyDiagnosticFixes() applies non-overlapping edits from a single source buffer and rejects mismatched or conflicting edits.
+
+See [the alpha.6 diagnostic contract](../docs/COMPILER-DIAGNOSTICS-0.10.1-alpha.6.md) and the runnable diagnostic example in frontend/examples/compiler-diagnostics/. This is the reusable diagnostics foundation; migration of every historical compiler parser and CLI error site to this contract remains a separate integration task.
