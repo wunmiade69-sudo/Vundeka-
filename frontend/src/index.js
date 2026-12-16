@@ -4,6 +4,7 @@ export { attachStatePersistence, createStateScope } from "./state.js";
 export { mountReactiveComponent } from "./reactive.js";
 export { createTypedBinding } from "./bindings.js";
 export { createStateContext } from "./state-hooks.js";
+export { useAsyncOperation } from "./operation-hooks.js";
 export { createRouterLink } from "./navigation.js";
 export { createDOMRenderer } from "./dom.js";
 export { h, Fragment, text, isVNode } from "./vdom.js";
