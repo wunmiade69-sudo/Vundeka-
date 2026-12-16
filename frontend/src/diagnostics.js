@@ -226,7 +226,7 @@ export class DiagnosticBag {
   add(diagnostic) {
     assertDiagnostic(diagnostic);
     this.#items.push(diagnostic);
-    return diagnostic;
+    return this;
   }
 
   extend(diagnostics) {
