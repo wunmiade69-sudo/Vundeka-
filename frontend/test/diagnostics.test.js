@@ -242,3 +242,8 @@ test("formatDiagnostics joins multiple diagnostics in stable input order", () =>
   assert.ok(output.indexOf("First") < output.indexOf("Second"));
   assert.equal(output.split("\n\n").length, 2);
 });
+
+test("diagnostic contract is exported from the package root and diagnostics subpath", () => {
+  assert.equal(RootDiagnosticCode.UNKNOWN_IDENTIFIER, DiagnosticCode.UNKNOWN_IDENTIFIER);
+  assert.equal(SubpathDiagnosticCode.UNKNOWN_IDENTIFIER, DiagnosticCode.UNKNOWN_IDENTIFIER);
+});
