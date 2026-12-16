@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vundeka compiler diagnostics</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; padding: 2rem 1rem; background: #101318; color: #f3f5f7; }
+    main { max-width: 54rem; margin: 0 auto; }
+    section { margin-block: 1rem; padding: 1.2rem; border: 1px solid #343b46; border-radius: .9rem; background: #191f28; }
+    pre { overflow-x: auto; white-space: pre-wrap; padding: 1rem; border-radius: .5rem; background: #0e1218; }
+    button { padding: .7rem 1rem; border: 0; border-radius: .5rem; cursor: pointer; }
+    .muted { color: #aab4c0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Vundeka diagnostics</h1>
+    <p class="muted">Structured diagnostic formatter and code-fix preview. The example supplies a sample parser diagnostic; it is not a Vundeka source parser.</p>
+    <section>
+      <h2>Diagnostic</h2>
+      <p id="count"></p>
+      <pre id="diagnostic"></pre>
+    </section>
+    <section>
+      <h2>Source buffer</h2>
+      <pre id="source"></pre>
+      <button id="apply-fix" type="button">Preview suggested fix</button>
+      <p id="fix-status" class="muted"></p>
+      <pre id="corrected"></pre>
+    </section>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
