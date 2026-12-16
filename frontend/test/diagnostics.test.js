@@ -177,11 +177,15 @@ test("fix application rejects overlapping edits and duplicate insertion points",
     createDiagnostic({
       code: DiagnosticCode.UNEXPECTED_TOKEN,
       message: "Insert a",
+      source: { name: "main.vdk", text: source },
+      range: { start: 2, end: 2 },
       fixes: [{ range: { start: 2, end: 2 }, replacement: "a" }]
     }),
     createDiagnostic({
       code: DiagnosticCode.EXPECTED_TOKEN,
       message: "Insert b",
+      source: { name: "main.vdk", text: source },
+      range: { start: 2, end: 2 },
       fixes: [{ range: { start: 2, end: 2 }, replacement: "b" }]
     })
   ];
