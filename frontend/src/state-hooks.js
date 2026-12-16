@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "./hooks.js";
+import { useAsyncOperation } from "./operation-hooks.js";
 
 function assertStoreName(name) {
   if (typeof name !== "string" || !name.trim()) {
@@ -19,13 +20,6 @@ function assertStateScope(scope) {
   return scope;
 }
 
-/**
- * Creates a context and component hooks for consuming a Vundeka state scope.
- *
- * Wrap a component subtree in StateProvider, then use useSelector() for
- * reactive reads, useStore() for imperative store access, and useUpdate()
- * for synchronous writes through the scope.
- */
 export function createStateContext() {
   const context = createContext(null);
 
@@ -55,9 +49,6 @@ export function createStateContext() {
     const snapshot = scope.snapshot(name, selector);
     const [selected, setSelected] = useState(snapshot);
 
-    // The immediate selector delivery closes the render-to-subscribe gap.
-    // Returning the current snapshot also prevents one stale committed render
-    // when the provider, store name or selector changes.
     useEffect(
       () => scope.select(name, selector, setSelected, { equals, immediate: true }),
       [scope, name, selector, equals]
@@ -69,10 +60,7 @@ export function createStateContext() {
   function useUpdate(name) {
     assertStoreName(name);
     const scope = useStateScope();
-    return useCallback(
-      updater => scope.update(name, updater),
-      [scope, name]
-    );
+    return useCallback(updater => scope.update(name, updater), [scope, name]);
   }
 
   return Object.freeze({
@@ -80,6 +68,7 @@ export function createStateContext() {
     useStateScope,
     useStore,
     useSelector,
-    useUpdate
+    useUpdate,
+    useAsyncOperation
   });
 }

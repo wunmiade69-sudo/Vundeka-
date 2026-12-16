@@ -451,3 +451,34 @@ const tree = h(State.Provider, { value: appState }, h(Counter, {}));
 ```
 
 The context exposes `useStateScope()`, `useStore(name)`, `useSelector(name, selector, options?)`, and `useUpdate(name)`. Selector subscriptions are created in component effects, receive an immediate current value, use `Object.is` by default, and are cleaned up automatically when their component unmounts. See [the 0.10.1-alpha.4 component state hooks guide](../docs/COMPONENT-STATE-HOOKS-0.10.1-alpha.4.md) and the runnable `frontend/examples/component-state-hooks/` example.
+
+
+## Async operations in components — 0.10.1-alpha.5
+
+Use the component-owned async hook to expose an application's pending, success, error and cancellation lifecycle as reactive component state.
+
+    import { createStateContext, h } from "@vundeka/frontend";
+
+    const State = createStateContext();
+
+    function Search() {
+      const request = State.useAsyncOperation(
+        async (term, { signal }) => {
+          const response = await fetch("/api/search?q=" + encodeURIComponent(term), { signal });
+          if (!response.ok) throw new Error("Search failed");
+          return response.json();
+        },
+        { timeoutMs: 15000 }
+      );
+
+      return h("section", {},
+        h("button", {
+          disabled: request.status === "pending",
+          onClick: () => request.run("vundeka")
+        }, "Search"),
+        h("p", { role: "status" }, request.status),
+        request.error ? h("p", { role: "alert" }, request.error.message) : null
+      );
+    }
+
+The hook returns snapshot fields plus stable run(input), cancel(reason) and reset() methods. Its controller is component-owned, uses the existing cancellable async-operation contract, and is disposed automatically when the component unmounts. The latest executor function is used on future runs; controller options are captured on the first render. Call State.useUpdate(name) explicitly to commit successful results into application state. See the alpha.5 async component state guide and the runnable example at frontend/examples/async-component-state/.

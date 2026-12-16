@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vundeka async component state</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; padding: 2rem 1rem; background: #101318; color: #f3f5f7; }
+    main { max-width: 42rem; margin: 0 auto; }
+    .panel { padding: 1.5rem; border: 1px solid #343b46; border-radius: 1rem; background: #191f28; }
+    .actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+    button { padding: .7rem 1rem; border: 0; border-radius: .55rem; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    li { margin-block: .5rem; }
+  </style>
+</head>
+<body>
+  <main id="app"></main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
