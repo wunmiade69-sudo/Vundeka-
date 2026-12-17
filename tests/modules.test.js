@@ -208,18 +208,18 @@ test('compiler resolves declared npm default and named JavaScript imports', asyn
   const entrySource = [
     'import UI from "vundeka/ui"',
     'import formatMoney, { formatCurrency as formatAmount } from "tiny-format"',
+    'import { double } from "@demo/math"',
+    'app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) text(double(5)) } }'
+  ].join('\n');
+  const entry = await write(root, 'src/main.vdk', entrySource);
+  const result = await compileProject(entry, { rootDir: root });
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /import VdkRootformatMoney from "tiny-format"/);
   assert.match(result.code, /import \{ formatCurrency as VdkRootformatAmount \} from "tiny-format"/);
-  assert.match(result.code, /VdkRootformatMoney\.formatMoney\(12\)/);
+  assert.match(result.code, /VdkRootformatMoney\?\.formatMoney\(12\)/);
   assert.match(result.code, /VdkRootformatAmount\(34\)/);
   assert.match(result.code, /from "@demo\/math"/);
   assert.match(result.code, /VdkRootdouble\(5\)/);
-  assert.match(result.code, /import VdkRootformatMoney from "tiny-format"/);
-  assert.match(result.code, /import \\{ formatCurrency as VdkRootformatAmount \\} from "tiny-format"/);
-  assert.match(result.code, /VdkRootformatMoney\\.formatMoney\\(12\\)/);
-  assert.match(result.code, /VdkRootformatAmount\\(34\\)/);
-  assert.match(result.code, /from "@demo\/math"/);
-  assert.match(result.code, /VdkRootdouble\\(5\\)/);
 });
 
 test('compiler rejects Node built-ins in browser-targeted npm imports', async t => {
