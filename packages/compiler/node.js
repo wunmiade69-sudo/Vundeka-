@@ -183,24 +183,30 @@ const MAX_PROJECT_RESOURCE_LIMITS = Object.freeze({
   maxDependencyDepth: 256
 });
 
+function invalidProjectResourceLimit(message) {
+  const error = new RangeError(message);
+  error.diagnosticCode = CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED;
+  return error;
+}
+
 function resolveProjectResourceLimits(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new TypeError('resourceLimits must be an object.');
+    throw invalidProjectResourceLimit('resourceLimits must be an object.');
   }
   const unknown = Object.keys(input).filter(key => !Object.hasOwn(DEFAULT_PROJECT_RESOURCE_LIMITS, key));
-  if (unknown.length) throw new RangeError(`Unknown project resource limit(s): ${unknown.join(', ')}`);
+  if (unknown.length) throw invalidProjectResourceLimit(`Unknown project resource limit(s): ${unknown.join(', ')}`);
 
   const limits = {};
   for (const [name, defaultValue] of Object.entries(DEFAULT_PROJECT_RESOURCE_LIMITS)) {
     const value = input[name] ?? defaultValue;
     const maximum = MAX_PROJECT_RESOURCE_LIMITS[name];
     if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
-      throw new RangeError(`${name} must be an integer between 1 and ${maximum}.`);
+      throw invalidProjectResourceLimit(`${name} must be an integer between 1 and ${maximum}.`);
     }
     limits[name] = value;
   }
   if (limits.maxProjectSourceBytes < limits.maxSourceBytes) {
-    throw new RangeError('maxProjectSourceBytes must be greater than or equal to maxSourceBytes.');
+    throw invalidProjectResourceLimit('maxProjectSourceBytes must be greater than or equal to maxSourceBytes.');
   }
   return Object.freeze(limits);
 }
@@ -276,7 +282,7 @@ export async function compileProject(entryFile, options = {}) {
     let projectManifest = null;
     try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const resourceLimits = resolveProjectResourceLimits(options.resourceLimits ?? projectManifest?.resourceLimits);
+    const resourceLimits = resolveProjectResourceLimits({ ...(projectManifest?.resourceLimits || {}), ...(options.resourceLimits || {}) });
     const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
     let npmProjectManifest = {};
     try { npmProjectManifest = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')); }
