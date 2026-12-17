@@ -70,8 +70,7 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
     '--ro-bind', '/', '/',
     '--bind', cwd, '/workspace',
     '--ro-bind', TOOLCHAIN_ROOT, '/vundeka',
-    '--dir', '/vundeka-runtime',
-    '--ro-bind', NODE_EXECUTABLE, '/vundeka-runtime/node',
+    '--ro-bind', NODE_EXECUTABLE, '/usr/bin/node',
     '--tmpfs', '/tmp',
     '--tmpfs', '/home',
     '--tmpfs', '/root',
@@ -100,7 +99,7 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
 
   sandboxArgs.push(
     '--',
-    '/vundeka-runtime/node',
+    '/usr/bin/node',
     `--max-old-space-size=${memoryMb}`,
     '--max-semi-space-size=16',
     '/vundeka/packages/cli/build-worker.mjs',
