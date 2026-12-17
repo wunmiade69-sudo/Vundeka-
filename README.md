@@ -399,3 +399,15 @@ See the 0.6.6 module guide and Standard Library reference.
 ## 0.10.1-alpha.7 — Editable compiler source
 
 The compiler, Node project compiler and CLI now have canonical editable source under packages/compiler/ and packages/cli/. Required compiler dependencies and runnable language examples are also tracked directly. The historical compressed release chain remains available under releases/ for reproducibility; see [the source restoration report](docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md).
+
+
+## 0.10.1-alpha.8 — Compiler diagnostics integration
+
+- Lexer and parser failures now carry the stable `VDKC` diagnostic identifier alongside their legacy `PAXI` code.
+- Semantic analysis and module resolution emit the same structured diagnostic contract with source filenames, offsets, ranges and line/column locations when source is available.
+- Stable mappings cover unexpected tokens, expected tokens, invalid expressions, unknown identifiers, duplicate declarations, unresolved modules, missing exports, type mismatches, invalid components and invalid control flow.
+- The CLI prints the stable code, source excerpt, caret and legacy code.
+- Existing `.code` values remain the legacy identifiers during migration; `.diagnosticCode` and `.diagnostic.code` expose the stable identifiers.
+- End-to-end regression tests cover lexer, parser, semantic, module resolver and CLI diagnostics.
+
+See [the compiler diagnostics integration contract](docs/COMPILER-DIAGNOSTICS-INTEGRATION-0.10.1-alpha.8.md).
