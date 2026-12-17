@@ -338,7 +338,7 @@ function sendEvent(clients, event, data) {
 
 function rejectWebSocketUpgrade(socket, status, message, extraHeaders = '') {
   if (socket.destroyed) return;
-  socket.end(`HTTP/1.1 ${status} ${message}\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n${extraHeaders}\\r\\n`);
+  socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n${extraHeaders}\r\n`);
 }
 
 function acceptWebSocket(request, socket) {
@@ -347,7 +347,7 @@ function acceptWebSocket(request, socket) {
   const upgrade = String(request.headers.upgrade || '').toLowerCase();
   const connection = String(request.headers.connection || '').toLowerCase().split(',').map(value => value.trim());
   if (version !== '13') {
-    rejectWebSocketUpgrade(socket, 426, 'Upgrade Required', 'Sec-WebSocket-Version: 13\\r\\n');
+    rejectWebSocketUpgrade(socket, 426, 'Upgrade Required', 'Sec-WebSocket-Version: 13\r\n');
     return false;
   }
   const keyBytes = typeof key === 'string' ? Buffer.from(key, 'base64') : Buffer.alloc(0);
@@ -364,11 +364,10 @@ function acceptWebSocket(request, socket) {
     `Sec-WebSocket-Accept: ${accept}`,
     '',
     ''
-  ].join('\\r\\n'));
+  ].join('\r\n'));
   return true;
 }
 
-function injectClient
 function injectClient(html) {
   const appScript = /<script\b[^>]*\bsrc\s*=\s*(["'])(?:\.\/)?app\.js(?:[?#][^"']*)?\1[^>]*>\s*<\/script>/i;
   const bootstrapTag = '<script type="module" src="/__vundeka/bootstrap.js"></script>';
