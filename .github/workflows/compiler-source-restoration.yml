@@ -42,7 +42,7 @@ jobs:
           test -s .restore-source/packages/core/src/manifest.js
 
           mkdir -p packages
-          for directory in compiler cli manager core config std; do
+          for directory in compiler cli manager core config std state router ui; do
             mkdir -p "packages/$directory"
             rsync -a ".restore-source/packages/$directory/" "packages/$directory/"
           done
