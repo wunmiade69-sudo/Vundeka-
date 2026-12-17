@@ -112,14 +112,18 @@ export function analyze(program) {
     if (isCall(value)) return callSignature(value)?.returns || null;
     return null;
   };
+  const memberRootBinding = value => {
+    if (isReference(value)) return valueBindings.get(value.name) || null;
+    if (isMember(value)) return memberRootBinding(value.object);
+    return null;
+  };
   const memberSignature = member => {
     if (!isMember(member)) return null;
-    if (isReference(member.object)) {
-      const binding = valueBindings.get(member.object.name);
-      if (binding?.kind === 'namespace') {
-        const exported = binding.members.get(member.property);
-        return exported?.type === 'function' ? exported : null;
-      }
+    const binding = memberRootBinding(member.object);
+    if (binding?.kind === 'npm') return { minArgs: 0, maxArgs: 64 };
+    if (isReference(member.object) && binding?.kind === 'namespace') {
+      const exported = binding.members.get(member.property);
+      return exported?.type === 'function' ? exported : null;
     }
     const type = valueType(member.object);
     const signature = OBJECT_METHODS[type]?.[member.property];
@@ -129,7 +133,7 @@ export function analyze(program) {
     if (!isCall(expression)) return null;
     if (isReference(expression.callee)) {
       const binding = valueBindings.get(expression.callee.name);
-      if (binding?.kind === 'function') return binding;
+      if (binding?.kind === 'function' || binding?.kind === 'npm') return binding;
       const local = functionDefinitions.get(expression.callee.name);
       if (local) return { minArgs: local.params.length, maxArgs: local.params.length };
       return null;

@@ -144,7 +144,9 @@ export function generate(program, options = {}) {
   const initialState = program.app.states.map(state => `${json(state.name)}: ${emitValue(state.initial)}`).join(', ');
   const stateDeclaration = stateMap.size ? `const __vdkState = createStore({ ${initialState} });\n` : '';
   const externalImports = [...new Map((program.externalImports || []).map(item => [`${item.source}\0${item.imported}\0${item.local}`, item])).values()]
-    .map(item => `import { ${item.imported} as ${item.local} } from ${json(item.runtimeSource)};`).join('\n');
+    .map(item => item.imported === 'default'
+      ? `import ${item.local} from ${json(item.runtimeSource)};`
+      : `import { ${item.imported} as ${item.local} } from ${json(item.runtimeSource)};`).join('\n');
   const valueDeclarations = [
     ...(program.constants || []).map(item => `const ${item.name} = ${emitValue(item.value, stateMap)};`),
     ...(program.functions || []).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, stateMap, new Set(item.params))}; }`)

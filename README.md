@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.13: the CLI now emits a static-host-ready ES module distribution with local runtime packaging and compiler/runtime compatibility checks. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.14: the CLI now emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Compiler source milestone — 0.10.1-alpha.9
 
@@ -22,6 +22,12 @@ The Node project compiler now supports a project-wide diagnostic budget through 
 ## Compiler source milestone — 0.10.1-alpha.13
 
 The production CLI build now writes a static-host-ready ESM directory instead of a lone generated JavaScript file. It resolves and packages referenced Vundeka runtime modules, includes the frontend stylesheet, preserves project HTML, copies `public/` assets, and verifies the compiler/runtime compatibility matrix before publishing output. Builds stage their files before replacing a Vundeka-owned output directory. This is a modular ESM distribution, not a minified single-file bundle. See the [Production Build and Runtime Packaging notes](docs/PRODUCTION-BUILD-0.10.1-alpha.13.md).
+
+## Compiler source milestone — 0.10.1-alpha.14
+
+The production build now uses Rollup to bundle the generated application, the referenced Vundeka runtime and declared npm dependencies into one minified browser ES module. The CSS pipeline extracts and minifies styles, processes CSS imports and URLs, and applies Autoprefixer. Referenced image/font assets are emitted with content hashes. The build retains the static-host-ready `dist/` layout and environment allow-list protections. Production build tooling requires Node.js 22 or newer. Third-party imports must be declared in the project's npm `package.json` and installed; Node built-ins are rejected for browser targets. See [Production Bundling and CSS Pipeline](docs/PRODUCTION-BUNDLE-0.10.1-alpha.14.md).
+
+SSR/hydration, development-server HMR and compiler resource ceilings remain separate milestones rather than being implied by bundling.
 
 ## Historical compressed compiler source chain
 

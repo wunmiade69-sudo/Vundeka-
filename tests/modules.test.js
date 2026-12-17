@@ -31,6 +31,14 @@ test('parser supports named imports with aliases while preserving legacy default
     { imported: 'PriceTag', local: 'Tag' }
   ]);
   assert.equal(ast.imports[1].source, './catalog.vdk');
+
+  const combined = parse(`import UI from "vundeka/ui"
+import tools, { format as formatValue } from "tiny-format"
+app Demo { page Home { text("ok") } }`);
+  assert.deepEqual(combined.imports[1].specifiers, [
+    { imported: 'default', local: 'tools' },
+    { imported: 'format', local: 'formatValue' }
+  ]);
 });
 
 test('compiler resolves and flattens reusable exported components from local modules', async t => {
@@ -169,8 +177,69 @@ test('CLI reads the vundeka.json entry when check is run without a source argume
 
   const build = spawnSync(process.execPath, [cli, 'build', '--out', 'dist'], { cwd: root, encoding: 'utf8' });
   assert.equal(build.status, 0, build.stderr);
-  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/src/main.js')], { encoding: 'utf8' });
+  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/app.js')], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test('compiler resolves declared npm default and named JavaScript imports', async t => {
+  const root = await project(t);
+  await write(root, 'package.json', JSON.stringify({
+    name: 'npm-import-demo',
+    dependencies: { 'tiny-format': '1.0.0', '@demo/math': '1.0.0' }
+  }));
+  await write(root, 'node_modules/tiny-format/package.json', JSON.stringify({
+    name: 'tiny-format',
+    version: '1.0.0',
+    type: 'module',
+    exports: './index.js'
+  }));
+  await write(root, 'node_modules/tiny-format/index.js', [
+    'const tools = { formatMoney(value) { return String(value); } };',
+    'export default tools;',
+    'export function formatCurrency(value) { return String(value); }'
+  ].join('\n'));
+  await write(root, 'node_modules/@demo/math/package.json', JSON.stringify({
+    name: '@demo/math',
+    version: '1.0.0',
+    type: 'module',
+    exports: './index.js'
+  }));
+  await write(root, 'node_modules/@demo/math/index.js', 'export function double(value) { return value * 2; }');
+  const entrySource = [
+    'import UI from "vundeka/ui"',
+    'import formatMoney, { formatCurrency as formatAmount } from "tiny-format"',
+    'import { double } from "@demo/math"',
+    'app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) text(double(5)) } }'
+  ].join('\n');
+  const entry = await write(root, 'src/main.vdk', entrySource);
+  const result = await compileProject(entry, { rootDir: root });
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /import VdkRootformatMoney from "tiny-format"/);
+  assert.match(result.code, /import \{ formatCurrency as VdkRootformatAmount \} from "tiny-format"/);
+  assert.match(result.code, /VdkRootformatMoney\?\.formatMoney\(12\)/);
+  assert.match(result.code, /VdkRootformatAmount\(34\)/);
+  assert.match(result.code, /from "@demo\/math"/);
+  assert.match(result.code, /VdkRootdouble\(5\)/);
+});
+
+test('compiler rejects Node built-ins in browser-targeted npm imports', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+import { readFileSync } from "node:fs"
+app BrowserBuiltinDemo { page Home { text(readFileSync("secret.txt")) } }`);
+  const result = await compileProject(entry, { rootDir: root });
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI3021' && /Node.js built-in/.test(item.message)));
+});
+
+test('compiler rejects undeclared npm imports with an actionable diagnostic', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import formatMoney from "not-installed"
+import UI from "vundeka/ui"
+app MissingNpmDemo { page Home { text(formatMoney(12)) } }`);
+  const result = await compileProject(entry, { rootDir: root });
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI3020' && /package.json/.test(item.message)));
 });
 
 test('compiler output is deterministic across repeated module graph builds', async t => {
@@ -397,14 +466,12 @@ app ConfigDemo { page Home { text(apiUrl) } }`);
   assert.equal(build.status, 0, build.stderr);
   assert.match(build.stdout, /allow-listed public config value/);
   const { readFile } = await import('node:fs/promises');
-  const output = await readFile(join(root, 'dist/src/main.js'), 'utf8');
-  const config = await readFile(join(root, 'dist/src/vundeka.config.js'), 'utf8');
-  assert.match(output, /import "\.\/vundeka\.config\.js"/);
-  assert.match(output, /from "\.\.\/packages\/config\/index\.js"/);
-  assert.match(config, /https:\/\/api\.example\.test/);
-  assert.match(config, /sb_publishable_example/);
-  assert.doesNotMatch(config, /never-emit-this|DATABASE_PASSWORD/);
-  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/src/main.js')], { encoding: 'utf8' });
+  const output = await readFile(join(root, 'dist/app.js'), 'utf8');
+  assert.match(output, /https:\/\/api\.example\.test/);
+  assert.match(output, /sb_publishable_example/);
+  assert.doesNotMatch(output, /from\s+["'](?:\.\.\/packages\/|@vundeka\/)/);
+  assert.doesNotMatch(output, /never-emit-this|DATABASE_PASSWORD/);
+  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/app.js')], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
 });
 

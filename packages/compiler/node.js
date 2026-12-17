@@ -7,6 +7,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtinModules } from 'node:module';
 import { attachSourceContext, compileProgram, createCompilerDiagnostic, CompilerDiagnosticCode, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
 
@@ -219,6 +220,14 @@ export async function compileProject(entryFile, options = {}) {
     try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
+    let npmProjectManifest = {};
+    try { npmProjectManifest = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw new ModuleResolutionError(`package.json could not be read: ${error.message}`, null, 'PAXI3020'); }
+    const npmDependencyNames = new Set([
+      ...Object.keys(npmProjectManifest.dependencies || {}),
+      ...Object.keys(npmProjectManifest.devDependencies || {}),
+      ...Object.keys(npmProjectManifest.optionalDependencies || {})
+    ]);
     let packageLock = null;
     try { packageLock = JSON.parse(await readFile(resolve(rootDir, 'vundeka.lock.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -233,6 +242,60 @@ export async function compileProject(entryFile, options = {}) {
       }
     }
     packageOwnerRoots.sort((a, b) => b.directory.length - a.directory.length);
+
+    function getNpmPackageName(specifier) {
+      if (typeof specifier !== 'string' || !specifier || specifier.startsWith('.') ||
+          specifier.startsWith('/') || specifier.startsWith('#') || specifier.includes('\\\\')) return null;
+      const parts = specifier.split('/');
+      if (parts[0].startsWith('@')) return parts.length >= 2 ? parts.slice(0, 2).join('/') : null;
+      return parts[0];
+    }
+
+    function isDeclaredVundekaPackage(specifier, importerFile) {
+      const parsed = parseVundekaPackageSpecifier(specifier);
+      if (!parsed) return false;
+      const owner = packageOwnerRoots.find(item => isInside(item.directory, importerFile));
+      const dependencies = owner ? owner.dependencies : rootDependencies;
+      return Object.hasOwn(dependencies || {}, parsed.name);
+    }
+
+    function resolveNpmImport(importerFile, declaration) {
+      const packageName = getNpmPackageName(declaration.source);
+      if (!packageName) return null;
+      const isNodeBuiltin = declaration.source.startsWith('node:') ||
+        builtinModules.includes(declaration.source) ||
+        builtinModules.includes(declaration.source.replace(/^node:/, ''));
+      if (isNodeBuiltin) {
+        throw new ModuleResolutionError(`Node.js built-in module ${JSON.stringify(declaration.source)} cannot be bundled into a browser application.`, declaration, 'PAXI3021');
+      }
+      if (isDeclaredVundekaPackage(declaration.source, importerFile)) return null;
+      if (!npmDependencyNames.has(packageName)) {
+        throw new ModuleResolutionError(
+          `npm package ${JSON.stringify(packageName)} is not declared in package.json. Add it to dependencies or devDependencies, install it, and rebuild.`,
+          declaration,
+          'PAXI3020'
+        );
+      }
+      const exports = new Map();
+      for (const item of declaration.specifiers || []) {
+        if (/^[A-Z]/.test(item.local)) {
+          throw new ModuleResolutionError(
+            `Imported npm binding ${JSON.stringify(item.local)} uses the component naming convention. This release supports callable JavaScript bindings, not third-party component renderers; import a lower-case utility function instead.`,
+            declaration,
+            'PAXI3022'
+          );
+        }
+        exports.set(item.imported, {
+          type: 'function',
+          symbol: item.local,
+          imported: item.imported,
+          runtimeSource: declaration.source,
+          minArgs: 0,
+          maxArgs: 64
+        });
+      }
+      return { exports, npm: true };
+    }
 
     async function resolvePackageSource(importerFile, declaration) {
       const parsedSpecifier = parseVundekaPackageSpecifier(declaration.source);
@@ -380,18 +443,34 @@ export async function compileProject(entryFile, options = {}) {
       const dependencies = [];
       for (const declaration of moduleAst.imports) {
         if (BUILTIN_MODULES.has(declaration.source)) continue;
-        if (!declaration.specifiers?.length || declaration.specifiers.some(item => item.imported === 'default')) {
-          throw new ModuleResolutionError('Vundeka modules require named imports, for example: import { formatCurrency } from "@vundeka/std/number".', declaration, 'PAXI3009');
+        if (!declaration.specifiers?.length) {
+          throw new ModuleResolutionError('Imports must name at least one export.', declaration, 'PAXI3009');
         }
         let dependency;
-        if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
+        const isStd = declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/');
+        const isCurated = CURATED_MODULES.has(declaration.source);
+        const hasVundekaSpecifier = Boolean(parseVundekaPackageSpecifier(declaration.source));
+        const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, file);
+        const npmName = getNpmPackageName(declaration.source);
+        const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
+        const hasDefaultImport = declaration.specifiers.some(item => item.imported === 'default');
+        const npmImportIntent = hasDefaultImport && Boolean(npmName);
+        const isVundekaPackage = !isStd && !isCurated && !npmImportIntent && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+        const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
+        if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
+          throw new ModuleResolutionError('Vundeka source modules require named imports; default imports are supported for declared npm dependencies only.', declaration, 'PAXI3009');
+        }
+        if (isStd || isCurated) {
           dependency = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''));
         } else {
-          const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
-            ? await resolvePackageSource(file, declaration)
-            : await resolveSource(file, declaration);
-          dependency = await loadModule(dependencyFile);
-          dependencies.push(...dependency.files);
+          dependency = isNpm ? resolveNpmImport(file, declaration) : null;
+          if (!dependency) {
+            const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
+              ? await resolvePackageSource(file, declaration)
+              : await resolveSource(file, declaration);
+            dependency = await loadModule(dependencyFile);
+            dependencies.push(...dependency.files);
+          }
         }
         for (const specifier of declaration.specifiers) {
           if (!VALUE_NAME.test(specifier.local) || RESERVED_NAMES.has(specifier.local) || specifier.local.startsWith('__')) {
@@ -405,13 +484,13 @@ export async function compileProject(entryFile, options = {}) {
           const localSymbol = `Vdk${digest}Import${specifier.local}`;
           importAliases.add(specifier.local);
           symbolMap.set(specifier.local, localSymbol);
-          if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
-            addExternalImport(declaration.source, { ...exported, runtimeSource: exported.runtimeSource }, localSymbol, declaration);
+          if (dependency.npm || declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
+            addExternalImport(declaration.source, { ...exported, runtimeSource: exported.runtimeSource || declaration.source }, localSymbol, declaration);
+            if (dependency.npm) valueBindings.set(localSymbol, { kind: 'npm', minArgs: 0, maxArgs: 64 });
+          } else {
+            // Local Vundeka module exports are linked to their generated declarations.
+            symbolMap.set(specifier.local, exported.symbol);
           }
-          // Local module exports are linked directly to their single generated declaration.
-          // This applies to components, functions and constants so nested imports never
-          // leave a dangling alias with no emitted JavaScript binding.
-          if (!(declaration.source.startsWith('@vundeka/std') || CURATED_MODULES.has(declaration.source))) symbolMap.set(specifier.local, exported.symbol);
         }
       }
 
@@ -453,15 +532,27 @@ export async function compileProject(entryFile, options = {}) {
     const rootAliases = new Set();
     for (const declaration of program.imports) {
       if (BUILTIN_MODULES.has(declaration.source)) continue;
-      if (!declaration.specifiers?.length || declaration.specifiers.some(item => item.imported === 'default')) {
-        throw new ModuleResolutionError('Vundeka source imports require named specifiers. Use import { Card } from "./Card.vdk" or a named @vundeka/std import.', declaration, 'PAXI3009');
+      if (!declaration.specifiers?.length) {
+        throw new ModuleResolutionError('Imports must name at least one export.', declaration, 'PAXI3009');
       }
       const isStd = declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/');
       const isCurated = CURATED_MODULES.has(declaration.source);
-      const isVundekaPackage = Boolean(parseVundekaPackageSpecifier(declaration.source));
+      const hasVundekaSpecifier = Boolean(parseVundekaPackageSpecifier(declaration.source));
+      const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, rootFile);
+      const npmName = getNpmPackageName(declaration.source);
+      const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
+      const hasDefaultImport = declaration.specifiers.some(item => item.imported === 'default');
+      const npmImportIntent = hasDefaultImport && Boolean(npmName);
+      const isVundekaPackage = !isStd && !isCurated && !npmImportIntent && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+      const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
+      if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
+        throw new ModuleResolutionError('Default imports are supported for declared npm dependencies only; Vundeka source modules use named imports.', declaration, 'PAXI3009');
+      }
       const imported = (isStd || isCurated)
         ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''))
-        : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)));
+        : isNpm
+          ? resolveNpmImport(rootFile, declaration)
+          : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)));
       for (const specifier of declaration.specifiers) {
         const exported = imported.exports.get(specifier.imported);
         if (!exported) throw new ModuleResolutionError(`Module ${JSON.stringify(declaration.source)} does not export ${JSON.stringify(specifier.imported)}.`, declaration, 'PAXI3011');
@@ -473,9 +564,10 @@ export async function compileProject(entryFile, options = {}) {
           throw new ModuleResolutionError(`Imported name ${JSON.stringify(specifier.local)} conflicts with an existing app, component or value name.`, declaration, 'PAXI3010');
         }
         rootAliases.add(specifier.local);
-        if (isStd || isCurated) {
+        if (isStd || isCurated || isNpm) {
           const localSymbol = `VdkRoot${specifier.local}`;
-          addExternalImport(declaration.source, exported, localSymbol, declaration);
+          addExternalImport(declaration.source, { ...exported, runtimeSource: exported.runtimeSource || declaration.source }, localSymbol, declaration);
+          if (isNpm) valueBindings.set(localSymbol, { kind: 'npm', minArgs: 0, maxArgs: 64 });
           rootSymbols.set(specifier.local, localSymbol);
         } else {
           rootSymbols.set(specifier.local, exported.symbol);

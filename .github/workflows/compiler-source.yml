@@ -11,6 +11,7 @@ on:
       - milestone/vundeka-0.10.1.11-diagnostic-budgets
       - milestone/vundeka-0.10.1.12-project-diagnostic-budget
       - milestone/vundeka-0.10.1.13-production-build
+      - milestone/vundeka-0.10.1.14-bundled-production
     paths:
       - "packages/**"
       - "examples/**"
@@ -37,7 +38,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+      - name: Install pinned production build dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Check compiler and CLI syntax
         run: |
           node --check packages/compiler/index.js
@@ -49,6 +52,7 @@ jobs:
           node --check packages/compiler/src/codegen.js
           node --check packages/cli/index.mjs
           node --check packages/cli/build.js
+          node --check packages/cli/bundle.js
       - name: Run compiler and project integration tests
         run: npm test
       - name: Verify CLI and Vundeka projects
@@ -61,5 +65,7 @@ jobs:
           cd ../std-demo
           node ../../packages/cli/index.mjs build main.vdk --out .vundeka-build-ci
           test -f .vundeka-build-ci/index.html
-          test -f .vundeka-build-ci/packages/std/number.js
+          test -f .vundeka-build-ci/app.js
+          test -f .vundeka-build-ci/app.css
+          test ! -d .vundeka-build-ci/packages
           rm -rf .vundeka-build-ci
