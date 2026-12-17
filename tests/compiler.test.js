@@ -82,9 +82,8 @@ test('compiler supports reactive scalar state and safe state actions', () => {
   const source = `import UI from "paxi/ui"\napp Counter {\n state count = 0\n page Home {\n  column { text(count) button("Add") { onClick { increment(count) } } button("Reset") { onClick { set(count, 0) } } }\n }\n}`;
   const result = compile(source);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
-  assert.match(result.code, /const __vdkInitialState = \{ "count": 0 \}/);
-  assert.match(result.code, /createStore\(__vdkInitialState\)/);
-  assert.match(result.code, /globalThis\.__VUNDEKA_HMR_STATES__/);
+  assert.match(result.code, /createStore\(\{ "count": 0 \}\)/);
+  assert.doesNotMatch(result.code, /__VUNDEKA_HMR_STATES__/);
   assert.match(result.code, /__vdkState\.update\("count", value => value \+ 1\)/);
   assert.match(result.code, /__vdkState\.setState\(\{ "count": 0 \}\)/);
   assert.match(result.code, /UI\.text\(__vdkState\.getState\(\)\["count"\]\)/);
