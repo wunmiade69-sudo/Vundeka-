@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - milestone/vundeka-0.10.1.7-compiler-source-restoration
+      - milestone/vundeka-0.10.1.8-diagnostics-integration
     paths:
       - "packages/**"
       - "examples/**"
