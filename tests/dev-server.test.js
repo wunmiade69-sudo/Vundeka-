@@ -64,17 +64,26 @@ test('dev server serves the built app and injects the HMR client', async t => {
   const html = await page.text();
   assert.match(html, /Dev server test/);
   assert.match(html, /__vundeka\/client\.js/);
+  assert.match(html, /__vundeka\/bootstrap\.js/);
 
   const client = await fetch(server.url + '/__vundeka/client.js');
   assert.equal(client.status, 200);
-  assert.match(await client.text(), /EventSource/);
+  const clientSource = await client.text();
+  assert.match(clientSource, /EventSource/);
+  assert.match(clientSource, /js-update/);
+
+  const bootstrap = await fetch(server.url + '/__vundeka/bootstrap.js');
+  assert.equal(bootstrap.status, 200);
+  const bootstrapSource = await bootstrap.text();
+  assert.match(bootstrapSource, /__paxiDispose/);
+  assert.match(bootstrapSource, /__VUNDEKA_HMR_APP__/);
 
   const bundle = await fetch(server.url + '/app.js');
   assert.equal(bundle.status, 200);
   assert.match(await bundle.text(), /Hot reload is connected|First development build/);
 });
 
-test('source changes trigger a browser reload event over the HMR stream', async t => {
+test('frontend source changes trigger a JavaScript HMR update event over the stream', async t => {
   const { cwd, manifest } = await createProject(t);
   const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
   t.after(() => server.close());
@@ -89,8 +98,8 @@ test('source changes trigger a browser reload event over the HMR stream', async 
   const source = await (await import('node:fs/promises')).readFile(sourcePath, 'utf8');
   await writeFile(sourcePath, source.replace('First development build', 'Updated development build'));
 
-  const eventData = await nextSseEvent(reader, 'reload');
-  assert.match(eventData, /event: reload/);
+  const eventData = await nextSseEvent(reader, 'js-update');
+  assert.match(eventData, /event: js-update/);
 });
 
 test('dev server rejects non-loopback binding and untrusted Host headers', async t => {
