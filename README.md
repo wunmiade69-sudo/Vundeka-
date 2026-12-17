@@ -35,7 +35,7 @@ The Node project compiler now enforces bounded source-graph resource budgets bef
 
 Production builds now execute in a bounded worker process with a configurable wall-clock timeout, V8 heap ceiling and captured-output limit. On Linux, `vundeka build --sandbox` requires bubblewrap and fails closed when it is unavailable; the sandbox denies network access, hides common host-private directories, mounts the project read-write and the Vundeka toolchain read-only. Vundeka still does not execute npm lifecycle scripts. See [Build Process Isolation](docs/BUILD-ISOLATION-0.10.1-alpha.16.md).
 
-The new `vundeka dev` server binds to loopback, serves only the generated build directory, watches a bounded set of project files and provides an SSE update channel. CSS-only changes are swapped without a page reload; source/JavaScript/HTML changes rebuild and trigger a full-page reload as the safe fallback. This release does not claim state-preserving JavaScript module replacement. See [Development Server and HMR](docs/DEV-SERVER-HMR-0.10.1-alpha.16.md).
+The new `vundeka dev` server binds to loopback, serves only the generated build directory, watches a bounded set of project files and provides an SSE update channel. CSS changes are swapped without navigation. For frontend-targeted `.vdk` applications, source and JavaScript module changes rebuild and re-import the app entry without a full-page reload; declared app-level `state` values survive, while component-local hook state is recreated. Legacy `.paxi` applications and non-module changes use a full reload. See [Development Server and HMR](docs/DEV-SERVER-HMR-0.10.1-alpha.16.md).
 
 
 ## Frontend runtime milestone — 0.10.1-alpha.7
