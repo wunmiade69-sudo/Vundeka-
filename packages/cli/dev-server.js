@@ -134,7 +134,7 @@ function formatBuildFailure(result) {
     const file = item.file ? item.file + ': ' : '';
     return file + (item.message || 'Compiler error');
   });
-  return messages.join('\\n') || 'Compilation failed. Check the terminal for diagnostics.';
+  return messages.join('\n') || 'Compilation failed. Check the terminal for diagnostics.';
 }
 
 function safeErrorMessage(error, projectRoot) {
@@ -144,7 +144,7 @@ function safeErrorMessage(error, projectRoot) {
 }
 
 function sendEvent(clients, event, data) {
-  const frame = `event: ${event}\\ndata: ${JSON.stringify(data)}\\n\\n`;
+  const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const response of clients) {
     try { response.write(frame); } catch {}
   }
@@ -153,8 +153,8 @@ function sendEvent(clients, event, data) {
 function injectClient(html) {
   const script = '<script type="module" src="/__vundeka/client.js"></script>';
   if (html.includes('/__vundeka/client.js')) return html;
-  if (/<\\/body>/i.test(html)) return html.replace(/<\\/body>/i, script + '\\n</body>');
-  return html + '\\n' + script;
+  if (/<\\/body>/i.test(html)) return html.replace(/<\\/body>/i, script + '\n</body>');
+  return html + '\n' + script;
 }
 
 /**
@@ -209,7 +209,7 @@ export async function startDevServer({
     if (!result.success) {
       const message = formatBuildFailure(result);
       sendEvent(clients, 'build-error', { message });
-      process.stderr.write(message + '\\n');
+      process.stderr.write(message + '\n');
       return;
     }
 
@@ -220,7 +220,7 @@ export async function startDevServer({
       Boolean(result.bundle?.stylesheet);
     if (cssOnly) sendEvent(clients, 'css-update', { version });
     else sendEvent(clients, 'reload', { version });
-    process.stdout.write(`[vundeka] built ${result.entry} (${version})\\n`);
+    process.stdout.write(`[vundeka] built ${result.entry} (${version})\n`);
   }
 
   async function rebuild(changedPaths) {
@@ -239,7 +239,7 @@ export async function startDevServer({
         } catch (error) {
           const message = safeErrorMessage(error, projectRoot);
           sendEvent(clients, 'build-error', { message });
-          process.stderr.write(`[vundeka] ${message}\\n`);
+          process.stderr.write(`[vundeka] ${message}\n`);
         }
         currentChanges = [...new Set(pendingChanges)].sort();
       } while (!closed && currentChanges.length);
@@ -276,7 +276,7 @@ export async function startDevServer({
           Connection: 'keep-alive',
           'X-Accel-Buffering': 'no'
         });
-        response.write(': connected\\n\\n');
+        response.write(': connected\n\n');
         clients.add(response);
         response.on('close', () => clients.delete(response));
         return;
@@ -362,7 +362,7 @@ export async function startDevServer({
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
   const urlHost = bindHost === '::1' ? '[::1]' : bindHost;
-  process.stdout.write(`[vundeka] dev server ready at http://${urlHost}:${actualPort}\\n`);
+  process.stdout.write(`[vundeka] dev server ready at http://${urlHost}:${actualPort}\n`);
 
   const timer = setInterval(async () => {
     if (closed || scanning) return;
