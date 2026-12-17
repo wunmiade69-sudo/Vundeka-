@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builtinModules } from 'node:module';
-import { attachSourceContext, compileProgram, createCompilerDiagnostic, CompilerDiagnosticCode, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
+import { attachSourceContext, compileProgram, createCompilerDiagnostic, CompilerDiagnosticCode, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics, generateModuleDeclarations } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
 
 const BUILTIN_MODULES = new Set(['vundeka/ui', 'paxi/ui', 'vundeka/http', 'paxi/http']);
@@ -167,16 +167,17 @@ async function resolveStandardModule(specifier, declaration, runtimeBase, packag
 
 
 
-const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.2-alpha.3';
+const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.2-alpha.4';
 const INCREMENTAL_PARSER_CACHE_SCHEMA = 1;
 const MAX_PARSER_CACHE_ENTRY_BYTES = 8 * 1024 * 1024;
 const MAX_PROGRAM_CACHE_ENTRY_BYTES = 32 * 1024 * 1024;
 
 /** Cache parser output only; dependency resolution, linking, analysis and code generation remain fresh. */
 async function createIncrementalParserCache(rootDir, requestedDirectory, maxDiagnostics) {
-  const counters = { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0, programCacheHits: 0, programCacheMisses: 0 };
+  const counters = { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0, programCacheHits: 0, programCacheMisses: 0, moduleCodegenHits: 0, moduleCodegenMisses: 0 };
   if (!requestedDirectory) return {
     parse(_kind, _file, _source, parser) { counters.cacheMisses++; counters.parsedFiles++; return parser(); },
+    async moduleCodegen(program, ids) { const result = {}; for (const id of ids) { result[id] = generateModuleDeclarations(program, id); counters.moduleCodegenMisses++; } return result; },
     compile(_program, _options, compiler) { counters.programCacheMisses++; return compiler(); },
     stats() { return { ...counters }; }
   };
@@ -231,6 +232,20 @@ async function createIncrementalParserCache(rootDir, requestedDirectory, maxDiag
         } catch { /* best-effort optimization; clean parsing remains authoritative */ }
       }
       return result;
+    },
+    async moduleCodegen(program, moduleIds, moduleGraph, compilerOptions) {
+      const output = Object.create(null);
+      const declarationsFor = id => ({ constants: (program.constants || []).filter(item => item.moduleId === id), functions: (program.functions || []).filter(item => item.moduleId === id), components: (program.components || []).filter(item => item.moduleId === id) });
+      const fingerprints = new Map();
+      const fingerprint = id => { if (fingerprints.has(id)) return fingerprints.get(id); const dependencies = [...new Set(moduleGraph[id] || [])].sort(); const value = createHash('sha256').update(JSON.stringify({ compilerAbi: INCREMENTAL_PARSER_CACHE_VERSION, moduleId: id, declarations: declarationsFor(id), dependencies: dependencies.map(dependency => [dependency, fingerprint(dependency)]), compilerOptions })).digest('hex'); fingerprints.set(id, value); return value; };
+      for (const id of moduleIds) {
+        const key = fingerprint(id), cacheFile = resolve(cacheRoot, 'module-codegen-' + key + '.json'); let hit = false;
+        try { const metadata = await lstat(cacheFile); if (metadata.isFile() && !metadata.isSymbolicLink() && metadata.size > 0 && metadata.size <= MAX_PROGRAM_CACHE_ENTRY_BYTES) { const record = JSON.parse(await readFile(cacheFile, 'utf8')); if (record?.format === 'vundeka-module-codegen-cache' && record.compilerAbi === INCREMENTAL_PARSER_CACHE_VERSION && record.moduleId === id && record.fingerprint === key && ['constants','functions','components'].every(field => typeof record.code?.[field] === 'string')) { output[id] = record.code; counters.moduleCodegenHits++; hit = true; } } } catch { /* stale or corrupt artifact */ }
+        if (hit) continue;
+        const generated = generateModuleDeclarations(program, id); output[id] = generated; counters.moduleCodegenMisses++;
+        try { const serialized = JSON.stringify({ format: 'vundeka-module-codegen-cache', compilerAbi: INCREMENTAL_PARSER_CACHE_VERSION, moduleId: id, fingerprint: key, code: generated }); if (Buffer.byteLength(serialized, 'utf8') <= MAX_PROGRAM_CACHE_ENTRY_BYTES) { const temporary = cacheFile + '.' + process.pid + '.' + randomUUID() + '.tmp'; try { await writeFile(temporary, serialized, { flag: 'wx', mode: 0o600 }); await rename(temporary, cacheFile); } catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; } } } catch { /* best-effort optimization */ }
+      }
+      return output;
     },
     async compile(program, compilerOptions, compiler) {
       let programKey;
@@ -764,6 +779,7 @@ export async function compileProject(entryFile, options = {}) {
         mapNodes(component.children, symbolMap, new Set(component.params));
         if (addedSymbols.has(component.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${component.name}.`, component, 'PAXI3012');
         addedSymbols.add(component.name);
+        component.moduleId = relativeFile;
         allModuleComponents.push(component);
       }
       for (const fn of moduleAst.functions) {
@@ -771,6 +787,7 @@ export async function compileProject(entryFile, options = {}) {
         fn.value = mapValue(fn.value, symbolMap, new Set(fn.params));
         if (addedSymbols.has(fn.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${fn.name}.`, fn, 'PAXI3012');
         addedSymbols.add(fn.name);
+        fn.moduleId = relativeFile;
         allModuleFunctions.push(fn);
       }
       for (const constant of moduleAst.constants) {
@@ -778,6 +795,7 @@ export async function compileProject(entryFile, options = {}) {
         constant.value = mapValue(constant.value, symbolMap);
         if (addedSymbols.has(constant.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${constant.name}.`, constant, 'PAXI3012');
         addedSymbols.add(constant.name);
+        constant.moduleId = relativeFile;
         allModuleConstants.push(constant);
       }
       const result = { exports, files: [...new Set([file, ...dependencies])] };
@@ -869,7 +887,9 @@ export async function compileProject(entryFile, options = {}) {
       ...callerCompilerOptions,
       runtimeTarget
     };
-    const result = await incrementalParserCache.compile(program, compilerOptions, () => compileProgram(program, compilerOptions));
+    const moduleCodegenOrder = [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/'));
+    const moduleCodegen = await incrementalParserCache.moduleCodegen(program, moduleCodegenOrder, moduleGraph, compilerOptions);
+    const result = await incrementalParserCache.compile(program, compilerOptions, () => compileProgram(program, { ...compilerOptions, moduleCodegen, moduleCodegenOrder }));
     projectDiagnostics.add(result.diagnostics);
     const diagnostics = projectDiagnostics.list();
     const hasErrors = projectDiagnostics.hasErrors();
