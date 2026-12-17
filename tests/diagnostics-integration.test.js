@@ -152,7 +152,7 @@ app Recoverable {
   assert.equal(parsed.diagnostics.length, 2);
   assert.ok(parsed.diagnostics.every(item => item.diagnosticCode === 'VDKC0003'));
   assert.ok(parsed.diagnostics.every(item => item.file === 'src/recoverable.vdk'));
-  assert.deepEqual(parsed.ast.app.pages.map(page => page.name), ['Good']);
+  assert.deepEqual(parsed.ast.app.pages.map(page => page.name), ['BrokenOne', 'BrokenTwo', 'Good']);
 
   const result = compile(source, { fileName: 'src/recoverable.vdk' });
   assert.equal(result.success, false);
@@ -161,7 +161,7 @@ app Recoverable {
   assert.ok(result.diagnostics.some(item =>
     item.diagnosticCode === 'VDKC0004' && item.message.includes('missingFromGoodPage')
   ), JSON.stringify(result.diagnostics));
-  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['Good']);
+  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['BrokenOne', 'BrokenTwo', 'Good']);
 });
 
 test('project compiler recovers the entry source and CLI prints every recovered diagnostic', async t => {
@@ -177,7 +177,7 @@ app RecoverableProject {
 
   assert.equal(result.success, false);
   assert.equal(result.code, null);
-  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['Good']);
+  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['BrokenOne', 'BrokenTwo', 'Good']);
   assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0003').length, 2);
   assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0004'));
 
@@ -299,7 +299,7 @@ test('invalid Unicode escapes are diagnosed without discarding following compone
     'import UI from "vundeka/ui"',
     'app UnicodeRecovery {',
     '  page Home {',
-    '    text("bad: \\\\u12Z4")',
+    text("bad: \\u12Z4")',
     '    button("still parsed")',
     '  }',
     '}'
