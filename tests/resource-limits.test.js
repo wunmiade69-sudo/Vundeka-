@@ -115,9 +115,14 @@ export component First() { Second() }
 });
 
 test('reads resource budgets from vundeka.json and validates their hard ceilings', async t => {
-  const root = await createProject(t, entry, {}, { maxProjectModules: 1 });
+  const main = `import UI from "vundeka/ui"
+import { Card } from "./components/card.vdk"
+app ResourceDemo { page Home { Card() } }
+`;
+  const card = 'export component Card() { text("card") }\n';
+  const root = await createProject(t, main, { 'src/components/card.vdk': card }, { maxProjectModules: 1 });
   const result = await compileProject(resolve(root, 'src/main.vdk'), { rootDir: root });
-  assert.equal(result.success, true);
+  resourceDiagnostic(result, 'maxProjectModules');
 
   const valid = validateManifest({
     name: 'resource-demo',
@@ -145,21 +150,24 @@ test('reads resource budgets from vundeka.json and validates their hard ceilings
   assert.ok(invalid.errors.some(message => message.includes('unexpectedLimit')));
 });
 
-test('rejects project source totals smaller than the per-file source limit', async () => {
-  const root = await mkdtemp(resolve(tmpdir(), 'vundeka-resource-config-'));
-  try {
-    await mkdir(resolve(root, 'src'), { recursive: true });
-    await writeFile(resolve(root, 'vundeka.json'), JSON.stringify({
-      name: 'resource-demo',
-      version: '0.1.0',
-      language: 'vundeka',
-      entry: 'src/main.vdk',
-      resourceLimits: { maxSourceBytes: 2_000_000, maxProjectSourceBytes: 1_000_000 }
-    }));
-    const result = validateManifest(JSON.parse(await (await import('node:fs/promises')).readFile(resolve(root, 'vundeka.json'), 'utf8')));
-    assert.equal(result.valid, false);
-    assert.ok(result.errors.some(message => message.includes('must be greater than or equal to')));
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+test('rejects project source totals smaller than the per-file source limit', () => {
+  const result = validateManifest({
+    name: 'resource-demo',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk',
+    resourceLimits: { maxSourceBytes: 2_000_000, maxProjectSourceBytes: 1_000_000 }
+  });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some(message => message.includes('must be greater than or equal to')));
+});
+
+test('rejects runtime resource overrides above the compiler hard ceiling', async t => {
+  const root = await createProject(t);
+  const result = await compileProject(resolve(root, 'src/main.vdk'), {
+    rootDir: root,
+    resourceLimits: { maxProjectModules: 9000 }
+  });
+  resourceDiagnostic(result, 'maxProjectModules');
+  assert.match(result.diagnostics.find(item => item.diagnosticCode === 'VDKC0013').message, /between 1 and 4096/);
 });
