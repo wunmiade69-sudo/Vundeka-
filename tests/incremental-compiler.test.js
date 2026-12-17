@@ -87,3 +87,27 @@ test('incremental program cache invalidates when code-generation options change'
  assert.equal(second.incremental.programCacheHits,0);
  assert.equal(second.incremental.programCacheMisses,1);
 });
+
+test('per-module code generation cache is reused and clean-build equivalent', async t => {
+ const {root,entry}=await createProject(t), options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
+ const first=await compileProject(entry,options); assert.equal(first.success,true,JSON.stringify(first.diagnostics)); assert.equal(first.incremental.moduleCodegenMisses,1);
+ const second=await compileProject(entry,options); assert.equal(second.incremental.moduleCodegenHits,1); assert.equal(second.code,first.code);
+ await writeFile(resolve(root,'src/components/panel.vdk'),'export component Panel() { card { text("Edited") } }' + String.fromCharCode(10));
+ const incremental=await compileProject(entry,options); assert.equal(incremental.success,true,JSON.stringify(incremental.diagnostics)); assert.equal(incremental.incremental.moduleCodegenMisses,1);
+ const cleanRoot=await mkdtemp(resolve(tmpdir(),'vundeka-clean-')); t.after(()=>rm(cleanRoot,{recursive:true,force:true}));
+ const cleanEntry=await write(cleanRoot,'src/main.vdk',await readFile(entry,'utf8')); await write(cleanRoot,'src/components/panel.vdk',await readFile(resolve(root,'src/components/panel.vdk'),'utf8'));
+ const clean=await compileProject(cleanEntry,{rootDir:cleanRoot}); assert.equal(clean.success,true,JSON.stringify(clean.diagnostics)); assert.equal(incremental.code,clean.code);
+});
+
+test('dependency fingerprint invalidates a changed module and its dependants', async t => {
+ const root=await mkdtemp(resolve(tmpdir(),'vundeka-deps-')); t.after(()=>rm(root,{recursive:true,force:true}));
+ const entry=await write(root,'src/main.vdk','import UI from "vundeka/ui"' + String.fromCharCode(10) + 'import { Panel } from "./components/panel.vdk"' + String.fromCharCode(10) + 'app IncrementalDemo { page Home { Panel() } }');
+ await write(root,'src/components/panel.vdk','import { label } from "./label.vdk"' + String.fromCharCode(10) + 'export component Panel() { text(label()) }');
+ await write(root,'src/components/label.vdk','export function label() { return "Original" }');
+ const options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'}; const first=await compileProject(entry,options); assert.equal(first.success,true,JSON.stringify(first.diagnostics));
+ await writeFile(resolve(root,'src/components/label.vdk'),'export function label() { return "Updated" }');
+ const next=await compileProject(entry,options); assert.equal(next.success,true,JSON.stringify(next.diagnostics)); assert.equal(next.incremental.moduleCodegenMisses,2); assert.match(next.code,/Updated/);
+ const cleanRoot=await mkdtemp(resolve(tmpdir(),'vundeka-deps-clean-')); t.after(()=>rm(cleanRoot,{recursive:true,force:true}));
+ const cleanEntry=await write(cleanRoot,'src/main.vdk',await readFile(entry,'utf8')); await write(cleanRoot,'src/components/panel.vdk',await readFile(resolve(root,'src/components/panel.vdk'),'utf8')); await write(cleanRoot,'src/components/label.vdk',await readFile(resolve(root,'src/components/label.vdk'),'utf8'));
+ const clean=await compileProject(cleanEntry,{rootDir:cleanRoot}); assert.equal(clean.success,true,JSON.stringify(clean.diagnostics)); assert.equal(next.code,clean.code);
+});
