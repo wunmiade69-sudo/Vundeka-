@@ -37,6 +37,7 @@ jobs:
         run: |
           node --check packages/compiler/index.js
           node --check packages/compiler/node.js
+          node --check packages/compiler/src/diagnostics.js
           node --check packages/compiler/src/lexer.js
           node --check packages/compiler/src/parser.js
           node --check packages/compiler/src/semantic.js
