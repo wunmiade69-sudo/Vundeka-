@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compile, parseWithDiagnostics } from '../packages/compiler/index.js';
+import { compile, parseWithDiagnostics, tokenize, tokenizeWithDiagnostics } from '../packages/compiler/index.js';
 import { compileProject } from '../packages/compiler/node.js';
 
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), '../packages/cli/index.mjs');
@@ -206,4 +206,124 @@ export component GoodCard(label) { card { text(label) } }`);
   assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0002'));
   assert.deepEqual(result.modules, ['src/components/cards.vdk']);
   assert.ok(result.ast.components.some(item => item.name.endsWith('GoodCard')));
+});
+
+
+test('nested component recovery preserves the enclosing UI tree and later siblings', () => {
+  const source = [
+    'import UI from "vundeka/ui"',
+    'app NestedRecovery {',
+    '  page Home {',
+    '    column {',
+    '      text(, "broken nested node")',
+    '      button("Retained sibling")',
+    '      card {',
+    '        text(, "another broken nested node")',
+    '        text(missingFromNestedTree)',
+    '      }',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n');
+  const result = compile(source, { fileName: 'src/nested-recovery.vdk' });
+
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.equal(result.ast.app.pages.length, 1);
+  const column = result.ast.app.pages[0].children[0];
+  assert.equal(column.name, 'column');
+  assert.deepEqual(column.children.map(child => child.name), ['button', 'card']);
+  assert.deepEqual(column.children[1].children.map(child => child.name), ['text']);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0003').length, 2);
+  assert.ok(result.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0004' && item.message.includes('missingFromNestedTree')
+  ), JSON.stringify(result.diagnostics));
+});
+
+test('invalid event handler recovery keeps later children of the same component', () => {
+  const source = [
+    'import UI from "vundeka/ui"',
+    'app EventRecovery {',
+    '  state count = 0',
+    '  page Home {',
+    '    button("Outer") {',
+    '      onClick { set(count, ) }',
+    '      text("This child must survive")',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n');
+  const result = compile(source, { fileName: 'src/event-recovery.vdk' });
+
+  assert.equal(result.success, false);
+  assert.equal(result.ast.app.pages[0].children[0].name, 'button');
+  assert.deepEqual(result.ast.app.pages[0].children[0].children.map(child => child.name), ['text']);
+  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.diagnostics[0].diagnosticCode, 'VDKC0003');
+});
+
+test('tolerant lexer reports bad characters but keeps parsing and semantic analysis going', () => {
+  const source = [
+    'import UI from "vundeka/ui"',
+    'app LexicalRecovery {',
+    '  page Home {',
+    '    column {',
+    '      text("before") @',
+    '      button("after")',
+    '      text(missingAfterLexicalError)',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n');
+  const lexed = tokenizeWithDiagnostics(source);
+  assert.equal(lexed.diagnostics.length, 1);
+  assert.equal(lexed.diagnostics[0].diagnosticCode, 'VDKC0001');
+  assert.ok(lexed.tokens.some(token => token.value === 'button'));
+
+  const result = compile(source, { fileName: 'src/lexical-recovery.vdk' });
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.deepEqual(result.ast.app.pages[0].children[0].children.map(child => child.name), ['text', 'button', 'text']);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0001').length, 1);
+  assert.ok(result.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0004' && item.message.includes('missingAfterLexicalError')
+  ), JSON.stringify(result.diagnostics));
+  assert.throws(() => tokenize('name @ value'), /Unexpected character/);
+});
+
+test('invalid Unicode escapes are diagnosed without discarding following components', () => {
+  const source = [
+    'import UI from "vundeka/ui"',
+    'app UnicodeRecovery {',
+    '  page Home {',
+    '    text("bad: \\\\u12Z4")',
+    '    button("still parsed")',
+    '  }',
+    '}'
+  ].join('\n');
+  const lexed = tokenizeWithDiagnostics(source);
+  assert.equal(lexed.diagnostics.length, 1);
+  assert.equal(lexed.diagnostics[0].diagnosticCode, 'VDKC0001');
+  assert.match(lexed.diagnostics[0].message, /Invalid Unicode escape/);
+
+  const result = compile(source);
+  assert.equal(result.success, false);
+  assert.equal(result.ast.app.pages[0].children.length, 2);
+  assert.equal(result.ast.app.pages[0].children[1].name, 'button');
+});
+
+test('parser suggestions identify common keyword typos and missing delimiters', () => {
+  const keywordSource = [
+    'import UI form "vundeka/ui"',
+    'app Suggested { page Home { text("x") } }'
+  ].join('\n');
+  const keyword = compile(keywordSource);
+  assert.ok(keyword.diagnostics[0].help?.includes('Did you mean'));
+
+  const delimiterSource = [
+    'import UI from "vundeka/ui"',
+    'app Delimiter { page Home { text("unfinished")'
+  ].join('\n');
+  const delimiter = compile(delimiterSource);
+  assert.ok(delimiter.diagnostics.some(item => item.help?.includes('Add the missing')));
 });
