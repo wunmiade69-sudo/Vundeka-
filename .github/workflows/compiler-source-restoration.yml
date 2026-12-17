@@ -269,7 +269,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json packages examples tests README.md docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md .github/workflows/compiler-source.yml
+          git add package.json packages examples tests README.md docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md
           if git diff --cached --quiet; then
             echo "No compiler source changes to commit."
           else
