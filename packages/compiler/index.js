@@ -1,4 +1,4 @@
-import { parse } from './src/parser.js';
+import { parse, parseWithDiagnostics } from './src/parser.js';
 import { analyze } from './src/semantic.js';
 import { generate } from './src/codegen.js';
 import {
@@ -27,7 +27,7 @@ export function compileProgram(ast, options = {}) {
 }
 
 export { tokenize, PaxiSyntaxError, VundekaSyntaxError } from './src/lexer.js';
-export { parse, parseModule } from './src/parser.js';
+export { parse, parseModule, parseWithDiagnostics, parseModuleWithDiagnostics } from './src/parser.js';
 export { analyze } from './src/semantic.js';
 export {
   CompilerDiagnosticCode,
@@ -39,21 +39,24 @@ export {
 } from './src/diagnostics.js';
 
 export function compile(source, options = {}) {
-  try {
-    const ast = attachSourceContext(parse(source), {
-      name: options.fileName || options.sourceName || '<source>',
-      text: source
-    });
-    return compileProgram(ast, options);
-  } catch (error) {
-    return {
-      success: false,
-      ast: null,
-      diagnostics: [normalizeCompilerError(error, {
-        file: options.fileName || options.sourceName,
-        sourceText: source
-      })],
-      code: null
-    };
+  const parsed = parseWithDiagnostics(source, options);
+  if (!parsed.ast) {
+    return { success: false, ast: null, diagnostics: parsed.diagnostics, code: null };
   }
+
+  const ast = attachSourceContext(parsed.ast, {
+    name: options.fileName || options.sourceName || '<source>',
+    text: source
+  });
+  const result = compileProgram(ast, options);
+  if (parsed.diagnostics.length === 0) return result;
+
+  // Semantic analysis still runs against the recovered AST. Code generation
+  // is withheld whenever the parser reported an error.
+  return {
+    ...result,
+    success: false,
+    diagnostics: [...parsed.diagnostics, ...result.diagnostics],
+    code: null
+  };
 }

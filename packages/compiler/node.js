@@ -7,7 +7,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachSourceContext, compileProgram, normalizeCompilerError, parse, parseModule } from './index.js';
+import { attachSourceContext, compileProgram, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
 
 const BUILTIN_MODULES = new Set(['vundeka/ui', 'paxi/ui', 'vundeka/http', 'paxi/http']);
@@ -205,7 +205,12 @@ export async function compileProject(entryFile, options = {}) {
 
     const source = await readFile(rootFile, 'utf8');
     const rootSourceName = relative(rootDir, rootFile).split(sep).join('/');
-    const program = attachSourceContext(parse(source), {
+    const rootParse = parseWithDiagnostics(source, { fileName: rootSourceName });
+    const recoveryDiagnostics = [...rootParse.diagnostics];
+    if (!rootParse.ast) {
+      return { success: false, ast: null, diagnostics: recoveryDiagnostics, code: null, modules: [] };
+    }
+    const program = attachSourceContext(rootParse.ast, {
       name: rootSourceName,
       text: source
     });
@@ -269,7 +274,14 @@ export async function compileProject(entryFile, options = {}) {
       const relativeFile = relative(rootDir, file).split(sep).join('/');
       try {
         const moduleSource = await readFile(file, 'utf8');
-        moduleAst = attachSourceContext(parseModule(moduleSource), {
+        const parsedModule = parseModuleWithDiagnostics(moduleSource, { fileName: relativeFile });
+        recoveryDiagnostics.push(...parsedModule.diagnostics);
+        if (!parsedModule.ast) {
+          const parseError = new Error(parsedModule.diagnostics[0]?.message || `Unable to parse module ${relativeFile}`);
+          parseError.diagnostics = parsedModule.diagnostics;
+          throw parseError;
+        }
+        moduleAst = attachSourceContext(parsedModule.ast, {
           name: relativeFile,
           text: moduleSource
         });
@@ -435,8 +447,22 @@ export async function compileProject(entryFile, options = {}) {
       runtimeTarget
     };
     const result = compileProgram(program, compilerOptions);
-    return { ...result, runtimeTarget, modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/')) };
+    const diagnostics = [...recoveryDiagnostics, ...result.diagnostics];
+    return {
+      ...result,
+      success: recoveryDiagnostics.length === 0 && result.success,
+      diagnostics,
+      code: recoveryDiagnostics.length ? null : result.code,
+      runtimeTarget,
+      modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/'))
+    };
   } catch (error) {
-    return { success: false, ast: null, diagnostics: [diagnostic(error)], code: null, modules: [] };
+    return {
+      success: false,
+      ast: null,
+      diagnostics: error.diagnostics || [diagnostic(error)],
+      code: null,
+      modules: []
+    };
   }
 }

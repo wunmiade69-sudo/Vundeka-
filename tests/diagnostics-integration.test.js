@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compile } from '../packages/compiler/index.js';
+import { compile, parseWithDiagnostics } from '../packages/compiler/index.js';
 import { compileProject } from '../packages/compiler/node.js';
 
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), '../packages/cli/index.mjs');
@@ -136,4 +136,74 @@ app Broken { page Home { text(missingValue) } }
   assert.match(result.stderr, /text\(missingValue\)/);
   assert.match(result.stderr, /\^/);
   assert.match(result.stderr, /legacy code: PAXI2028/);
+});
+
+
+test('parser recovery reports multiple syntax errors and retains later valid pages', () => {
+  const source = `import UI from "vundeka/ui"
+app Recoverable {
+  page BrokenOne { text(, "first syntax error") }
+  page BrokenTwo { text(, "second syntax error") }
+  page Good { text(missingFromGoodPage) }
+}`;
+  const parsed = parseWithDiagnostics(source, { fileName: 'src/recoverable.vdk' });
+
+  assert.equal(parsed.success, false);
+  assert.equal(parsed.diagnostics.length, 2);
+  assert.ok(parsed.diagnostics.every(item => item.diagnosticCode === 'VDKC0003'));
+  assert.ok(parsed.diagnostics.every(item => item.file === 'src/recoverable.vdk'));
+  assert.deepEqual(parsed.ast.app.pages.map(page => page.name), ['Good']);
+
+  const result = compile(source, { fileName: 'src/recoverable.vdk' });
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0003').length, 2);
+  assert.ok(result.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0004' && item.message.includes('missingFromGoodPage')
+  ), JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['Good']);
+});
+
+test('project compiler recovers the entry source and CLI prints every recovered diagnostic', async t => {
+  const root = await project(t);
+  await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+app RecoverableProject {
+  page BrokenOne { text(, "first") }
+  page BrokenTwo { text(, "second") }
+  page Good { text(missingFromProjectPage) }
+}`);
+  const entry = join(root, 'src/main.vdk');
+  const result = await compileProject(entry, { rootDir: root });
+
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['Good']);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0003').length, 2);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0004'));
+
+  const cliResult = spawnSync(process.execPath, [cli, 'check', 'src/main.vdk'], {
+    cwd: root,
+    encoding: 'utf8'
+  });
+  assert.notEqual(cliResult.status, 0);
+  assert.equal((cliResult.stderr.match(/error\[VDKC0003\]/g) || []).length, 2);
+  assert.match(cliResult.stderr, /error\[VDKC0004\]/);
+});
+
+test('project compiler preserves valid exported module declarations after malformed declarations', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+import { GoodCard } from "./components/cards.vdk"
+app RecoveredModule {
+  page Home { GoodCard("survived") }
+}`);
+  await write(root, 'src/components/cards.vdk', `export component BrokenCard( { text("bad declaration") }
+export component GoodCard(label) { card { text(label) } }`);
+
+  const result = await compileProject(entry, { rootDir: root });
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0002'));
+  assert.deepEqual(result.modules, ['src/components/cards.vdk']);
+  assert.ok(result.ast.components.some(item => item.name.endsWith('GoodCard')));
 });
