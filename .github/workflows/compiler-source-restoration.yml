@@ -31,7 +31,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: .restore-source
 
-      - name: Restore editable source tree
+      - name: Restore compiler, CLI and required dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -41,28 +41,104 @@ jobs:
           test -s .restore-source/packages/manager/index.js
           test -s .restore-source/packages/core/src/manifest.js
 
-          for directory in packages tools schemas examples; do
-            mkdir -p "$directory"
-            rsync -a ".restore-source/$directory/" "$directory/"
+          mkdir -p packages
+          for directory in compiler cli manager core config std; do
+            mkdir -p "packages/$directory"
+            rsync -a ".restore-source/packages/$directory/" "packages/$directory/"
           done
 
-          mkdir -p tests
-          rsync -a --ignore-existing .restore-source/tests/ tests/
-          cp .restore-source/package.json package.json
+          cat > packages/package.json <<'JSON'
+          {
+            "private": true,
+            "type": "module"
+          }
+          JSON
+
+          mkdir -p examples tests
+          for directory in module-demo std-demo auth-data package-manager; do
+            mkdir -p "examples/$directory"
+            rsync -a ".restore-source/examples/$directory/" "examples/$directory/"
+          done
+
+          for file in compiler.test.js modules.test.js packages.test.js core.test.js config.test.js; do
+            cp ".restore-source/tests/$file" "tests/$file"
+          done
+
+          cat > package.json <<'JSON'
+          {
+            "name": "vundeka-compiler-source",
+            "version": "0.10.1-alpha.7",
+            "private": true,
+            "type": "module",
+            "description": "Directly editable Vundeka compiler, project compiler and CLI source.",
+            "scripts": {
+              "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js",
+              "test:compiler": "node --test tests/compiler.test.js tests/modules.test.js",
+              "vundeka": "node packages/cli/index.mjs",
+              "vundeka:check:modules": "node packages/cli/index.mjs check examples/module-demo/main.vdk",
+              "vundeka:check:std": "node packages/cli/index.mjs check examples/std-demo/main.vdk"
+            },
+            "engines": {
+              "node": ">=20"
+            }
+          }
+          JSON
 
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from 'node:fs/promises';
-
-          const rootPath = 'package.json';
-          const root = JSON.parse(await readFile(rootPath, 'utf8'));
-          root.version = '0.10.1-alpha.7';
-          await writeFile(rootPath, JSON.stringify(root, null, 2) + '\n');
-
-          const compilerPath = 'packages/compiler/package.json';
-          const compiler = JSON.parse(await readFile(compilerPath, 'utf8'));
-          compiler.version = '0.10.1-alpha.7';
-          await writeFile(compilerPath, JSON.stringify(compiler, null, 2) + '\n');
+          const path = 'packages/compiler/package.json';
+          const pkg = JSON.parse(await readFile(path, 'utf8'));
+          pkg.version = '0.10.1-alpha.7';
+          await writeFile(path, JSON.stringify(pkg, null, 2) + '\n');
           NODE
+
+          cat > tests/registry-contract.test.js <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { fileURLToPath } from 'node:url';
+
+          const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          const readJson = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+
+          test('registry OpenAPI document is valid JSON and pins the declared API version', () => {
+            const api = readJson('docs/registry/openapi.v1.json');
+            assert.equal(api.openapi, '3.1.0');
+            assert.equal(api.info.version, '1.0.0-alpha.1');
+            assert.ok(api.paths['/packages/{namespace}/{package}/versions/{version}']);
+            assert.ok(api.paths['/publishers/{namespace}/packages/{package}/versions']);
+            assert.ok(api.paths['/uploads/{uploadId}/complete']);
+            assert.ok(api.paths['/artifacts/sha256/{digest}']);
+          });
+
+          test('publisher writes are protected by a scoped bearer and idempotency key', () => {
+            const api = readJson('docs/registry/openapi.v1.json');
+            const publish = api.paths['/publishers/{namespace}/packages/{package}/versions'].post;
+            assert.deepEqual(publish.security, [{ PublisherBearer: [] }]);
+            assert.ok(publish.parameters.some(parameter => parameter.name === 'Idempotency-Key' && parameter.required));
+          });
+
+          test('public version metadata exposes immutable digest and lifecycle state', () => {
+            const api = readJson('docs/registry/openapi.v1.json');
+            const version = api.components.schemas.PackageVersion;
+            assert.ok(version.required.includes('artifact'));
+            assert.ok(version.properties.artifact.properties.sha256);
+            assert.deepEqual(version.properties.status.enum, ['available', 'deprecated', 'yanked']);
+            assert.equal(version.additionalProperties, false);
+          });
+
+          test('JSON Schema documents use 2020-12 and reject unknown response fields', () => {
+            for (const file of [
+              'docs/registry/schemas/package-version.schema.json',
+              'docs/registry/schemas/error.schema.json'
+            ]) {
+              const schema = readJson(file);
+              assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+              assert.equal(schema.additionalProperties, false);
+            }
+          });
+          TEST
 
           cat > docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md <<'DOC'
           # Vundeka Compiler Source Restoration — 0.10.1-alpha.7
@@ -79,7 +155,7 @@ jobs:
           - packages/compiler/node.js — Node.js project compiler, module graph and package resolution.
           - packages/cli/index.mjs — vundeka / legacy paxi command-line interface.
 
-          Required compiler dependencies and the project package sources are restored under packages/. The CLI, test suite, project examples, schemas and development tools are now available from the checked-out repository rather than only inside a short-lived CI artifact.
+          The CLI dependencies needed for project compilation are restored under packages/core, packages/manager, packages/config and packages/std. Runnable language examples and their compiler/package tests are tracked directly.
 
           ## Reproducibility and compatibility
 
@@ -108,7 +184,6 @@ jobs:
 
           python - <<'PY'
           from pathlib import Path
-
           readme = Path('README.md')
           text = readme.read_text()
           marker = '## 0.10.1-alpha.7 — Editable compiler source'
@@ -116,16 +191,15 @@ jobs:
               text += (
                   '\n\n' + marker + '\n\n'
                   'The compiler, Node project compiler and CLI now have canonical editable '
-                  'source under packages/compiler/ and packages/cli/. The restored '
-                  'project packages, tests, tools, schemas and runnable examples are also '
-                  'tracked directly. The historical compressed release chain remains '
-                  'available under releases/ for reproducibility; see '
-                  '[the source restoration report](docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md).\n'
+                  'source under packages/compiler/ and packages/cli/. Required compiler '
+                  'dependencies and runnable language examples are also tracked directly. '
+                  'The historical compressed release chain remains available under releases/ '
+                  'for reproducibility; see [the source restoration report]'
+                  '(docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md).\n'
               )
               readme.write_text(text)
           PY
 
-          mkdir -p .github/workflows
           cat > .github/workflows/compiler-source.yml <<'YAML'
           name: Vundeka Compiler Source CI
 
@@ -134,8 +208,6 @@ jobs:
               branches: [main, milestone/vundeka-0.10.1.7-compiler-source-restoration]
               paths:
                 - "packages/**"
-                - "tools/**"
-                - "schemas/**"
                 - "examples/**"
                 - "tests/**"
                 - "package.json"
@@ -144,8 +216,6 @@ jobs:
               branches: [main]
               paths:
                 - "packages/**"
-                - "tools/**"
-                - "schemas/**"
                 - "examples/**"
                 - "tests/**"
                 - "package.json"
@@ -172,7 +242,7 @@ jobs:
                     node --check packages/compiler/src/semantic.js
                     node --check packages/compiler/src/codegen.js
                     node --check packages/cli/index.mjs
-                - name: Run complete source test suite
+                - name: Run compiler and project integration tests
                   run: npm test
                 - name: Verify CLI and Vundeka projects
                   run: |
@@ -183,7 +253,6 @@ jobs:
                     node ../../packages/cli/index.mjs check
           YAML
 
-          rm -rf .restore-source
           node --check packages/compiler/index.js
           node --check packages/compiler/node.js
           node --check packages/cli/index.mjs
@@ -191,8 +260,7 @@ jobs:
           node packages/cli/index.mjs --help
           npm run vundeka:check:modules
           npm run vundeka:check:std
-          cd examples/auth-data
-          node ../../packages/cli/index.mjs check
+          (cd examples/auth-data && node ../../packages/cli/index.mjs check)
 
       - name: Commit restored source to milestone branch
         shell: bash
@@ -200,7 +268,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json packages tools schemas examples tests README.md docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md .github/workflows/compiler-source.yml
+          git add package.json packages examples tests README.md docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md .github/workflows/compiler-source.yml
           if git diff --cached --quiet; then
             echo "No compiler source changes to commit."
           else
@@ -234,11 +302,11 @@ jobs:
                   "",
                   "- Adds the lexer, parser, semantic analyzer, code generator, portable compiler API and Node project compiler under packages/compiler/.",
                   "- Restores the CLI and its project/package dependencies under packages/.",
-                  "- Tracks the historical project tests, tools, schemas and runnable examples directly.",
+                  "- Tracks compiler, parser, module graph and package manager tests plus runnable examples.",
                   "- Retains the compressed release chain for reproducibility.",
                   "- Adds direct-source compiler CI.",
                   "",
-                  "The existing compiler and CLI test suite plus module and standard-library example checks passed before this source commit was created."
+                  "The compiler source tests and CLI example checks passed before this source commit was created."
                 ].join("\n")
               });
               core.info("Opened pull request #" + pr.number + ": " + pr.html_url);
