@@ -437,3 +437,21 @@ const result = legacy("ok")
 app LegacyFunction { page Home { text(result) } }`);
   assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
 });
+
+
+test('Vundeka checks typed calls using local parameter types and resolves forward returns', () => {
+  const invalid = compile(`import UI from "vundeka/ui"
+function acceptText(value: string): string { return value }
+function forward(value: number): number { return acceptText(value) }
+app NestedMismatch { page Home { text("x") } }`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Argument 1 expects string, received number/.test(item.message)));
+
+  const valid = compile(`import UI from "vundeka/ui"
+function first(value: number): number { return second(value) }
+function second(value: number): number { return value }
+const result = first(12)
+app ForwardReturn { page Home { text(result) } }`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.functions.find(fn => fn.name === 'first').inferredReturnType, 'number');
+});
