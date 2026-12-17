@@ -67,6 +67,8 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
     '--new-session',
     '--unshare-all',
     '--ro-bind', '/', '/',
+    '--bind', cwd, '/workspace',
+    '--ro-bind', TOOLCHAIN_ROOT, '/vundeka',
     '--tmpfs', '/tmp',
     '--tmpfs', '/home',
     '--tmpfs', '/root',
@@ -79,8 +81,6 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
   }
 
   sandboxArgs.push(
-    '--bind', cwd, '/workspace',
-    '--ro-bind', TOOLCHAIN_ROOT, '/vundeka',
     '--chdir', '/workspace',
     '--setenv', 'HOME', '/tmp',
     '--setenv', 'TMPDIR', '/tmp',
@@ -134,6 +134,9 @@ export async function runNodeWorker({
 
   if (sandbox && process.platform !== 'linux') {
     throw new Error('OS sandboxing with bubblewrap is available only on Linux. The build was not started.');
+  }
+  if (sandbox && worker !== WORKER_PATH) {
+    throw new Error('Sandbox mode is restricted to the trusted Vundeka build worker.');
   }
 
   const bwrap = sandbox ? await findBubblewrap() : null;
