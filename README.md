@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.14: the CLI now emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.15: the CLI now emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Compiler source milestone — 0.10.1-alpha.9
 
@@ -27,7 +27,11 @@ The production CLI build now writes a static-host-ready ESM directory instead of
 
 The production build now uses Rollup to bundle the generated application, the referenced Vundeka runtime and declared npm dependencies into one minified browser ES module. The CSS pipeline extracts and minifies styles, processes CSS imports and URLs, and applies Autoprefixer. Referenced image/font assets are emitted with content hashes. The build retains the static-host-ready `dist/` layout and environment allow-list protections. Production build tooling requires Node.js 22 or newer. Third-party imports must be declared in the project's npm `package.json` and installed; Node built-ins are rejected for browser targets. See [Production Bundling and CSS Pipeline](docs/PRODUCTION-BUNDLE-0.10.1-alpha.14.md).
 
-SSR/hydration, development-server HMR and compiler resource ceilings remain separate milestones rather than being implied by bundling.
+## Compiler source milestone — 0.10.1-alpha.15
+
+The Node project compiler now enforces bounded source-graph resource budgets before parsing Vundeka modules. Defaults are 1 MiB per source file, 10 MiB of total project source, 256 unique modules including the entry file, and 64 dependency edges from the entry. Projects may lower or raise these limits through a validated `resourceLimits` manifest object, within hard compiler ceilings. Resource failures produce stable diagnostic `VDKC0013` and compilation emits no code. See [Project Resource Limits](docs/PROJECT-RESOURCE-LIMITS-0.10.1-alpha.15.md).
+
+The compiler limits protect Vundeka source parsing and local module traversal; they are not an operating-system sandbox or a wall-clock timeout for arbitrary third-party npm packages. Development-server HMR remains a separate milestone.
 
 
 ## Frontend runtime milestone — 0.10.1-alpha.7
@@ -38,7 +42,7 @@ The source-first frontend runtime now supports server-side rendering with `rende
 
 **Archived baseline: Vundeka 0.8.5-alpha.1**
 
-The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.1-alpha.14.
+The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.1-alpha.15.
 
 The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
 
