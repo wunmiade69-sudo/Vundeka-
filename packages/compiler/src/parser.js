@@ -1,7 +1,25 @@
-import { tokenize, VundekaSyntaxError } from './lexer.js';
+import { tokenize, tokenizeWithDiagnostics, VundekaSyntaxError } from './lexer.js';
 import { normalizeCompilerError } from './diagnostics.js';
 
 const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
+
+function editDistance(left, right) {
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    let diagonal = previous[0];
+    previous[0] = row;
+    for (let column = 1; column <= right.length; column += 1) {
+      const above = previous[column];
+      previous[column] = Math.min(
+        previous[column] + 1,
+        previous[column - 1] + 1,
+        diagonal + (left[row - 1] === right[column - 1] ? 0 : 1)
+      );
+      diagonal = above;
+    }
+  }
+  return previous[right.length];
+}
 
 class Parser {
   constructor(tokens, source, options = {}) {
@@ -12,7 +30,13 @@ class Parser {
     this.fileName = options.fileName || options.sourceName || null;
     this.diagnostics = [];
   }
-  syntaxError(message, token, code) { return new VundekaSyntaxError(message, token, code, this.source); }
+  syntaxError(message, token, code, details = {}) {
+    const error = new VundekaSyntaxError(message, token, code, this.source);
+    if (details.help) error.help = details.help;
+    if (details.notes) error.notes = details.notes;
+    if (details.fixes) error.fixes = details.fixes;
+    return error;
+  }
   peek(offset = 0) { return this.tokens[Math.min(this.current + offset, this.tokens.length - 1)]; }
   is(type, value) { const token = this.peek(); return token.type === type && (value === undefined || token.value === value); }
   take() { return this.tokens[this.current++]; }
@@ -20,7 +44,22 @@ class Parser {
   expect(type, value, message) {
     if (this.is(type, value)) return this.take();
     const token = this.peek();
-    throw this.syntaxError(message || `Expected ${value ?? type}, found ${token.type === 'eof' ? 'end of file' : JSON.stringify(token.value)}`, token, 'PAXI1002');
+    const found = token.type === 'eof' ? 'end of file' : String(token.value);
+    let help = null;
+    if (value && type === 'identifier' && token.type === 'identifier' && value.length >= 3 &&
+        editDistance(found.toLowerCase(), String(value).toLowerCase()) <= 2) {
+      help = `Did you mean \`${value}\`?`;
+    } else if (token.type === 'eof' && ['}', ')', ']'].includes(type)) {
+      help = `Add the missing \`${type}\` before the end of this source or block.`;
+    } else if (type === 'identifier' && value === 'from') {
+      help = 'After the import name, add the from keyword and a quoted module path.';
+    }
+    throw this.syntaxError(
+      message || `Expected ${value ?? type}, found ${token.type === 'eof' ? 'end of file' : JSON.stringify(token.value)}`,
+      token,
+      'PAXI1002',
+      help ? { help } : {}
+    );
   }
   identifier(message) { return this.expect('identifier', undefined, message || 'Expected an identifier').value; }
 
@@ -220,9 +259,57 @@ class Parser {
     return { type: 'Page', name, route, children, line: token.line, column: token.column };
   }
 
+  /**
+   * Recover one malformed child at a time. Vundeka's child grammar uses
+   * whitespace/newlines as separators, so indentation plus token line data is
+   * used as a conservative sibling boundary when delimiters are damaged.
+   */
+  synchronizeChild(startIndex, endToken, error) {
+    const startToken = this.tokens[startIndex] || this.peek();
+    const errorLine = error?.line || this.peek().line || startToken.line;
+    const siblingColumn = startToken.column;
+    let depth = 0;
+    for (let index = startIndex; index < this.current; index += 1) {
+      const type = this.tokens[index]?.type;
+      if (type === '{') depth += 1;
+      else if (type === '}') depth = Math.max(0, depth - 1);
+    }
+
+    while (!this.is('eof')) {
+      const token = this.peek();
+      if (this.is(endToken) && depth === 0) return;
+      if (token.type === 'identifier' && token.line > errorLine && token.column <= siblingColumn) return;
+
+      const consumed = this.take();
+      if (consumed.type === '{') depth += 1;
+      else if (consumed.type === '}') {
+        if (depth > 0) {
+          depth -= 1;
+          if (depth === 0) return;
+        } else {
+          return;
+        }
+      }
+    }
+  }
+
   parseChildren(endToken, closingMessage) {
     const children = [];
-    while (!this.is(endToken) && !this.is('eof')) children.push(this.parseComponent());
+    while (!this.is(endToken) && !this.is('eof')) {
+      const start = this.current;
+      try {
+        children.push(this.parseComponent());
+      } catch (error) {
+        if (!this.recover || !(error instanceof VundekaSyntaxError)) throw error;
+        this.recordRecovery(error);
+        const before = this.current;
+        this.synchronizeChild(start, endToken, error);
+        if (this.current === before && !this.is(endToken) && !this.is('eof') &&
+            !(this.peek().type === 'identifier' && this.peek().line > (error.line || 0))) {
+          this.take();
+        }
+      }
+    }
     this.expect(endToken, undefined, closingMessage);
     return children;
   }
@@ -251,10 +338,26 @@ class Parser {
     if (this.match('{')) {
       while (!this.is('}') && !this.is('eof')) {
         if (this.is('identifier') && EVENTS.has(this.peek().value)) {
+          const eventStart = this.current;
           const eventToken = this.take();
-          if (events[eventToken.value]) throw this.syntaxError(`A component can only declare one ${eventToken.value} handler`, eventToken, 'PAXI2004');
-          events[eventToken.value] = this.parseEventBody(eventToken.value);
-        } else children.push(this.parseComponent());
+          try {
+            if (events[eventToken.value]) throw this.syntaxError(`A component can only declare one ${eventToken.value} handler`, eventToken, 'PAXI2004');
+            events[eventToken.value] = this.parseEventBody(eventToken.value);
+          } catch (error) {
+            if (!this.recover || !(error instanceof VundekaSyntaxError)) throw error;
+            this.recordRecovery(error);
+            this.synchronizeChild(eventStart, '}', error);
+          }
+        } else {
+          const childStart = this.current;
+          try {
+            children.push(this.parseComponent());
+          } catch (error) {
+            if (!this.recover || !(error instanceof VundekaSyntaxError)) throw error;
+            this.recordRecovery(error);
+            this.synchronizeChild(childStart, '}', error);
+          }
+        }
       }
       this.expect('}', undefined, `Expected } to close ${token.value}`);
     }
@@ -350,7 +453,13 @@ class Parser {
       this.expect(']', undefined, 'Expected ] after array value');
       return values;
     }
-    throw this.syntaxError('Expected a string, number, boolean, null, array or object value', this.peek(), 'PAXI1003');
+    const token = this.peek();
+    throw this.syntaxError(
+      'Expected a string, number, boolean, null, array or object value',
+      token,
+      'PAXI1003',
+      { help: token.type === ',' ? 'A value is missing before this comma. Add an expression or remove the extra comma.' : 'Provide a string, number, boolean, null, array, object or identifier expression here.' }
+    );
   }
 }
 
@@ -364,10 +473,15 @@ export function parseModule(source) { return new Parser(tokenize(source), source
 export function parseWithDiagnostics(source, options = {}) {
   let parser;
   try {
-    parser = new Parser(tokenize(source), source, {
+    const lexed = tokenizeWithDiagnostics(source);
+    parser = new Parser(lexed.tokens, source, {
       recover: true,
       fileName: options.fileName || options.sourceName
     });
+    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })));
     const ast = parser.parseProgram();
     return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
   } catch (error) {
@@ -382,10 +496,15 @@ export function parseWithDiagnostics(source, options = {}) {
 export function parseModuleWithDiagnostics(source, options = {}) {
   let parser;
   try {
-    parser = new Parser(tokenize(source), source, {
+    const lexed = tokenizeWithDiagnostics(source);
+    parser = new Parser(lexed.tokens, source, {
       recover: true,
       fileName: options.fileName || options.sourceName
     });
+    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })));
     const ast = parser.parseProgram({ allowModule: true });
     return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
   } catch (error) {

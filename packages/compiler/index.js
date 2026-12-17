@@ -26,7 +26,7 @@ export function compileProgram(ast, options = {}) {
   }
 }
 
-export { tokenize, PaxiSyntaxError, VundekaSyntaxError } from './src/lexer.js';
+export { tokenize, tokenizeWithDiagnostics, PaxiSyntaxError, VundekaSyntaxError } from './src/lexer.js';
 export { parse, parseModule, parseWithDiagnostics, parseModuleWithDiagnostics } from './src/parser.js';
 export { analyze } from './src/semantic.js';
 export {

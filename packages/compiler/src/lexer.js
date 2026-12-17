@@ -29,9 +29,10 @@ export class VundekaSyntaxError extends Error {
   }
 }
 
-export function tokenize(source) {
+function tokenizeInternal(source, recover) {
   if (typeof source !== 'string') throw new TypeError('Vundeka source must be a string');
   const tokens = [];
+  const diagnostics = [];
   let index = 0;
   let line = 1;
   let column = 1;
@@ -44,6 +45,19 @@ export function tokenize(source) {
   };
   const push = (type, value, startLine, startColumn, startOffset) =>
     tokens.push({ type, value, line: startLine, column: startColumn, startOffset, endOffset: index });
+  const report = (message, token) => {
+    const error = new VundekaSyntaxError(message, token, 'PAXI1001', source);
+    if (!recover) throw error;
+    diagnostics.push(createCompilerDiagnostic({
+      code: error.code,
+      message: error.message,
+      line: error.line,
+      column: error.column,
+      startOffset: error.startOffset,
+      endOffset: error.endOffset,
+      sourceText: source
+    }));
+  };
 
   while (index < source.length) {
     const char = peek();
@@ -60,12 +74,10 @@ export function tokenize(source) {
         if (peek() === '*' && peek(1) === '/') { advance(); advance(); closed = true; break; }
         advance();
       }
-      if (!closed) throw new VundekaSyntaxError(
-        'Unterminated block comment',
-        { ...start, endOffset: index },
-        'PAXI1001',
-        source
-      );
+      if (!closed) {
+        report('Unterminated block comment', { ...start, endOffset: index });
+        break;
+      }
       continue;
     }
 
@@ -103,24 +115,29 @@ export function tokenize(source) {
           if (escaped === 'u') {
             const hex = source.slice(index, index + 4);
             if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-              throw new VundekaSyntaxError(
+              report(
                 'Invalid Unicode escape',
-                { line, column: Math.max(1, column - 1), startOffset: escapeStart - 1, endOffset: Math.min(source.length, index + 4) },
-                'PAXI1001',
-                source
+                { line, column: Math.max(1, column - 2), startOffset: escapeStart - 1, endOffset: Math.min(source.length, index + 4) }
               );
+              value += '\uFFFD';
+              let consumed = 0;
+              while (consumed < 4 && /[0-9a-fA-F]/.test(peek() || '')) {
+                advance();
+                consumed += 1;
+              }
+            } else {
+              for (let i = 0; i < 4; i += 1) advance();
+              value += String.fromCharCode(parseInt(hex, 16));
             }
-            for (let i = 0; i < 4; i++) advance();
-            value += String.fromCharCode(parseInt(hex, 16));
           } else value += escapes[escaped] ?? escaped;
         } else value += next;
       }
-      if (!closed) throw new VundekaSyntaxError(
-        'Unterminated string literal',
-        { line: startLine, column: startColumn, startOffset, endOffset: index },
-        'PAXI1001',
-        source
-      );
+      if (!closed) {
+        report(
+          'Unterminated string literal',
+          { line: startLine, column: startColumn, startOffset, endOffset: index }
+        );
+      }
       push('string', value, startLine, startColumn, startOffset);
       continue;
     }
@@ -128,15 +145,31 @@ export function tokenize(source) {
       push(char, advance(), startLine, startColumn, startOffset);
       continue;
     }
-    throw new VundekaSyntaxError(
-      `Unexpected character ${JSON.stringify(char)}`,
-      { line, column, startOffset, endOffset: index + 1 },
-      'PAXI1001',
-      source
+    report(
+      'Unexpected character ' + JSON.stringify(char),
+      { line, column, startOffset, endOffset: index + 1 }
     );
+    // Recovery mode discards just the unsupported character and resumes
+    // lexing; strict mode has already thrown from report().
+    advance();
   }
+
   tokens.push({ type: 'eof', value: '', line, column, startOffset: index, endOffset: index });
-  return tokens;
+  return { tokens, diagnostics };
+}
+
+/** Strict tokenizer retained for callers that rely on fail-fast behavior. */
+export function tokenize(source) {
+  return tokenizeInternal(source, false).tokens;
+}
+
+/**
+ * Tolerant tokenizer used by compiler recovery APIs. Invalid characters and
+ * malformed escapes are diagnosed and skipped/replaced so later tokens can
+ * still be parsed. Unterminated comments/strings are reported at end of input.
+ */
+export function tokenizeWithDiagnostics(source) {
+  return tokenizeInternal(source, true);
 }
 
 // Compatibility export for projects created with the earlier PAXI prototype.

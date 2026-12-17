@@ -199,7 +199,10 @@ export function normalizeCompilerError(error, context = {}) {
     file: error?.file || node?.sourceFile || context.file,
     sourceText: error?.sourceText || node?.sourceText || context.sourceText,
     startOffset: error?.startOffset ?? node?.startOffset,
-    endOffset: error?.endOffset ?? node?.endOffset
+    endOffset: error?.endOffset ?? node?.endOffset,
+    notes: error?.notes,
+    help: error?.help,
+    fixes: error?.fixes
   });
 }
 
