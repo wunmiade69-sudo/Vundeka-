@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { startDevServer } from '../packages/cli/dev-server.js';
@@ -113,4 +113,16 @@ test('dev server does not expose filesystem paths outside its build output', asy
 
   const response = await fetch(server.url + '/private.txt');
   assert.equal(response.status, 404);
+});
+test('dev server blocks symlinks that resolve outside the generated output tree', async t => {
+  const { cwd, manifest } = await createProject(t);
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+
+  const external = resolve(cwd, 'private.txt');
+  await writeFile(external, 'must never be served');
+  await symlink(external, resolve(cwd, '.vundeka/dev-dist/leak.txt'));
+
+  const response = await fetch(server.url + '/leak.txt');
+  assert.equal(response.status, 403);
 });
