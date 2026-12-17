@@ -1,6 +1,7 @@
 import { parse, parseWithDiagnostics } from './src/parser.js';
 import { analyze } from './src/semantic.js';
 import { generate } from './src/codegen.js';
+export { generateModuleDeclarations } from './src/codegen.js';
 import {
   attachSourceContext,
   normalizeCompilerError
