@@ -13,7 +13,7 @@ Default process budgets:
 | Captured stdout + stderr | 1 MiB | 4 MiB |
 | Worker input payload | 256 KiB | 256 KiB |
 
-The parent process terminates the worker when it exceeds its deadline or output-capture budget. The worker's V8 heap cap constrains JavaScript old-space; it is not a total resident-memory or OS address-space limit. The wall-clock watchdog is the hard fallback for non-terminating work.
+The parent process terminates the entire worker process group when it exceeds its deadline or output-capture budget, including descendant processes started by a build plugin. The worker's V8 heap cap constrains JavaScript old-space; it is not a total resident-memory or OS address-space limit. The wall-clock watchdog is the hard fallback for non-terminating work.
 
 The worker receives a sanitized environment. Only standard process values and environment variables explicitly named by the project's `publicEnv` allow-list are forwarded. Server secrets are not copied into the worker environment by default. Existing browser public-environment validation still runs during the build.
 
