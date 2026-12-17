@@ -31,6 +31,19 @@ function assertSafeOutputDirectory(cwd, outputDir, sourcePath) {
   return output;
 }
 
+async function assertSafeOutputParents(projectRoot, outputDirectory) {
+  const parentParts = relative(projectRoot, dirname(outputDirectory)).split(sep).filter(Boolean);
+  let current = projectRoot;
+  for (const part of parentParts) {
+    current = resolve(current, part);
+    const info = await lstat(current).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+    if (!info) break;
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Error('Build output parent directories must be regular project directories; symbolic links are not followed.');
+    }
+  }
+}
+
 async function readJson(path, label) {
   try {
     return JSON.parse(await readFile(path, 'utf8'));
@@ -244,8 +257,10 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
   const projectRoot = resolve(cwd);
   const sourcePath = resolve(projectRoot, input);
   const output = assertSafeOutputDirectory(projectRoot, outputDir, sourcePath);
+  await assertSafeOutputParents(projectRoot, output);
   const outputParent = dirname(output);
   await mkdir(outputParent, { recursive: true });
+  await assertSafeOutputParents(projectRoot, output);
 
   const runtimeTarget = manifest?.runtime?.target ||
     (extname(sourcePath).toLowerCase() === '.vdk' ? 'frontend' : 'legacy');
