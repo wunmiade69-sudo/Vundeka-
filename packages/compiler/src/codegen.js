@@ -142,7 +142,14 @@ export function generate(program, options = {}) {
   const stateMap = new Map(program.app.states.map(state => [state.name, state]));
   const stateImport = stateMap.size ? `import { createStore } from ${json(stateRuntime)};\n` : '';
   const initialState = program.app.states.map(state => `${json(state.name)}: ${emitValue(state.initial)}`).join(', ');
-  const stateDeclaration = stateMap.size ? `const __vdkState = createStore({ ${initialState} });\n` : '';
+  const stateDeclaration = stateMap.size ? `const __vdkInitialState = { ${initialState} };
+const __vdkStates = globalThis.__VUNDEKA_HMR_STATES__ || (globalThis.__VUNDEKA_HMR_STATES__ = Object.create(null));
+const __vdkStateKey = ${json(program.app.name)};
+const __vdkState = __vdkStates[__vdkStateKey] || (__vdkStates[__vdkStateKey] = createStore(__vdkInitialState));
+const __vdkCurrentState = __vdkState.getState();
+const __vdkMissingState = Object.fromEntries(Object.entries(__vdkInitialState).filter(([key]) => !Object.hasOwn(__vdkCurrentState, key)));
+if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState);
+` : '';
   const externalImports = [...new Map((program.externalImports || []).map(item => [`${item.source}\0${item.imported}\0${item.local}`, item])).values()]
     .map(item => item.imported === 'default'
       ? `import ${item.local} from ${json(item.runtimeSource)};`
