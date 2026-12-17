@@ -21,6 +21,18 @@ const HARD_BUILD_PROCESS_LIMITS = Object.freeze({
   maxOutputBytes: 4_194_304
 });
 
+export const DEFAULT_KERNEL_RESOURCE_LIMITS = Object.freeze({
+  maxFileSizeMb: 512,
+  maxOpenFiles: 256
+});
+
+const HARD_KERNEL_RESOURCE_LIMITS = Object.freeze({
+  cpuTimeSeconds: 600,
+  maxAddressSpaceMb: 16_384,
+  maxFileSizeMb: 8192,
+  maxOpenFiles: 4096
+});
+
 function validateLimits(input = {}) {
   const limits = {};
   for (const [key, fallback] of Object.entries(DEFAULT_BUILD_PROCESS_LIMITS)) {
@@ -41,6 +53,59 @@ async function findBubblewrap() {
     } catch {}
   }
   return null;
+}
+
+async function findPrlimit() {
+  for (const candidate of ['/usr/bin/prlimit', '/bin/prlimit', '/usr/sbin/prlimit', '/sbin/prlimit']) {
+    try { await access(candidate, fsConstants.X_OK); return candidate; } catch {}
+  }
+  return null;
+}
+
+export async function getKernelResourceSupport() {
+  if (process.platform !== 'linux') return { platform: process.platform, available: false, limiter: null, reason: 'unsupported-platform' };
+  const limiter = await findPrlimit();
+  return limiter
+    ? { platform: process.platform, available: true, limiter: 'prlimit', executable: limiter }
+    : { platform: process.platform, available: false, limiter: null, reason: 'prlimit-not-installed' };
+}
+
+function resolveKernelResourceLimits(input = {}, buildLimits) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('kernelResourceLimits must be an object.');
+  const allowed = new Set(['cpuTimeSeconds', 'maxAddressSpaceMb', 'maxFileSizeMb', 'maxOpenFiles']);
+  const unknown = Object.keys(input).filter(key => !allowed.has(key));
+  if (unknown.length) throw new RangeError(`Unknown kernel resource limit(s): ${unknown.join(', ')}.`);
+  const defaults = {
+    cpuTimeSeconds: Math.min(600, Math.max(1, Math.ceil(buildLimits.timeoutMs / 1000) + 1)),
+    maxAddressSpaceMb: Math.max(4096, buildLimits.memoryMb + 1024),
+    maxFileSizeMb: DEFAULT_KERNEL_RESOURCE_LIMITS.maxFileSizeMb,
+    maxOpenFiles: DEFAULT_KERNEL_RESOURCE_LIMITS.maxOpenFiles
+  };
+  const limits = {};
+  for (const [name, fallback] of Object.entries(defaults)) {
+    const value = input[name] ?? fallback;
+    const maximum = HARD_KERNEL_RESOURCE_LIMITS[name];
+    const minimum = name === 'maxOpenFiles' ? 32 : 1;
+    if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+      throw new RangeError(`${name} must be an integer between ${minimum} and ${maximum}.`);
+    }
+    limits[name] = value;
+  }
+  if (limits.maxAddressSpaceMb < buildLimits.memoryMb + 256) {
+    throw new RangeError('maxAddressSpaceMb must be at least memoryMb + 256 to leave room for the Node.js runtime.');
+  }
+  return Object.freeze(limits);
+}
+
+function createPrlimitArguments(limits) {
+  const mebibyte = 1024 * 1024;
+  return [
+    `--cpu=${limits.cpuTimeSeconds}:${limits.cpuTimeSeconds + 1}`,
+    `--as=${limits.maxAddressSpaceMb * mebibyte}:${limits.maxAddressSpaceMb * mebibyte}`,
+    `--fsize=${limits.maxFileSizeMb * mebibyte}:${limits.maxFileSizeMb * mebibyte}`,
+    `--nofile=${limits.maxOpenFiles}:${limits.maxOpenFiles}`,
+    '--core=0:0', '--'
+  ];
 }
 
 function selectedEnvironment(manifest, temporaryDirectory) {
@@ -122,12 +187,16 @@ export async function runNodeWorker({
   timeoutMs,
   memoryMb,
   maxOutputBytes,
-  sandbox = false
+  sandbox = false,
+  kernelLimitsMode = 'auto',
+  kernelResourceLimits = {}
 } = {}) {
   if (!workerPath) throw new TypeError('workerPath is required.');
   const projectRoot = resolve(cwd);
   const worker = resolve(workerPath);
   const limits = validateLimits({ timeoutMs, memoryMb, maxOutputBytes });
+  if (!['auto', 'required', 'off'].includes(kernelLimitsMode)) throw new RangeError('kernelLimitsMode must be auto, required or off.');
+  const resolvedKernelLimits = resolveKernelResourceLimits(kernelResourceLimits, limits);
   const payloadJson = JSON.stringify(payload);
   if (Buffer.byteLength(payloadJson, 'utf8') > 262_144) {
     throw new RangeError('Build worker payload exceeds the 256 KiB limit.');
@@ -144,6 +213,14 @@ export async function runNodeWorker({
   const bwrap = sandbox ? await findBubblewrap() : null;
   if (sandbox && !bwrap) {
     throw new Error('Sandbox mode requires bubblewrap (bwrap). Install it and retry; Vundeka will not silently fall back to an unsandboxed build.');
+  }
+
+  if (kernelLimitsMode === 'required' && process.platform !== 'linux') {
+    throw new Error('Required kernel resource limits need Linux prlimit. The build was not started.');
+  }
+  const prlimit = kernelLimitsMode !== 'off' && process.platform === 'linux' ? await findPrlimit() : null;
+  if (kernelLimitsMode === 'required' && !prlimit) {
+    throw new Error('Required kernel resource limits need the prlimit utility. Install util-linux and retry; Vundeka will not silently run without kernel limits.');
   }
 
   const temporaryDirectory = await mkdtemp(resolve(tmpdir(), 'vundeka-build-worker-'));
@@ -169,6 +246,11 @@ export async function runNodeWorker({
     command = plan.command;
     args = plan.args;
     childCwd = plan.cwd;
+  }
+
+  if (prlimit) {
+    args = [...createPrlimitArguments(resolvedKernelLimits), command, ...args];
+    command = prlimit;
   }
 
   try {
@@ -247,7 +329,16 @@ export async function runNodeWorker({
       timer.unref?.();
     });
 
-    return result;
+    return {
+      ...result,
+      resourceControls: {
+        kernelLimitsApplied: Boolean(prlimit),
+        limiter: prlimit ? 'prlimit' : null,
+        mode: prlimit ? 'kernel-enforced' : 'runtime-only',
+        reason: prlimit ? null : (kernelLimitsMode === 'off' ? 'disabled' : process.platform !== 'linux' ? 'unsupported-platform' : 'prlimit-not-installed'),
+        limits: prlimit ? resolvedKernelLimits : null
+      }
+    };
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
@@ -272,7 +363,9 @@ export async function runIsolatedBuild(options = {}) {
     timeoutMs: options.timeoutMs,
     memoryMb: options.memoryMb,
     maxOutputBytes: options.maxOutputBytes,
-    sandbox: options.sandbox === true
+    sandbox: options.sandbox === true,
+    kernelLimitsMode: options.kernelLimitsMode || 'auto',
+    kernelResourceLimits: options.kernelResourceLimits || {}
   });
 
   let envelope;
@@ -283,5 +376,5 @@ export async function runIsolatedBuild(options = {}) {
   }
   if (!envelope || typeof envelope !== 'object') throw new Error('Build worker returned an invalid response.');
   if (!envelope.ok) throw new Error(envelope.error || 'Build worker failed.');
-  return envelope.result;
+  return { ...envelope.result, resourceControls: workerResult.resourceControls };
 }

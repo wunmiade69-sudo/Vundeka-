@@ -216,6 +216,8 @@ export async function startDevServer({
   sandbox = false,
   buildTimeoutMs = 120_000,
   memoryMb = 768,
+  kernelLimitsMode = 'auto',
+  kernelResourceLimits = {},
   outputDir = '.vundeka/dev-dist'
 } = {}) {
   const projectRoot = resolve(cwd);
@@ -233,6 +235,7 @@ export async function startDevServer({
     throw new Error('Dev output must be a child directory of the project root.');
   }
   let version = 0;
+  let resourceControls = null;
   let closed = false;
   let building = false;
   let scanning = false;
@@ -248,8 +251,11 @@ export async function startDevServer({
       manifest,
       sandbox,
       timeoutMs: buildTimeoutMs,
-      memoryMb
+      memoryMb,
+      kernelLimitsMode,
+      kernelResourceLimits
     });
+    resourceControls = result.resourceControls || resourceControls;
     if (!result.success) {
       const message = formatBuildFailure(result);
       sendEvent(clients, 'build-error', { message });
@@ -419,8 +425,11 @@ export async function startDevServer({
       manifest,
       sandbox,
       timeoutMs: buildTimeoutMs,
-      memoryMb
+      memoryMb,
+      kernelLimitsMode,
+      kernelResourceLimits
     });
+    resourceControls = result.resourceControls || resourceControls;
     if (!result.success) throw new Error(formatBuildFailure(result));
     version = 1;
   }
@@ -458,6 +467,7 @@ export async function startDevServer({
     url: `http://${urlHost}:${actualPort}`,
     host: bindHost,
     port: actualPort,
+    get resourceControls() { return resourceControls; },
     close: async () => {
       closed = true;
       clearInterval(timer);

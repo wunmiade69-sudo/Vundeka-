@@ -22,8 +22,10 @@ Commands:
   check [file.vdk|file.paxi]                    Validate source and package imports
   build [file.vdk|file.paxi] [--out directory]  Create a minified single-entry production bundle
         [--vundeka-env-file path] [--sandbox]     Isolate the build with Linux bubblewrap
+        [--require-kernel-limits]                  Require Linux kernel rlimits (Linux/prlimit)
   dev [file.vdk|file.paxi] [--port number]        Start the loopback development server with HMR
        [--host 127.0.0.1] [--sandbox]              Enable CSS and frontend app-module HMR
+       [--require-kernel-limits]                  Require Linux kernel rlimits (Linux/prlimit)
 
 The Vundeka source package manager installs only local file: Vundeka packages.
 Declare browser-compatible JavaScript dependencies in package.json and install them with npm before building.
@@ -42,6 +44,7 @@ function parseOptions(values, commandName) {
   let output = null;
   let envFile = null;
   let sandbox = false;
+  let kernelLimitsMode = 'auto';
   let port = null;
   let host = null;
   let pollIntervalMs = null;
@@ -49,6 +52,10 @@ function parseOptions(values, commandName) {
     const value = values[index];
     if (value === '--sandbox') {
       sandbox = true;
+    } else if (value === '--require-kernel-limits') {
+      kernelLimitsMode = 'required';
+    } else if (value === '--no-kernel-limits') {
+      kernelLimitsMode = 'off';
     } else if (value === '--port' || value === '--poll-interval') {
       if (!values[index + 1] || values[index + 1].startsWith('--')) throw new Error(`${value} requires a number`);
       const number = Number(values[++index]);
@@ -69,7 +76,7 @@ function parseOptions(values, commandName) {
     } else if (!input) input = value;
     else throw new Error(`Unexpected argument: ${value}`);
   }
-  if (commandName === 'check' && (output || envFile || sandbox || port !== null || host || pollIntervalMs !== null)) {
+  if (commandName === 'check' && (output || envFile || sandbox || kernelLimitsMode !== 'auto' || port !== null || host || pollIntervalMs !== null)) {
     throw new Error('check does not accept build or dev server options');
   }
   if (commandName === 'build' && (port !== null || host || pollIntervalMs !== null)) {
@@ -78,7 +85,7 @@ function parseOptions(values, commandName) {
   if (commandName === 'dev' && (output || envFile)) {
     throw new Error('dev does not accept --out or --vundeka-env-file');
   }
-  return { input, output, envFile, sandbox, port, host, pollIntervalMs };
+  return { input, output, envFile, sandbox, kernelLimitsMode, port, host, pollIntervalMs };
 }
 
 async function loadManifest(cwd) {
@@ -173,9 +180,15 @@ async function main() {
       host: options.host || '127.0.0.1',
       port: options.port ?? 5173,
       pollIntervalMs: options.pollIntervalMs ?? 500,
-      sandbox: options.sandbox
+      sandbox: options.sandbox,
+      kernelLimitsMode: options.kernelLimitsMode
     });
     console.log(`Vundeka dev server running at ${server.url}`);
+    if (server.resourceControls?.kernelLimitsApplied) {
+      console.log('Build process protection: Linux kernel rlimits enforced through prlimit.');
+    } else {
+      console.warn(`Build process protection: runtime limits only (${server.resourceControls?.reason || 'capability unavailable'}).`);
+    }
     const shutdown = async () => {
       await server.close();
       process.exitCode = 0;
@@ -207,7 +220,8 @@ async function main() {
       outputDir: options.output || 'dist',
       envFile: options.envFile,
       manifest,
-      sandbox: options.sandbox
+      sandbox: options.sandbox,
+      kernelLimitsMode: options.kernelLimitsMode
     });
     if (!result.success) {
       printDiagnostics(result.diagnostics, input);
@@ -218,6 +232,11 @@ async function main() {
       console.log(`Included ${result.publicConfigCount} allow-listed public config value(s) in ${result.outputDir}/app.js`);
     }
     console.log(`Built ${input} -> ${result.outputDir} (${result.bundle.javascript}, minified ESM${result.bundle.stylesheet ? ', ' + result.bundle.stylesheet : ''}, ${result.files} files).`);
+    if (result.resourceControls?.kernelLimitsApplied) {
+      console.log('Build process protection: Linux kernel rlimits enforced through prlimit.');
+    } else {
+      console.warn(`Build process protection: runtime limits only (${result.resourceControls?.reason || 'capability unavailable'}).`);
+    }
     return;
   }
 
