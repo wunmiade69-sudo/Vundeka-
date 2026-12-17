@@ -153,7 +153,7 @@ function sendEvent(clients, event, data) {
 function injectClient(html) {
   const script = '<script type="module" src="/__vundeka/client.js"></script>';
   if (html.includes('/__vundeka/client.js')) return html;
-  if (/<\\/body>/i.test(html)) return html.replace(/<\/body>/i, script + '\n</body>');
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, script + '\n</body>');
   return html + '\n' + script;
 }
 
