@@ -27,9 +27,9 @@ The production CLI build now writes a static-host-ready ESM directory instead of
 
 The production build now uses Rollup to bundle the generated application, the referenced Vundeka runtime and declared npm dependencies into one minified browser ES module. The CSS pipeline extracts and minifies styles, processes CSS imports and URLs, and applies Autoprefixer. Referenced image/font assets are emitted with content hashes. The build retains the static-host-ready `dist/` layout and environment allow-list protections. Production build tooling requires Node.js 22 or newer. Third-party imports must be declared in the project's npm `package.json` and installed; Node built-ins are rejected for browser targets. See [Production Bundling and CSS Pipeline](docs/PRODUCTION-BUNDLE-0.10.1-alpha.14.md).
 
-## Compiler source milestone — 0.10.1-alpha.16
+## Compiler source milestone — 0.10.1-alpha.15
 
-The Node project compiler now enforces bounded source-graph resource budgets before parsing Vundeka modules. Defaults are 1 MiB per source file, 10 MiB of total project source, 256 unique modules including the entry file, and 64 dependency edges from the entry. Projects may lower or raise these limits through a validated `resourceLimits` manifest object, within hard compiler ceilings. Resource failures produce stable diagnostic `VDKC0013` and compilation emits no code. See [Project Resource Limits](docs/PROJECT-RESOURCE-LIMITS-0.10.1-alpha.16.md).
+The Node project compiler now enforces bounded source-graph resource budgets before parsing Vundeka modules. Defaults are 1 MiB per source file, 10 MiB of total project source, 256 unique modules including the entry file, and 64 dependency edges from the entry. Projects may lower or raise these limits through a validated `resourceLimits` manifest object, within hard compiler ceilings. Resource failures produce stable diagnostic `VDKC0013` and compilation emits no code. See [Project Resource Limits](docs/PROJECT-RESOURCE-LIMITS-0.10.1-alpha.15.md).
 
 ## Compiler source milestone — 0.10.1-alpha.16
 
