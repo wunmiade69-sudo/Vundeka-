@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { runNodeWorker } from '../packages/cli/isolate.js';
+
+async function workerFile(t, source) {
+  const directory = await mkdtemp(resolve(tmpdir(), 'vundeka-isolation-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workerPath = resolve(directory, 'worker.mjs');
+  await writeFile(workerPath, source);
+  return workerPath;
+}
+
+test('bounded worker executes without a shell and returns captured output', async t => {
+  const workerPath = await workerFile(t, `
+    const payload = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'));
+    process.stdout.write(JSON.stringify({ value: payload.value, shell: false }));
+  `);
+  const result = await runNodeWorker({
+    workerPath,
+    payload: { value: 'vundeka' },
+    timeoutMs: 5000,
+    memoryMb: 256,
+    maxOutputBytes: 2048
+  });
+  assert.deepEqual(JSON.parse(result.stdout), { value: 'vundeka', shell: false });
+  assert.equal(result.code, 0);
+});
+
+test('worker is terminated when its wall-clock budget is exceeded', async t => {
+  const workerPath = await workerFile(t, 'while (true) {}');
+  await assert.rejects(
+    runNodeWorker({ workerPath, timeoutMs: 500, memoryMb: 256, maxOutputBytes: 2048 }),
+    /wall-clock limit and was terminated/
+  );
+});
+
+test('worker is terminated when combined stdout and stderr exceed the capture budget', async t => {
+  const workerPath = await workerFile(t, `
+    process.stdout.write('x'.repeat(4096));
+    setInterval(() => {}, 1000);
+  `);
+  await assert.rejects(
+    runNodeWorker({ workerPath, timeoutMs: 5000, memoryMb: 256, maxOutputBytes: 1024 }),
+    /output exceeded the 1024 byte capture limit/
+  );
+});
+
+test('invalid worker limits are rejected before process creation', async t => {
+  const workerPath = await workerFile(t, 'process.stdout.write("should not run")');
+  await assert.rejects(
+    runNodeWorker({ workerPath, timeoutMs: 999_999 }),
+    /timeoutMs must be an integer between 1 and 300000/
+  );
+});
