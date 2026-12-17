@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Directly editable Vundeka compiler, project compiler and CLI source.",
   "scripts": {
-    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js",
-    "test:compiler": "node --test tests/compiler.test.js tests/modules.test.js",
+    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js tests/diagnostics-integration.test.js",
+    "test:compiler": "node --test tests/compiler.test.js tests/modules.test.js tests/diagnostics-integration.test.js",
     "vundeka": "node packages/cli/index.mjs",
     "vundeka:check:modules": "node packages/cli/index.mjs check examples/module-demo/main.vdk",
     "vundeka:check:std": "node packages/cli/index.mjs check examples/std-demo/main.vdk"
