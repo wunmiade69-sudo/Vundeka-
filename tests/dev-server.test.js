@@ -36,10 +36,16 @@ async function nextSseEvent(reader, eventName, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
-    const result = await Promise.race([
-      reader.read(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for HMR event')), remaining))
-    ]);
+    let timeout;
+    const timeoutPromise = new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Timed out waiting for HMR event')), remaining);
+    });
+    let result;
+    try {
+      result = await Promise.race([reader.read(), timeoutPromise]);
+    } finally {
+      clearTimeout(timeout);
+    }
     if (result.done) throw new Error('HMR event stream closed unexpectedly');
     buffer += decoder.decode(result.value, { stream: true });
     if (buffer.includes(`event: ${eventName}\\n`)) return buffer;
