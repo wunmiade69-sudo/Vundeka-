@@ -38,9 +38,9 @@ Production builds now execute in a bounded worker process with a configurable wa
 The new `vundeka dev` server binds to loopback, serves only the generated build directory, watches a bounded set of project files and provides an SSE update channel. CSS changes are swapped without navigation. For frontend-targeted `.vdk` applications, source and JavaScript module changes rebuild and re-import the app entry without a full-page reload; declared app-level `state` values survive, while component-local hook state is recreated. Legacy `.paxi` applications and non-module changes use a full reload. See [Development Server and HMR](docs/DEV-SERVER-HMR-0.10.1-alpha.16.md).
 
 
-## Frontend runtime milestone — 0.10.2-alpha.3
+## Frontend runtime milestone — 0.10.2-alpha.4
 
-The source-first frontend runtime now supports server-side rendering with `renderToString()` and client hydration with `createDOMRenderer().hydrate()`. SSR escapes output, suppresses component effects and rejects unsafe markup/URL/CSS inputs. Hydration reuses compatible server DOM, restores client event handling and preserves user-edited form values. It remains an application-level rendering API: HTTP routing, streaming responses, request data loading and automatic application-state serialization remain the responsibility of the host backend. See [SSR, Hydration and Incremental Parsing](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.3.md).
+The source-first frontend runtime now supports server-side rendering with `renderToString()` and client hydration with `createDOMRenderer().hydrate()`. SSR escapes output, suppresses component effects and rejects unsafe markup/URL/CSS inputs. Hydration reuses compatible server DOM, restores client event handling and preserves user-edited form values. It remains an application-level rendering API: HTTP routing, streaming responses, request data loading and automatic application-state serialization remain the responsibility of the host backend. See [SSR, Hydration and Dependency-aware Incremental Compilation](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.4.md).
 
 ## Historical compressed compiler source chain
 
@@ -453,9 +453,9 @@ The compiler, Node project compiler and CLI now have canonical editable source u
 See [the compiler diagnostics integration contract](docs/COMPILER-DIAGNOSTICS-INTEGRATION-0.10.1-alpha.8.md).
 
 
-## 0.10.2-alpha.3 — SSR, hydration and incremental compilation
+## 0.10.2-alpha.4 — SSR, hydration and incremental compilation
 
-The frontend runtime provides synchronous and async server rendering, bounded HTML-safe hydration-data transfer, and recoverable DOM hydration with nested mismatch diagnostics. Build workers persist content-verified parser cache entries between isolated workers; changed modules are reparsed and unrelated Vundeka source files are skipped by the dev server. Linking, semantic analysis and final application generation still run for the active graph. This remains incremental parsing, not per-module code generation. HMR remains application-entry replacement rather than component-level hot replacement. See [SSR, Hydration and Incremental Parsing](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.3.md).
+The frontend runtime provides synchronous and async server rendering, bounded HTML-safe hydration-data transfer, and recoverable DOM hydration with nested mismatch diagnostics. Build workers persist content-verified parser cache entries between isolated workers; changed modules are reparsed and unrelated Vundeka source files are skipped by the dev server. Linking, semantic analysis and final application generation still run for the active graph. This remains incremental parsing, not per-module code generation. HMR remains application-entry replacement rather than component-level hot replacement. See [SSR, Hydration and Incremental Parsing](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.4.md).
 
 ## 0.10.2-alpha.2 — Dependency-aware WebSocket HMR
 
