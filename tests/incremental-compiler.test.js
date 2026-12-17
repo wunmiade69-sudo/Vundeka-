@@ -46,7 +46,7 @@ test('incremental cache refuses paths outside project root',async t=>{
 test('corrupt cache entries are reparsed safely',async t=>{
  const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
  await compileProject(entry,options);
- const cacheRoot=resolve(root,'.vundeka/cache/compiler'),entries=(await readdir(cacheRoot)).filter(name=>!name.startsWith('program-'));
+ const cacheRoot=resolve(root,'.vundeka/cache/compiler'),entries=(await readdir(cacheRoot)).filter(name=>!name.startsWith('program-')&&!name.startsWith('module-codegen-'));
  assert.equal(entries.length,2);await writeFile(resolve(cacheRoot,entries[0]),'{invalid JSON');
  const result=await compileProject(entry,options);
  assert.equal(result.success,true);assert.equal(result.incremental.cacheMisses,1);assert.equal(result.incremental.cacheHits,1);
@@ -70,7 +70,7 @@ test('incremental compiler reuses successful whole-program analysis and code gen
 test('incremental program cache invalidates when any transitive module changes',async t=>{
  const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
  const first=await compileProject(entry,options);
- await writeFile(resolve(root,'src/components/panel.vdk'),'export component Panel() { card { text("Changed dependency") } }\\n');
+ await writeFile(resolve(root,'src/components/panel.vdk'),'export component Panel() { card { text("Changed dependency") } }' + String.fromCharCode(10));
  const second=await compileProject(entry,options);
  assert.equal(second.success,true,JSON.stringify(second.diagnostics));
  assert.equal(second.incremental.programCacheHits,0);
