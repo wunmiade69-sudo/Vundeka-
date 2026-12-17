@@ -285,6 +285,9 @@ test('tolerant lexer reports bad characters but keeps parsing and semantic analy
   assert.equal(result.code, null);
   assert.deepEqual(result.ast.app.pages[0].children[0].children.map(child => child.name), ['text', 'button', 'text']);
   assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0001').length, 1);
+  const lexicalDiagnostic = result.diagnostics.find(item => item.diagnosticCode === 'VDKC0001');
+  assert.equal(lexicalDiagnostic.file, 'src/lexical-recovery.vdk');
+  assert.equal(lexicalDiagnostic.diagnostic.source.name, 'src/lexical-recovery.vdk');
   assert.ok(result.diagnostics.some(item =>
     item.diagnosticCode === 'VDKC0004' && item.message.includes('missingAfterLexicalError')
   ), JSON.stringify(result.diagnostics));
