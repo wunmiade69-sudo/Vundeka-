@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/compiler",
-  "version": "0.10.3-alpha.3",
+  "version": "0.10.3-alpha.4.1",
   "type": "module",
   "private": true,
   "exports": {

@@ -330,12 +330,27 @@ class Parser {
     return { type: 'ConstantDeclaration', name, value, exported, line: token.line, column: token.column };
   }
 
+  parseTypeAnnotation() {
+    if (this.match('{')) {
+      const properties = Object.create(null);
+      while (!this.is('}') && !this.is('eof')) {
+        const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected a property name in object type');
+        const key = keyToken.value;
+        if (Object.hasOwn(properties, key)) throw this.syntaxError(`Duplicate property "${key}" in object type`, keyToken, 'PAXI1002');
+        this.expect(':', undefined, 'Expected : after object type property');
+        properties[key] = this.parseTypeAnnotation();
+        if (!this.match(',')) break;
+      }
+      this.expect('}', undefined, 'Expected } after object type');
+      return { kind: 'object', properties };
+    }
+    return this.identifier('Expected a type name');
+  }
+
   parseState() {
     const token = this.expect('identifier', 'state');
     const name = this.identifier('Expected a state variable name');
-    const annotation = this.match(':')
-      ? this.identifier('Expected a state type after :')
-      : null;
+    const annotation = this.match(':') ? this.parseTypeAnnotation() : null;
     this.expect('=', undefined, 'Expected = after state name or type annotation');
     const initial = this.parseValue();
     return { type: 'StateDeclaration', name, annotation, initial, line: token.line, column: token.column };

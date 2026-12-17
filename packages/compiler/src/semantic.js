@@ -68,14 +68,34 @@ export function analyze(program) {
         : isObjectLiteral(state.initial)
           ? 'object'
           : typeof state.initial;
+    const isValidDeclaredType = declared => typeof declared === 'string'
+      ? primitiveTypes.has(declared)
+      : declared?.kind === 'object' && Object.values(declared.properties || {}).every(isValidDeclaredType);
+    const matchesDeclaredType = (declared, value) => {
+      if (typeof declared === 'string') {
+        const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : isObjectLiteral(value) ? 'object' : typeof value;
+        return declared === actual;
+      }
+      if (!declared || declared.kind !== 'object' || !isObjectLiteral(value)) return false;
+      const expected = declared.properties || {};
+      const actual = value.value || {};
+      return Object.entries(expected).every(([key, type]) =>
+        Object.hasOwn(actual, key) && matchesDeclaredType(type, actual[key])
+      );
+    };
+    const describeDeclaredType = declared => typeof declared === 'string'
+      ? declared
+      : declared?.kind === 'object'
+        ? `{ ${Object.entries(declared.properties || {}).map(([key, type]) => `${key}: ${describeDeclaredType(type)}`).join(', ')} }`
+        : 'unknown';
     if (state.annotation) {
-      if (!primitiveTypes.has(state.annotation)) {
-        add(`Unknown state type "${state.annotation}". Supported explicit types in this release are string, number and boolean.`, state, 'VDKC0008');
-      } else if (state.annotation !== inferredType) {
-        add(`State "${state.name}" is annotated as ${state.annotation}, but its initial value has type ${inferredType}.`, state, 'VDKC0008');
+      if (!isValidDeclaredType(state.annotation)) {
+        add(`Unsupported state type "${describeDeclaredType(state.annotation)}". Object types may contain string, number, boolean and nested object properties.`, state, 'VDKC0008');
+      } else if (!matchesDeclaredType(state.annotation, state.initial)) {
+        add(`State "${state.name}" has an initial value that does not match declared type ${describeDeclaredType(state.annotation)}.`, state, 'VDKC0008');
       }
     }
-    state.inferredType = state.annotation || inferredType;
+    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : inferredType;
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();

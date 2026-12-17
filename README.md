@@ -469,3 +469,8 @@ The frontend runtime provides synchronous and async server rendering, bounded HT
 - JavaScript HMR messages include changed modules and their transitive importers; CSS changes remain in-place updates and non-module project changes trigger a full reload.
 
 This HMR release still refreshes the bundled app entry to apply code changes; it does not claim per-module execution or arbitrary framework-level state preservation. See [the WebSocket HMR guide](docs/WEBSOCKET-HMR-0.10.2-alpha.2.md).
+
+
+## Compiler source milestone — 0.10.3-alpha.4.1
+
+The static type system now supports structural object annotations on application state, including nested records. Required declared properties are checked recursively against object-literal initial values; additional properties are permitted using structural assignability. Supported property types are `string`, `number`, `boolean`, and nested object records. Existing primitive annotations and untyped state declarations remain compatible. Array element types, unions, nullable types, optional properties and cross-module structural declarations remain future work. See [Structural Object State Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.4.1.md).

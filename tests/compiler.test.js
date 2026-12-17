@@ -493,3 +493,43 @@ component Legacy(value) { text(value) }
 app LegacyApp { page Home { Legacy("works") } }`);
   assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
 });
+
+
+test('Vundeka validates structural object state annotations, including nested records', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+app TypedRecords {
+  state profile: { name: string, active: boolean, account: { plan: string, seats: number } } = {
+    name: "Amina",
+    active: true,
+    account: { plan: "Growth", seats: 5 }
+  }
+  page Home("/") { text(profile.account.plan) }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.match(valid.code, /"profile": \\{ "name": "Amina"/);
+
+  const missing = compile(`import UI from "vundeka/ui"
+app MissingField {
+  state profile: { name: string, active: boolean } = { name: "Amina" }
+  page Home("/") { text(profile.name) }
+}`);
+  assert.equal(missing.success, false);
+  assert.ok(missing.diagnostics.some(item => item.code === 'VDKC0008'));
+
+  const wrongNestedType = compile(`import UI from "vundeka/ui"
+app WrongNestedType {
+  state profile: { account: { seats: number } } = { account: { seats: "five" } }
+  page Home("/") { text(profile.account.seats) }
+}`);
+  assert.equal(wrongNestedType.success, false);
+  assert.ok(wrongNestedType.diagnostics.some(item => item.code === 'VDKC0008'));
+});
+
+test('Vundeka structural object state annotations allow additional properties', () => {
+  const result = compile(`import UI from "vundeka/ui"
+app ExtraFields {
+  state profile: { name: string } = { name: "Amina", active: true }
+  page Home("/") { text(profile.name) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
