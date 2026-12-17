@@ -186,19 +186,19 @@ function sendEvent(clients, event, data) {
 }
 
 function injectClient(html) {
-  const appScript = /<script\\b[^>]*\\bsrc\\s*=\\s*(["'])(?:\\.\\/)?app\\.js(?:[?#][^"']*)?\\1[^>]*>\\s*<\\/script>/i;
+  const appScript = /<script\b[^>]*\bsrc\s*=\s*(["'])(?:\.\/)?app\.js(?:[?#][^"']*)?\1[^>]*>\s*<\/script>/i;
   const bootstrapTag = '<script type="module" src="/__vundeka/bootstrap.js"></script>';
   const clientTag = '<script type="module" src="/__vundeka/client.js"></script>';
 
   if (appScript.test(html)) html = html.replace(appScript, bootstrapTag);
   else if (!html.includes('/__vundeka/bootstrap.js')) {
-    if (/<\\/body>/i.test(html)) html = html.replace(/<\\/body>/i, bootstrapTag + '\\n</body>');
-    else html += '\\n' + bootstrapTag;
+    if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, bootstrapTag + '\n</body>');
+    else html += '\n' + bootstrapTag;
   }
 
   if (html.includes('/__vundeka/client.js')) return html;
-  if (/<\\/body>/i.test(html)) return html.replace(/<\\/body>/i, clientTag + '\\n</body>');
-  return html + '\\n' + clientTag;
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, clientTag + '\n</body>');
+  return html + '\n' + clientTag;
 }
 
 /**
