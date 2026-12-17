@@ -31,27 +31,65 @@ async function createProject(t) {
   return { cwd, manifest };
 }
 
-async function nextSseEvent(reader, eventName, timeoutMs = 10_000) {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const remaining = deadline - Date.now();
-    let timeout;
-    const timeoutPromise = new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('Timed out waiting for HMR event')), remaining);
-    });
-    let result;
-    try {
-      result = await Promise.race([reader.read(), timeoutPromise]);
-    } finally {
-      clearTimeout(timeout);
+async function connectWebSocket(url) {
+  assert.equal(typeof WebSocket, 'function', 'Node.js 22 WebSocket client support is required for this test');
+  const socket = new WebSocket(url);
+  await new Promise((resolvePromise, rejectPromise) => {
+    const timer = setTimeout(() => rejectPromise(new Error('Timed out opening HMR WebSocket')), 5000);
+    socket.addEventListener('open', () => { clearTimeout(timer); resolvePromise(); }, { once: true });
+    socket.addEventListener('error', () => { clearTimeout(timer); rejectPromise(new Error('Unable to open HMR WebSocket')); }, { once: true });
+  });
+  return socket;
+}
+
+function nextWebSocketMessage(socket, predicate, timeoutMs = 10_000) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      rejectPromise(new Error('Timed out waiting for HMR WebSocket message'));
+    }, timeoutMs);
+    const onMessage = event => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (!predicate(message)) return;
+      cleanup();
+      resolvePromise(message);
+    };
+    const onClose = () => {
+      cleanup();
+      rejectPromise(new Error('HMR WebSocket closed before the expected message'));
+    };
+    function cleanup() {
+      clearTimeout(timer);
+      socket.removeEventListener('message', onMessage);
+      socket.removeEventListener('close', onClose);
     }
-    if (result.done) throw new Error('HMR event stream closed unexpectedly');
-    buffer += decoder.decode(result.value, { stream: true });
-    if (buffer.includes(`event: ${eventName}\n`)) return buffer;
-  }
-  throw new Error('Timed out waiting for HMR event');
+    socket.addEventListener('message', onMessage);
+    socket.addEventListener('close', onClose);
+  });
+}
+
+async function createGraphProject(t) {
+  const project = await createProject(t);
+  await writeFile(resolve(project.cwd, project.manifest.entry), [
+    'import UI from "vundeka/ui"',
+    'import { Panel } from "./components/panel.vdk"',
+    'app DevServerDemo {',
+    '  page Home { Panel() }',
+    '}',
+    ''
+  ].join('\\n'));
+  await mkdir(resolve(project.cwd, 'src/components'), { recursive: true });
+  await writeFile(resolve(project.cwd, 'src/components/panel.vdk'), [
+    'import { Label } from "./label.vdk"',
+    'export component Panel() { card { Label() } }',
+    ''
+  ].join('\\n'));
+  await writeFile(resolve(project.cwd, 'src/components/label.vdk'), [
+    'export component Label() { text("Graph label v1") }',
+    ''
+  ].join('\\n'));
+  return project;
 }
 
 test('dev server serves the built app and injects the HMR client', async t => {
@@ -69,7 +107,8 @@ test('dev server serves the built app and injects the HMR client', async t => {
   const client = await fetch(server.url + '/__vundeka/client.js');
   assert.equal(client.status, 200);
   const clientSource = await client.text();
-  assert.match(clientSource, /EventSource/);
+  assert.match(clientSource, /new WebSocket/);
+  assert.match(clientSource, /__vundeka\\/ws/);
   assert.match(clientSource, /js-update/);
 
   const bootstrap = await fetch(server.url + '/__vundeka/bootstrap.js');
@@ -84,23 +123,34 @@ test('dev server serves the built app and injects the HMR client', async t => {
   assert.match(await bundle.text(), /Hot reload is connected|First development build/);
 });
 
-test('frontend source changes trigger a JavaScript HMR update event over the stream', async t => {
+test('frontend dependency changes send WebSocket HMR updates with transitive invalidation', async t => {
+  const { cwd, manifest } = await createGraphProject(t);
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  let socket;
+  t.after(async () => {
+    socket?.close();
+    await server.close();
+  });
+
+  socket = await connectWebSocket(server.url.replace(/^http:/, 'ws:') + '/__vundeka/ws');
+  const updatePromise = nextWebSocketMessage(socket, message => message.type === 'js-update');
+
+  await writeFile(resolve(cwd, 'src/components/label.vdk'), 'export component Label() { text("Graph label v2") }\\n');
+  const update = await updatePromise;
+  assert.equal(update.type, 'js-update');
+  assert.ok(update.data.changedModules.includes('src/components/label.vdk'));
+  assert.ok(update.data.affectedModules.includes('src/components/panel.vdk'));
+  assert.ok(update.data.affectedModules.includes('src/main.vdk'));
+  assert.equal(update.data.graphVersion, update.data.version);
+});
+
+test('legacy SSE HMR endpoint is retired in favor of WebSocket transport', async t => {
   const { cwd, manifest } = await createProject(t);
   const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
   t.after(() => server.close());
-
-  const stream = await fetch(server.url + '/__vundeka/events');
-  assert.equal(stream.status, 200);
-  const reader = stream.body.getReader();
-  t.after(() => reader.cancel().catch(() => {}));
-  await reader.read();
-
-  const sourcePath = resolve(cwd, manifest.entry);
-  const source = await (await import('node:fs/promises')).readFile(sourcePath, 'utf8');
-  await writeFile(sourcePath, source.replace('First development build', 'Updated development build'));
-
-  const eventData = await nextSseEvent(reader, 'js-update');
-  assert.match(eventData, /event: js-update/);
+  const response = await fetch(server.url + '/__vundeka/events');
+  assert.equal(response.status, 426);
+  assert.equal(response.headers.get('upgrade'), 'websocket');
 });
 
 test('dev server rejects non-loopback binding and untrusted Host headers', async t => {
@@ -147,4 +197,46 @@ test('dev server blocks symlinks that resolve outside the generated output tree'
 
   const response = await fetch(server.url + '/leak.txt');
   assert.equal(response.status, 403);
+});
+
+
+test('HMR WebSocket upgrade rejects remote Host and Origin headers', async t => {
+  const { cwd, manifest } = await createProject(t);
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+
+  async function attemptUpgrade(extraHeaders) {
+    return await new Promise((resolvePromise, rejectPromise) => {
+      const request = httpRequest({
+        hostname: '127.0.0.1',
+        port: server.port,
+        path: '/__vundeka/ws',
+        method: 'GET',
+        headers: {
+          Connection: 'Upgrade',
+          Upgrade: 'websocket',
+          'Sec-WebSocket-Version': '13',
+          'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+          ...extraHeaders
+        }
+      }, resolvePromise);
+      request.once('upgrade', (_response, socket) => {
+        socket.destroy();
+        rejectPromise(new Error('Unexpectedly accepted an unsafe WebSocket upgrade'));
+      });
+      request.once('error', rejectPromise);
+      request.end();
+    });
+  }
+
+  const badHost = await attemptUpgrade({ Host: 'attacker.example' });
+  assert.equal(badHost.statusCode, 403);
+  badHost.resume();
+
+  const badOrigin = await attemptUpgrade({
+    Host: `127.0.0.1:${server.port}`,
+    Origin: 'https://attacker.example'
+  });
+  assert.equal(badOrigin.statusCode, 403);
+  badOrigin.resume();
 });

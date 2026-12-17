@@ -62,6 +62,11 @@ test('compiler resolves nested module dependencies and aliases across the graph'
   const result = await compileProject(entry, { rootDir: root });
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.deepEqual(new Set(result.modules), new Set(['src/components/panel.vdk', 'src/components/tag.vdk']));
+  assert.deepEqual(result.moduleGraph, {
+    'src/components/panel.vdk': ['src/components/tag.vdk'],
+    'src/components/tag.vdk': [],
+    'src/main.vdk': ['src/components/panel.vdk']
+  });
   assert.match(result.code, /function Vdk[a-f0-9]{8}Panel/);
   assert.match(result.code, /function Vdk[a-f0-9]{8}Tag/);
 });
