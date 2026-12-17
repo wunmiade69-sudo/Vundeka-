@@ -1,0 +1,14 @@
+import UI from "vundeka/ui"
+import { ProductCard } from "@acme/ui-kit"
+import { CompactCard } from "@acme/ui-kit/card"
+
+app PackageManagerDemo {
+  page Home("/") {
+    column {
+      heading("Vundeka Packages", level: 1)
+      text("Install reusable source packages with a lockfile and integrity verification.")
+      ProductCard("Local package", "This component came from @acme/ui-kit.")
+      CompactCard("Explicit subpath export")
+    }
+  }
+}

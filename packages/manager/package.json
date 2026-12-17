@@ -1,0 +1,14 @@
+{
+  "name": "@vundeka/manager",
+  "version": "0.8.1-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic local-source package manager with a documented registry protocol boundary.",
+  "exports": {
+    ".": "./index.js"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,18 @@
+import UI from "vundeka/ui"
+import { FeatureCard, StatusBadge as Badge } from "./components/ui"
+
+app VundekaModuleDemo {
+  state clicks = 0
+  page Home("/") {
+    column {
+      heading("Vundeka modules", level: 1)
+      text("Reusable components can now live in separate Vundeka source files.")
+      FeatureCard("Local modules", "Import exported components with explicit names.")
+      Badge("Module graph resolved")
+      stat("Button clicks", clicks, "Reactive state in a compiled .vdk application")
+      button("Increment clicks", variant: "primary") {
+        onClick { increment(clicks) }
+      }
+    }
+  }
+}

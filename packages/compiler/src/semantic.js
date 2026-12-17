@@ -1,0 +1,333 @@
+const COMPONENTS = new Set([
+  'column', 'row', 'grid', 'container', 'card', 'section', 'header', 'footer', 'main', 'nav', 'form',
+  'heading', 'text', 'paragraph', 'button', 'badge', 'input', 'divider', 'stat', 'avatar', 'empty', 'link', 'image', 'spacer'
+]);
+const ACTIONS = new Set(['log', 'alert', 'navigate', 'increment', 'decrement', 'set', 'update', 'request', 'invoke']);
+const OPTIONS = {
+  grid: new Set(['columns']), heading: new Set(['level']), badge: new Set(['tone']),
+  button: new Set(['variant', 'disabled', 'title', 'ariaLabel', 'type']),
+  input: new Set(['type', 'placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'autocomplete', 'min', 'max']),
+  link: new Set(['href', 'target']), spacer: new Set(['size']), image: new Set(['src', 'alt', 'width', 'height', 'loading'])
+};
+const isReference = value => value && typeof value === 'object' && value.type === 'IdentifierReference';
+const isMember = value => value && typeof value === 'object' && value.type === 'MemberExpression';
+const isObjectLiteral = value => value && typeof value === 'object' && value.type === 'ObjectLiteral';
+const isCall = value => value && typeof value === 'object' && value.type === 'CallExpression';
+const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
+const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
+const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
+const OBJECT_METHODS = {
+  sessionStore: { get: [0, 0], set: [1, 1], clear: [0, 0] },
+  authClient: { initialize: [0, 0], getSession: [0, 0], getUser: [0, 1], getAccessToken: [0, 1], signIn: [1, 2], signUp: [1, 2], signOut: [0, 1], refreshSession: [0, 1], dispose: [0, 0] },
+  dataClient: { table: [1, 1, 'dataTable'], from: [1, 1, 'dataTable'] },
+  dataTable: { select: [0, 1], findOne: [1, 2], insert: [1, 2], update: [1, 2], remove: [0, 1], delete: [0, 1], upsert: [1, 2] }
+};
+
+export function analyze(program) {
+  const diagnostics = [];
+  const add = (message, node, code = 'PAXI2xxx') => diagnostics.push({ severity: 'error', code, message, line: node?.line ?? 1, column: node?.column ?? 1, ...(node?.sourceFile ? { file: node.sourceFile } : {}) });
+  const uiImports = program.imports.filter(item => ['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI');
+  const httpImports = program.imports.filter(item => ['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP');
+  const invalidImports = program.imports.filter(item => !((['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI') || (['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP')));
+  if (uiImports.length !== 1 || invalidImports.length > 0 || program.imports.length !== uiImports.length + httpImports.length || httpImports.length > 1) {
+    add('Import UI from "vundeka/ui" is required. Optional HTTP support uses import HTTP from "vundeka/http".', program.imports[0], 'PAXI2005');
+  }
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(program.app.name)) add('Application names must start with a letter and contain only letters, numbers or underscores', program.app, 'PAXI2006');
+
+
+  const routes = new Set();
+  program.app.pages.forEach((page, index) => {
+    const route = page.route ?? (index === 0 ? '/' : `/${page.name.toLowerCase()}`);
+    if (!validPath(route)) add('Page routes must be local paths beginning with / and cannot contain query strings, fragments or backslashes', page, 'PAXI2044');
+    if (routes.has(route)) add(`Duplicate page route "${route}"`, page, 'PAXI2045');
+    routes.add(route);
+    page.route = route;
+  });
+
+  const states = new Map();
+  for (const state of program.app.states) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(state.name) || JS_RESERVED.has(state.name) || state.name.startsWith('__vdk') || state.name.startsWith('__paxi')) add('State names must be valid non-reserved identifiers and cannot use reserved compiler prefixes', state, 'PAXI2025');
+    if (states.has(state.name)) add(`Duplicate state variable "${state.name}"`, state, 'PAXI2026');
+    if (!isLiteral(state.initial)) add('State initial values must be literals, arrays or object records containing literal values', state, 'PAXI2027');
+    states.set(state.name, state);
+  }
+  const componentDefinitions = new Map();
+  const functionDefinitions = new Map();
+  const constantDefinitions = new Map();
+  const constantOrder = new Map((program.constants || []).map((constant, index) => [constant.name, index]));
+  const valueBindings = program.valueBindings instanceof Map ? program.valueBindings : new Map();
+  const declaredNames = new Set();
+  for (const component of program.components || []) {
+    if (declaredNames.has(component.name)) add(`Duplicate declaration ${JSON.stringify(component.name)}`, component, 'PAXI2080');
+    declaredNames.add(component.name);
+    if (!/^[A-Z][A-Za-z0-9_]*$/.test(component.name) || JS_RESERVED.has(component.name) || component.name.startsWith('__')) {
+      add('Custom component names must start with an uppercase letter and use valid non-reserved identifiers', component, 'PAXI2060');
+    }
+    if (COMPONENTS.has(component.name.toLowerCase()) || componentDefinitions.has(component.name) || states.has(component.name)) add(`Duplicate or reserved custom component "${component.name}"`, component, 'PAXI2061');
+    const seenParams = new Set();
+    for (const param of component.params) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || states.has(param) || seenParams.has(param)) {
+        add(`Invalid, duplicate or conflicting component parameter "${param}"`, component, 'PAXI2062');
+      }
+      seenParams.add(param);
+    }
+    componentDefinitions.set(component.name, component);
+  }
+  for (const fn of program.functions || []) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(fn.name) || JS_RESERVED.has(fn.name) || fn.name.startsWith('__')) add('Function names must be valid non-reserved identifiers', fn, 'PAXI2081');
+    if (declaredNames.has(fn.name) || states.has(fn.name)) add(`Duplicate or conflicting function ${JSON.stringify(fn.name)}`, fn, 'PAXI2082');
+    declaredNames.add(fn.name);
+    const params = new Set();
+    for (const param of fn.params) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || params.has(param) || states.has(param)) add(`Invalid or duplicate function parameter ${JSON.stringify(param)}`, fn, 'PAXI2083');
+      params.add(param);
+    }
+    functionDefinitions.set(fn.name, fn);
+  }
+  for (const constant of program.constants || []) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(constant.name) || JS_RESERVED.has(constant.name) || constant.name.startsWith('__')) add('Constant names must be valid non-reserved identifiers', constant, 'PAXI2084');
+    if (declaredNames.has(constant.name) || states.has(constant.name)) add(`Duplicate or conflicting constant ${JSON.stringify(constant.name)}`, constant, 'PAXI2085');
+    declaredNames.add(constant.name);
+    constantDefinitions.set(constant.name, constant);
+  }
+
+  const valueType = value => {
+    if (isReference(value)) {
+      const binding = valueBindings.get(value.name);
+      if (binding?.returns) return binding.returns;
+      const constant = constantDefinitions.get(value.name);
+      return constant ? valueType(constant.value) : null;
+    }
+    if (isCall(value)) return callSignature(value)?.returns || null;
+    return null;
+  };
+  const memberSignature = member => {
+    if (!isMember(member)) return null;
+    if (isReference(member.object)) {
+      const binding = valueBindings.get(member.object.name);
+      if (binding?.kind === 'namespace') {
+        const exported = binding.members.get(member.property);
+        return exported?.type === 'function' ? exported : null;
+      }
+    }
+    const type = valueType(member.object);
+    const signature = OBJECT_METHODS[type]?.[member.property];
+    return signature ? { minArgs: signature[0], maxArgs: signature[1], ...(signature[2] ? { returns: signature[2] } : {}) } : null;
+  };
+  const callSignature = expression => {
+    if (!isCall(expression)) return null;
+    if (isReference(expression.callee)) {
+      const binding = valueBindings.get(expression.callee.name);
+      if (binding?.kind === 'function') return binding;
+      const local = functionDefinitions.get(expression.callee.name);
+      if (local) return { minArgs: local.params.length, maxArgs: local.params.length };
+      return null;
+    }
+    if (isMember(expression.callee)) return memberSignature(expression.callee);
+    return null;
+  };
+  const componentEdges = new Map([...componentDefinitions.keys()].map(name => [name, new Set()]));
+  const collectComponentCalls = (nodes, owner) => {
+    for (const node of nodes) {
+      if (node.type === 'If') {
+        collectComponentCalls(node.consequent, owner);
+        collectComponentCalls(node.alternate, owner);
+      } else if (node.type === 'Each') collectComponentCalls(node.children, owner);
+      else {
+        if (componentDefinitions.has(node.name)) componentEdges.get(owner)?.add(node.name);
+        collectComponentCalls(node.children || [], owner);
+      }
+    }
+  };
+  for (const component of program.components || []) collectComponentCalls(component.children, component.name);
+  const checkedComponents = new Set();
+  const activeComponents = new Set();
+  const detectComponentCycle = name => {
+    if (activeComponents.has(name)) {
+      add(`Recursive custom component cycle detected at "${name}"`, componentDefinitions.get(name), 'PAXI2068');
+      return;
+    }
+    if (checkedComponents.has(name)) return;
+    activeComponents.add(name);
+    for (const next of componentEdges.get(name) || []) detectComponentCycle(next);
+    activeComponents.delete(name);
+    checkedComponents.add(name);
+  };
+  for (const name of componentDefinitions.keys()) detectComponentCycle(name);
+
+  const checkReferences = (value, node, allowed, context, locals = new Set()) => {
+    if (isReference(value)) {
+      if (context === 'constant initializer' && constantOrder.has(value.name) && constantOrder.has(node.name) && constantOrder.get(value.name) >= constantOrder.get(node.name)) {
+        add(`Constant ${JSON.stringify(node.name)} can only reference constants declared earlier; ${JSON.stringify(value.name)} is not initialized yet`, node, 'PAXI2090');
+      }
+      if (!states.has(value.name) && !locals.has(value.name) && !valueBindings.has(value.name) && !functionDefinitions.has(value.name) && !constantDefinitions.has(value.name)) {
+        add(`Unknown variable, function, state variable or collection item ${JSON.stringify(value.name)}`, node, 'PAXI2028');
+      }
+      if (!allowed && !locals.has(value.name) && states.has(value.name)) add(`State references are not supported in ${context}`, node, 'PAXI2029');
+    } else if (isMember(value)) {
+      checkReferences(value.object, node, allowed, context, locals);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.property) || ['__proto__', 'prototype', 'constructor'].includes(value.property)) add('Unsafe or invalid property access', node, 'PAXI2043');
+      if (isReference(value.object)) {
+        const binding = valueBindings.get(value.object.name);
+        if (binding?.kind === 'namespace' && !binding.members.has(value.property)) add(`Standard-library namespace ${JSON.stringify(value.object.name)} does not export ${JSON.stringify(value.property)}`, node, 'PAXI2088');
+      }
+    } else if (isCall(value)) {
+      const signature = callSignature(value);
+      if (!signature) {
+        if (isMember(value.callee)) add(`The imported Vundeka object does not expose method ${JSON.stringify(value.callee.property)}`, node, 'PAXI2088');
+        else add('Function calls must target a declared or imported function', node, 'PAXI2086');
+      }
+      if (signature && (value.args.length < signature.minArgs || value.args.length > signature.maxArgs)) {
+        add(`Function expects ${signature.minArgs === signature.maxArgs ? signature.minArgs : `${signature.minArgs} to ${signature.maxArgs}`} argument(s), received ${value.args.length}`, node, 'PAXI2089');
+      }
+      checkReferences(value.callee, node, true, context, locals);
+      value.args.forEach(item => checkReferences(item, node, allowed, context, locals));
+    } else if (isObjectLiteral(value)) Object.values(value.value).forEach(item => checkReferences(item, node, allowed, context, locals));
+    else if (Array.isArray(value)) value.forEach(item => checkReferences(item, node, allowed, context, locals));
+  };
+
+  for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
+  for (const fn of program.functions || []) checkReferences(fn.value, fn, false, 'function return expression', new Set(fn.params));
+
+  const validateRequest = (handler, node) => {
+    const [reference, method, path, body, errorReference] = handler.args;
+    if (httpImports.length !== 1) add('request requires import HTTP from "vundeka/http"', node, 'PAXI2039');
+    if (handler.args.length < 3 || handler.args.length > 5 || !isReference(reference) || !states.has(reference.name) || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || !validPath(path)) {
+      add('request expects request(resultState, "GET|POST|PUT|PATCH|DELETE", "/path", optionalBody, optionalErrorState)', node, 'PAXI2040');
+      return;
+    }
+    const resultInitial = states.get(reference.name).initial;
+    if (!(typeof resultInitial === 'string' || Array.isArray(resultInitial) || isObjectLiteral(resultInitial))) add('request result state must be initialized with a string, array or object record', node, 'PAXI2041');
+    if (handler.args.length >= 4) checkReferences(body, node, true, 'request body');
+    if (method === 'GET' && handler.args.length >= 4 && body !== null) add('GET requests cannot include a request body', node, 'PAXI2046');
+    if (handler.args.length === 5 && (!isReference(errorReference) || !states.has(errorReference.name) || typeof states.get(errorReference.name).initial !== 'string')) add('The optional request error target must be a declared string state', node, 'PAXI2047');
+  };
+
+  const validateInvoke = (handler, node) => {
+    const [resultReference, expression, errorReference] = handler.args;
+    if (handler.args.length < 2 || handler.args.length > 3 || !isReference(resultReference) || !states.has(resultReference.name) || !isCall(expression)) {
+      add('invoke expects invoke(resultState, importedAsyncCall, optionalErrorState)', node, 'PAXI2057');
+      return;
+    }
+    checkReferences(expression, node, true, 'invoke expression');
+    if (handler.args.length === 3 && (!isReference(errorReference) || !states.has(errorReference.name) || typeof states.get(errorReference.name).initial !== 'string')) {
+      add('The optional invoke error target must be a declared string state', node, 'PAXI2058');
+    }
+  };
+
+  const validateHandler = (eventName, handler, node) => {
+    if (!ACTIONS.has(handler.action)) add(`Unsupported ${eventName} action "${handler.action}". Available actions: ${[...ACTIONS].join(', ')}`, node, 'PAXI2015');
+    if (['log', 'alert', 'navigate'].includes(handler.action) && (handler.args.length !== 1 || typeof handler.args[0] !== 'string')) add(`${handler.action} requires one string argument`, node, 'PAXI2016');
+    if (handler.action === 'request') validateRequest(handler, node);
+    if (handler.action === 'invoke') validateInvoke(handler, node);
+    if (handler.action === 'update') {
+      const reference = handler.args[0];
+      if (!['input', 'change'].includes(eventName) || handler.args.length !== 1 || !isReference(reference) || !states.has(reference.name) || typeof states.get(reference.name).initial !== 'string') add('update requires an input/change event and one declared string state', node, 'PAXI2048');
+    }
+    if (['increment', 'decrement'].includes(handler.action)) {
+      const state = handler.args[0];
+      if (handler.args.length !== 1 || !isReference(state) || !states.has(state.name)) add(`${handler.action} requires the name of a declared state variable`, node, 'PAXI2030');
+      else if (typeof states.get(state.name).initial !== 'number') add(`${handler.action} can only be used with numeric state`, node, 'PAXI2031');
+    }
+    if (handler.action === 'set') {
+      const [reference, value] = handler.args;
+      if (handler.args.length !== 2 || !isReference(reference) || !states.has(reference.name) || !isLiteral(value) || Array.isArray(value) || isObjectLiteral(value)) add('set requires a declared state variable and a scalar literal value', node, 'PAXI2032');
+      else if (typeof value !== typeof states.get(reference.name).initial) add('set value must have the same type as the state variable initial value', node, 'PAXI2033');
+    }
+  };
+
+  const visit = (node, locals = new Set()) => {
+    if (node.type === 'If') {
+      checkReferences(node.condition, node, true, 'if condition', locals);
+      if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
+        add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+      }
+      if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
+      node.consequent.forEach(child => visit(child, locals));
+      node.alternate.forEach(child => visit(child, locals));
+      return;
+    }
+    if (node.type === 'Each') {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(node.itemName) || JS_RESERVED.has(node.itemName) || node.itemName.startsWith('__')) add('Collection item names must be valid non-reserved identifiers', node, 'PAXI2054');
+      const sourceName = isReference(node.source) ? node.source.name : null;
+      if (!sourceName || !states.has(sourceName) || !Array.isArray(states.get(sourceName).initial)) add('each currently requires a declared array state, for example: each item in items { ... }', node, 'PAXI2055');
+      checkReferences(node.source, node, true, 'each collection', locals);
+      const nextLocals = new Set(locals);
+      if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
+      nextLocals.add(node.itemName);
+      if (node.key !== null && node.key !== undefined) {
+        checkReferences(node.key, node, true, 'each key selector', nextLocals);
+        if (!isMember(node.key) && !isReference(node.key)) add('each key must be a property or scalar reference, for example: key item.id', node, 'PAXI2069');
+        if (node.children.length !== 1 || node.children[0]?.type !== 'Component') add('A keyed each block must render exactly one component root per item', node, 'PAXI2070');
+      }
+      node.children.forEach(child => visit(child, nextLocals));
+      return;
+    }
+    const customDefinition = componentDefinitions.get(node.name);
+    if (!COMPONENTS.has(node.name) && !customDefinition) add(`Unknown UI component "${node.name}"`, node, 'PAXI2007');
+    if (customDefinition) {
+      if (Object.keys(node.named).length) add(`Custom component "${node.name}" accepts positional parameters only`, node, 'PAXI2065');
+      if (node.args.length !== customDefinition.params.length) add(`${node.name} expects ${customDefinition.params.length} argument(s)`, node, 'PAXI2066');
+      if (Object.keys(node.events || {}).length) add('Event handlers must be declared inside the custom component definition, not on its invocation', node, 'PAXI2067');
+      node.args.forEach(arg => checkReferences(arg, node, true, `${node.name} arguments`, locals));
+      node.children.forEach(child => visit(child, locals));
+      return;
+    }
+    const allowed = OPTIONS[node.name] || new Set();
+    for (const key of Object.keys(node.named)) if (!allowed.has(key)) add(`Unknown option "${key}" for component "${node.name}"`, node, 'PAXI2008');
+    const arity = {
+      column: [0, 0], row: [0, 0], grid: [0, 0], container: [0, 0], card: [0, 0], section: [0, 0], header: [0, 0], footer: [0, 0], main: [0, 0], nav: [0, 0], form: [0, 0],
+      heading: [1, 2], text: [1, 1], paragraph: [1, 1], button: [1, 1], badge: [1, 2], input: [0, 0],
+      divider: [0, 0], stat: [1, 3], avatar: [1, 1], empty: [1, 2], link: [1, 1], image: [0, 0], spacer: [0, 0]
+    }[node.name];
+    if (arity && (node.args.length < arity[0] || node.args.length > arity[1])) add(`${node.name} expects ${arity[0] === arity[1] ? arity[0] : `${arity[0]} to ${arity[1]}`} positional argument(s)`, node, 'PAXI2018');
+    if (['heading', 'text', 'paragraph', 'button', 'badge', 'stat', 'avatar', 'empty', 'link'].includes(node.name) && node.args.length && typeof node.args[0] !== 'string') {
+      if (!(['heading', 'text', 'paragraph', 'button', 'badge', 'avatar', 'empty', 'link'].includes(node.name) && (isReference(node.args[0]) || isMember(node.args[0]) || isCall(node.args[0])))) add(`${node.name} requires a string as its first argument`, node, 'PAXI2019');
+    }
+    node.args.forEach((arg, index) => checkReferences(arg, node, ['heading', 'text', 'paragraph'].includes(node.name) && index === 0 || (node.name === 'stat' && index > 0), `${node.name} arguments`, locals));
+    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((node.name === 'input' && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals));
+    if (node.name === 'heading') {
+      const level = node.named.level ?? node.args[1] ?? 2;
+      if (!Number.isInteger(level) || level < 1 || level > 6) add('heading level must be an integer from 1 to 6', node, 'PAXI2009');
+    }
+    if (node.name === 'grid') {
+      const columns = node.named.columns ?? 2;
+      if (!Number.isInteger(columns) || columns < 1 || columns > 12) add('grid columns must be an integer from 1 to 12', node, 'PAXI2013');
+    }
+    if (node.name === 'badge' && !['success', 'warning', 'neutral'].includes(node.named.tone ?? node.args[1] ?? 'neutral')) add('badge tone must be success, warning or neutral', node, 'PAXI2020');
+    if (node.name === 'button') {
+      if (node.named.title != null && typeof node.named.title !== 'string') add('button title option must be a string', node, 'PAXI2035');
+      if (node.named.ariaLabel != null && typeof node.named.ariaLabel !== 'string') add('button ariaLabel option must be a string', node, 'PAXI2036');
+      if (node.named.variant != null && !['primary', 'secondary'].includes(node.named.variant)) add('button variant must be primary or secondary', node, 'PAXI2021');
+      if (node.named.disabled != null && typeof node.named.disabled !== 'boolean') add('button disabled option must be a boolean', node, 'PAXI2022');
+      if (node.named.type != null && !['button', 'submit', 'reset'].includes(node.named.type)) add('button type must be button, submit or reset', node, 'PAXI2049');
+    }
+    if (node.name === 'spacer' && node.named.size != null && (!Number.isFinite(node.named.size) || node.named.size < 0)) add('spacer size must be a non-negative number', node, 'PAXI2037');
+    if (node.name === 'link' && node.named.href != null && typeof node.named.href !== 'string') add('link href must be a string', node, 'PAXI2038');
+    if (node.name === 'link' && typeof node.named.href === 'string' && /^(?:javascript|data|vbscript):/i.test(node.named.href.trim())) add('link href cannot use an executable or data URL scheme', node, 'PAXI2042');
+    if (node.name === 'input') {
+      for (const key of ['type', 'placeholder', 'name', 'ariaLabel', 'autocomplete', 'min', 'max']) if (node.named[key] != null && typeof node.named[key] !== 'string') add(`input ${key} option must be a string`, node, 'PAXI2034');
+      if (node.named.value != null && !(typeof node.named.value === 'string' || (isReference(node.named.value) && states.has(node.named.value.name) && typeof states.get(node.named.value.name).initial === 'string'))) add('input value must be a string or a declared string state', node, 'PAXI2034');
+      if (node.named.disabled != null && typeof node.named.disabled !== 'boolean') add('input disabled option must be a boolean', node, 'PAXI2023');
+      if (node.named.required != null && typeof node.named.required !== 'boolean') add('input required option must be a boolean', node, 'PAXI2024');
+    }
+    if (node.name === 'image') {
+      for (const key of ['src', 'alt', 'loading']) if (node.named[key] != null && typeof node.named[key] !== 'string') add(`image ${key} must be a string`, node, 'PAXI2050');
+      if (node.named.src && /^(?:javascript|data|vbscript):/i.test(node.named.src)) add('image src cannot use an executable or data URL scheme', node, 'PAXI2051');
+    }
+    for (const [eventKey, handler] of Object.entries(node.events || {})) {
+      const eventName = eventKey.slice(2).toLowerCase();
+      if (eventKey === 'onClick' && node.name !== 'button' && node.name !== 'link') add('onClick is supported on buttons and links', node, 'PAXI2014');
+      if ((eventKey === 'onInput' || eventKey === 'onChange') && node.name !== 'input') add(`${eventKey} is supported on input components`, node, 'PAXI2052');
+      if (eventKey === 'onSubmit' && node.name !== 'form') add('onSubmit is supported on form components', node, 'PAXI2053');
+      validateHandler(eventName, handler, node);
+    }
+    node.children.forEach(child => visit(child, locals));
+  };
+  for (const component of program.components || []) {
+    const locals = new Set(component.params);
+    component.children.forEach(node => visit(node, locals));
+  }
+  for (const page of program.app.pages) page.children.forEach(node => visit(node, new Set()));
+  return diagnostics;
+}

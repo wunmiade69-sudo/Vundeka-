@@ -1,0 +1,16 @@
+{
+  "name": "@acme/ui-kit",
+  "version": "1.2.0",
+  "description": "A reusable example UI package for Vundeka applications.",
+  "dependencies": {
+    "@acme/tokens": "file:../tokens"
+  },
+  "vundeka": {
+    "format": 1,
+    "type": "source",
+    "exports": {
+      ".": "./src/index.vdk",
+      "./card": "./src/card.vdk"
+    }
+  }
+}

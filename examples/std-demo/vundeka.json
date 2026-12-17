@@ -1,0 +1,6 @@
+{
+  "name": "std-demo",
+  "version": "0.1.0",
+  "language": "vundeka",
+  "entry": "main.vdk"
+}

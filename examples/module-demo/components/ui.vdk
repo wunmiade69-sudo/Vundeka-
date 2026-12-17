@@ -1,0 +1,11 @@
+export component FeatureCard(title, description) {
+  card {
+    heading(title, level: 2)
+    paragraph(description)
+    StatusBadge("Reusable component")
+  }
+}
+
+export component StatusBadge(label) {
+  badge(label, tone: "success")
+}

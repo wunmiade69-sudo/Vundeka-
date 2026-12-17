@@ -1,0 +1,340 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { tokenize, compile, parse } from '../packages/compiler/index.js';
+
+const validSource = `
+// PAXI language vertical slice
+import UI from "paxi/ui"
+app Demo {
+  page Home {
+    column {
+      heading("Hello PAXI", level: 1)
+      text("A real source file")
+      grid(columns: 2) {
+        card { text("One") }
+        card { text("Two") }
+      }
+      button("Run") {
+        onClick { log("clicked") }
+      }
+    }
+  }
+}
+`;
+
+test('lexer tokenizes identifiers, strings, numbers and comments', () => {
+  const tokens = tokenize('// comment\nletName "paxi\\n" 12.5');
+  assert.deepEqual(tokens.slice(0, 3).map(token => token.type), ['identifier', 'string', 'number']);
+  assert.equal(tokens[1].value, 'paxi\n');
+  assert.equal(tokens[2].value, 12.5);
+});
+
+test('parser produces an app/page/component AST', () => {
+  const ast = parse(validSource);
+  assert.equal(ast.app.name, 'Demo');
+  assert.equal(ast.app.pages[0].name, 'Home');
+  assert.equal(ast.app.pages[0].children[0].name, 'column');
+});
+
+test('compiler generates executable UI runtime JavaScript', () => {
+  const result = compile(validSource);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /import \{ UI, h, render \}/);
+  assert.match(result.code, /UI\.grid/);
+  assert.match(result.code, /console\.log\("clicked"\)/);
+  assert.match(result.code, /render\(__paxiApp/);
+});
+
+test('semantic analysis reports unknown components and invalid grid options', () => {
+  const result = compile(`import UI from "paxi/ui"\napp Bad { page Home { mystery() grid(columns: 20) } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2007'));
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2013'));
+});
+
+test('compiler rejects unsafe or unsupported event actions', () => {
+  const result = compile(`import UI from "paxi/ui"\napp Bad { page Home { button("Run") { onClick { execute("x") } } } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2015'));
+});
+
+test('compiler requires the PAXI UI library import', () => {
+  const result = compile('app MissingImport { page Home { text("x") } }');
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2005'));
+});
+
+test('parser reports a useful source location for malformed syntax', () => {
+  const result = compile('import UI from "paxi/ui"\napp Broken { page Home { heading("oops")');
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics[0].line >= 1);
+  assert.ok(result.diagnostics[0].column >= 1);
+});
+
+test('compiler rejects incorrect component arity and unsupported button variants', () => {
+  const badArity = compile('import UI from "paxi/ui"\napp Bad { page Home { text("one", "two") } }');
+  assert.ok(badArity.diagnostics.some(item => item.code === 'PAXI2018'));
+  const badVariant = compile('import UI from "paxi/ui"\napp Bad { page Home { button("Save", variant: "danger") } }');
+  assert.ok(badVariant.diagnostics.some(item => item.code === 'PAXI2021'));
+});
+
+test('compiler supports reactive scalar state and safe state actions', () => {
+  const source = `import UI from "paxi/ui"\napp Counter {\n state count = 0\n page Home {\n  column { text(count) button("Add") { onClick { increment(count) } } button("Reset") { onClick { set(count, 0) } } }\n }\n}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /createStore\(\{ "count": 0 \}\)/);
+  assert.match(result.code, /__vdkState\.update\("count", value => value \+ 1\)/);
+  assert.match(result.code, /__vdkState\.setState\(\{ "count": 0 \}\)/);
+  assert.match(result.code, /UI\.text\(__vdkState\.getState\(\)\["count"\]\)/);
+});
+
+test('compiler rejects unknown state references and numeric actions on string state', () => {
+  const unknown = compile('import UI from "paxi/ui"\napp Counter { page Home { text(missing) } }');
+  assert.ok(unknown.diagnostics.some(item => item.code === 'PAXI2028'));
+  const wrongType = compile('import UI from "paxi/ui"\napp Counter { state name = "PAXI" page Home { button("Add") { onClick { increment(name) } } } }');
+  assert.ok(wrongType.diagnostics.some(item => item.code === 'PAXI2031'));
+});
+
+test('compiler rejects reserved state names and invalid UI option types', () => {
+  const reserved = compile('import UI from "paxi/ui"\napp Bad { state class = 1 page Home { text("x") } }');
+  assert.ok(reserved.diagnostics.some(item => item.code === 'PAXI2025'));
+  const invalidInput = compile('import UI from "paxi/ui"\napp Bad { page Home { input(placeholder: 5) } }');
+  assert.ok(invalidInput.diagnostics.some(item => item.code === 'PAXI2034'));
+});
+
+test('compiler supports optional HTTP import and constrained GET request action', () => {
+  const source = `import UI from "paxi/ui"\nimport HTTP from "paxi/http"\napp ApiDemo { state result = "idle" page Home { button("Load") { onClick { request(result, "GET", "/api/health") } } text(result) } }`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /createHttpClient/);
+  assert.match(result.code, /__paxiHttp\.get\("\/api\/health"\)/);
+  assert.match(result.code, /__vdkState\.setState\(\{ "result": JSON\.stringify\(__data\) \}\)/);
+});
+
+test('compiler requires HTTP import and string state for GET requests', () => {
+  const missingImport = compile('import UI from "paxi/ui"\napp Demo { state result = "" page Home { button("Load") { onClick { request(result, "GET", "/api/health") } } } }');
+  assert.ok(missingImport.diagnostics.some(item => item.code === 'PAXI2039'));
+  const wrongState = compile('import UI from "paxi/ui"\nimport HTTP from "paxi/http"\napp Demo { state result = 1 page Home { button("Load") { onClick { request(result, "GET", "/api/health") } } } }');
+  assert.ok(wrongState.diagnostics.some(item => item.code === 'PAXI2041'));
+});
+
+test('compiler blocks protocol-relative HTTP paths and executable link URLs', () => {
+  const path = compile('import UI from "paxi/ui"\nimport HTTP from "paxi/http"\napp Bad { state result = "" page Home { button("Load") { onClick { request(result, "GET", "//attacker.example/x") } } } }');
+  assert.ok(path.diagnostics.some(item => item.code === 'PAXI2040'));
+  const href = compile('import UI from "paxi/ui"\napp Bad { page Home { link("run", href: "javascript:alert(1)") } }');
+  assert.ok(href.diagnostics.some(item => item.code === 'PAXI2042'));
+});
+
+test('Vundeka supports object records, nested property access and arrays', () => {
+  const source = `import UI from "vundeka/ui"
+app RecordsDemo {
+  state profile = { name: "Amina", account: { plan: "Growth" }, active: true }
+  state scores = [12, 18, 25]
+  page Home {
+    column {
+      text(profile.name)
+      text(profile.account.plan)
+      text(scores)
+    }
+  }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /"profile": \{ "name": "Amina", "account": \{ "plan": "Growth" \}, "active": true \}/);
+  assert.match(result.code, /UI\.text\(__vdkState\.getState\(\)\["profile"\]\?\.name\)/);
+  assert.match(result.code, /UI\.text\(__vdkState\.getState\(\)\["profile"\]\?\.account\?\.plan\)/);
+  assert.match(result.code, /"scores": \[12, 18, 25\]/);
+});
+
+test('Vundeka rejects unsafe object property access', () => {
+  const result = compile(`import UI from "vundeka/ui"\napp Unsafe { state profile = { name: "Amina" } page Home { text(profile.__proto__) } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2043'));
+});
+
+test('HTTP requests can hydrate object or array state with parsed JSON', () => {
+  const source = `import UI from "vundeka/ui"
+import HTTP from "vundeka/http"
+app RemoteData {
+  state profile = { name: "Loading" }
+  page Home {
+    column {
+      text(profile.name)
+      button("Load profile") { onClick { request(profile, "GET", "/api/profile") } }
+    }
+  }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /__vdkState\.setState\(\{ "profile": __data \}\)/);
+  assert.doesNotMatch(result.code, /"profile": JSON\.stringify\(__data\)/);
+});
+
+test('Vundeka compiles multipage website routes and internal navigation links', () => {
+  const source = `import UI from "vundeka/ui"
+app Site {
+  page Home("/") { nav { link("Home", href: "/") link("About", href: "/about") } heading("Welcome", level: 1) }
+  page About("/about") { heading("About this site", level: 1) }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /"\/": \(\) =>/);
+  assert.match(result.code, /"\/about": \(\) =>/);
+  assert.match(result.code, /UI\.nav/);
+  assert.match(result.code, /Page not found/);
+});
+
+test('Vundeka supports collection rendering with scoped item properties', () => {
+  const source = `import UI from "vundeka/ui"
+app Catalogue {
+  state products = [{ name: "Starter", price: 49 }]
+  page Home("/") { each product in products { card { heading(product.name, level: 3) stat("Price", product.price) } } }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /UI\.each\(__vdkState\.getState\(\)\["products"\], \(product, __vdkIndex\)/);
+  assert.match(result.code, /product\?\.name/);
+  assert.match(result.code, /product\?\.price/);
+});
+
+test('Vundeka binds input state and compiles POST form submissions', () => {
+  const source = `import UI from "vundeka/ui"
+import HTTP from "vundeka/http"
+app Contact {
+  state email = ""
+  state result = { accepted: false, message: "" }
+  state requestError = ""
+  page Home("/") {
+    form {
+      onSubmit { request(result, "POST", "/api/contact", { email: email }, requestError) }
+      input(type: "email", value: email, placeholder: "Email") { onInput { update(email) } }
+      button("Send", type: "submit")
+    }
+    text(result.message)
+    text(requestError)
+  }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /onInput/);
+  assert.ok(result.code.includes(`__vdkState.setState({ "email": event?.currentTarget?.value ?? '' })`));
+  assert.match(result.code, /__paxiHttp\.post\("\/api\/contact", \{ "email": __vdkState\.getState\(\)\["email"\] \}\)/);
+  assert.match(result.code, /event\?\.preventDefault\?\.\(\)/);
+});
+
+test('Vundeka supports GET, POST, PUT, PATCH and DELETE API requests', () => {
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    const source = `import UI from "vundeka/ui"\nimport HTTP from "vundeka/http"\napp Api { state result = {} page Home("/") { button("Call") { onClick { request(result, "${method}", "/api/items") } } } }`;
+    const result = compile(source);
+    assert.equal(result.success, true, `${method}: ${JSON.stringify(result.diagnostics)}`);
+    assert.match(result.code, new RegExp(`__paxiHttp\\.${method.toLowerCase()}\\(`));
+  }
+});
+
+test('Vundeka rejects duplicate or unsafe page routes and GET bodies', () => {
+  const duplicate = compile(`import UI from "vundeka/ui"\napp Site { page Home("/") { text("A") } page Other("/") { text("B") } }`);
+  assert.ok(duplicate.diagnostics.some(item => item.code === 'PAXI2045'));
+  const unsafe = compile(`import UI from "vundeka/ui"\napp Site { page Home("//evil.example") { text("A") } }`);
+  assert.ok(unsafe.diagnostics.some(item => item.code === 'PAXI2044'));
+  const getBody = compile(`import UI from "vundeka/ui"\nimport HTTP from "vundeka/http"\napp Api { state result = {} page Home("/") { button("Call") { onClick { request(result, "GET", "/api/items", { q: "test" }) } } } }`);
+  assert.ok(getBody.diagnostics.some(item => item.code === 'PAXI2046'));
+});
+
+test('production compiler output ignores untrusted API query overrides by default', () => {
+  const source = `import UI from "vundeka/ui"\nimport HTTP from "vundeka/http"\napp SecureConfig { state result = [] page Home("/") { button("Load") { onClick { request(result, "GET", "/api/items") } } } }`;
+  const production = compile(source);
+  assert.equal(production.success, true, JSON.stringify(production.diagnostics));
+  assert.match(production.code, /const __vdkApiOverride = ''/);
+  assert.doesNotMatch(production.code, /__vdkQuery\.get\('api'\)/);
+
+  const development = compile(source, { allowApiQueryOverride: true });
+  assert.equal(development.success, true, JSON.stringify(development.diagnostics));
+  assert.match(development.code, /__vdkQuery\.get\('api'\)/);
+  assert.match(development.code, /headers: __vdkUsingApiOverride \? \{\} :/);
+  assert.match(development.code, /credentials: __vdkUsingApiOverride \? 'omit' :/);
+  assert.match(development.code, /getToken: __vdkUsingApiOverride \? undefined :/);
+});
+
+
+test('compiled HTTP runtime forwards an explicit allowed-origin configuration', () => {
+  const source = `import UI from "vundeka/ui"
+import HTTP from "vundeka/http"
+app Secure { state items = [] page Home("/") { button("Load") { onClick { request(items, "GET", "/api/items") } } } }`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /allowedOrigins: __vdkConfig\.allowedOrigins \|\| \[\]/);
+});
+
+test('Vundeka compiles reusable custom components with typed positional parameters', () => {
+  const source = `import UI from "vundeka/ui"
+component ProductCard(title, detail) {
+  card {
+    heading(title, level: 3)
+    text(detail)
+  }
+}
+app Store {
+  state productName = "Vundeka Kit"
+  page Home("/") { ProductCard(productName, "A reusable UI component") }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /function ProductCard\(\{ title, detail, children = \[\] \} = \{\}\)/);
+  assert.match(result.code, /h\(ProductCard, \{ "title": __vdkState\.getState\(\)\["productName"\], "detail": "A reusable UI component" \}\)/);
+  assert.match(result.code, /UI\.heading\(title, 3\)/);
+});
+
+test('Vundeka compiles conditional rendering with else-if and reactive state', () => {
+  const source = `import UI from "vundeka/ui"
+app Access {
+  state signedIn = false
+  state isAdmin = false
+  page Home("/") {
+    if signedIn {
+      if isAdmin { text("Admin panel") } else { text("Member area") }
+    } else { text("Please sign in") }
+  }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /UI\.when\(__vdkState\.getState\(\)\["signedIn"\]/);
+  assert.match(result.code, /UI\.when\(__vdkState\.getState\(\)\["isAdmin"\]/);
+  assert.match(result.code, /Please sign in/);
+});
+
+test('Vundeka rejects unknown, invalid and recursive custom components', () => {
+  const unknown = compile(`import UI from "vundeka/ui"\napp A { page Home { MissingCard() } }`);
+  assert.ok(unknown.diagnostics.some(item => item.code === 'PAXI2007'));
+  const wrongArity = compile(`import UI from "vundeka/ui"\ncomponent Card(title) { text(title) }\napp A { page Home { Card() } }`);
+  assert.ok(wrongArity.diagnostics.some(item => item.code === 'PAXI2066'));
+  const recursive = compile(`import UI from "vundeka/ui"\ncomponent Loop() { Loop() }\napp A { page Home { Loop() } }`);
+  assert.ok(recursive.diagnostics.some(item => item.code === 'PAXI2068'));
+  const reserved = compile(`import UI from "vundeka/ui"\ncomponent card(title) { text(title) }\napp A { page Home { text("x") } }`);
+  assert.ok(reserved.diagnostics.some(item => item.code === 'PAXI2060'));
+});
+
+test('Vundeka if conditions require boolean state when using application state', () => {
+  const invalid = compile(`import UI from "vundeka/ui"\napp A { state count = 1 page Home { if count { text("visible") } } }`);
+  assert.ok(invalid.diagnostics.some(item => item.code === 'PAXI2063'));
+});
+
+test('Vundeka compiles keyed collection rendering using a local item key', () => {
+  const source = `import UI from "vundeka/ui"
+app Catalogue {
+  state products = [{ id: "one", name: "Starter" }]
+  page Home("/") { each product in products key product.id { card { heading(product.name, level: 3) } } }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /UI\.each\(__vdkState\.getState\(\)\["products"\], \(product, __vdkIndex\) => \[UI\.card/);
+  assert.match(result.code, /\], \(product\) => product\?\.id\)/);
+});
+
+test('Vundeka validates keyed iteration roots and key selector expressions', () => {
+  const invalidSelector = compile(`import UI from "vundeka/ui"\napp A { state items = [{ id: 1 }] page Home { each item in items key 1 { text(item.id) } } }`);
+  assert.ok(invalidSelector.diagnostics.some(item => item.code === 'PAXI2069'));
+  const invalidRoot = compile(`import UI from "vundeka/ui"\napp A { state items = [{ id: 1 }] page Home { each item in items key item.id { text(item.id) text("extra") } } }`);
+  assert.ok(invalidRoot.diagnostics.some(item => item.code === 'PAXI2070'));
+  const unknownProperty = compile(`import UI from "vundeka/ui"\napp A { state items = [{ id: 1 }] page Home { each item in items key item.__proto__ { text(item.id) } } }`);
+  assert.ok(unknownProperty.diagnostics.some(item => item.code === 'PAXI2043'));
+});

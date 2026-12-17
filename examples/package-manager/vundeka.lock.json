@@ -1,0 +1,26 @@
+{
+  "lockfileVersion": 1,
+  "project": {
+    "name": "package-manager-demo",
+    "version": "0.8.0-alpha.1"
+  },
+  "dependencies": {
+    "@acme/ui-kit": "file:packages-local/@acme/ui-kit"
+  },
+  "packages": {
+    "@acme/tokens": {
+      "version": "1.0.0",
+      "resolved": "file:packages-local/@acme/tokens",
+      "integrity": "sha256-f0cba7ee53cba4fb7d18100220f8991672c4f6a31791f15bfcbfa8f45bf1dc89",
+      "dependencies": {}
+    },
+    "@acme/ui-kit": {
+      "version": "1.2.0",
+      "resolved": "file:packages-local/@acme/ui-kit",
+      "integrity": "sha256-ab4af3a365b744d15031da1166eec3d1068ce4f0702a9c133071a9299234bdb5",
+      "dependencies": {
+        "@acme/tokens": "file:../tokens"
+      }
+    }
+  }
+}

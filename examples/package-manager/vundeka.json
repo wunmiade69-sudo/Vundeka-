@@ -1,0 +1,9 @@
+{
+  "name": "package-manager-demo",
+  "version": "0.8.0-alpha.1",
+  "language": "vundeka",
+  "entry": "src/main.vdk",
+  "dependencies": {
+    "@acme/ui-kit": "file:packages-local/@acme/ui-kit"
+  }
+}

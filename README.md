@@ -394,3 +394,8 @@ See [the package manager guide](docs/PACKAGES-0.8.0.md), [the Developer Experien
 - Function bodies remain intentionally limited to one return expression. Arbitrary JavaScript packages, package installation, lockfiles and remote registries are not included.
 
 See the 0.6.6 module guide and Standard Library reference.
+
+
+## 0.10.1-alpha.7 — Editable compiler source
+
+The compiler, Node project compiler and CLI now have canonical editable source under packages/compiler/ and packages/cli/. Required compiler dependencies and runnable language examples are also tracked directly. The historical compressed release chain remains available under releases/ for reproducibility; see [the source restoration report](docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md).

@@ -1,0 +1,9 @@
+{
+  "name": "auth-data-demo",
+  "version": "0.7.1-alpha.1",
+  "language": "vundeka",
+  "entry": "main.vdk",
+  "publicEnv": {
+    "API_BASE_URL": "VUNDEKA_API_BASE_URL"
+  }
+}

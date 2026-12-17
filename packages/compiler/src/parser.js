@@ -1,0 +1,273 @@
+import { tokenize, VundekaSyntaxError } from './lexer.js';
+
+const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
+
+class Parser {
+  constructor(tokens) { this.tokens = tokens; this.current = 0; }
+  peek(offset = 0) { return this.tokens[Math.min(this.current + offset, this.tokens.length - 1)]; }
+  is(type, value) { const token = this.peek(); return token.type === type && (value === undefined || token.value === value); }
+  take() { return this.tokens[this.current++]; }
+  match(type, value) { if (!this.is(type, value)) return false; this.take(); return true; }
+  expect(type, value, message) {
+    if (this.is(type, value)) return this.take();
+    const token = this.peek();
+    throw new VundekaSyntaxError(message || `Expected ${value ?? type}, found ${token.type === 'eof' ? 'end of file' : JSON.stringify(token.value)}`, token, 'PAXI1002');
+  }
+  identifier(message) { return this.expect('identifier', undefined, message || 'Expected an identifier').value; }
+
+  parseProgram(options = {}) {
+    const imports = [];
+    while (this.is('identifier', 'import')) imports.push(this.parseImport());
+    const components = [];
+    const functions = [];
+    const constants = [];
+    while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'const') || this.is('identifier', 'export')) {
+      const declaration = this.parseDeclaration();
+      if (declaration.type === 'ComponentDeclaration') components.push(declaration);
+      else if (declaration.type === 'FunctionDeclaration') functions.push(declaration);
+      else if (declaration.type === 'ConstantDeclaration') constants.push(declaration);
+    }
+    if (this.is('eof') && options.allowModule && (components.length + functions.length + constants.length) > 0) {
+      return { type: 'Module', imports, components, functions, constants, app: null };
+    }
+    const appToken = this.expect('identifier', 'app', 'A Vundeka source file must declare an app');
+    const name = this.identifier('Expected an application name after app');
+    this.expect('{', undefined, 'Expected { after application name');
+    const pages = [];
+    const states = [];
+    while (!this.is('}') && !this.is('eof')) {
+      if (this.is('identifier', 'state')) states.push(this.parseState());
+      else pages.push(this.parsePage());
+    }
+    this.expect('}', undefined, 'Expected } to close the app declaration');
+    this.expect('eof');
+    if (pages.length === 0) throw new VundekaSyntaxError('An app must contain at least one page', appToken, 'PAXI2001');
+    return { type: 'Program', imports, components, functions, constants, app: { type: 'App', name, states, pages } };
+  }
+
+  parseDeclaration() {
+    const exported = this.match('identifier', 'export');
+    if (this.is('identifier', 'component')) return this.parseComponentDeclaration(exported);
+    if (this.is('identifier', 'function')) return this.parseFunctionDeclaration(exported);
+    if (this.is('identifier', 'const')) return this.parseConstantDeclaration(exported);
+    throw new VundekaSyntaxError('Expected component, function or const after export', this.peek(), 'PAXI1010');
+  }
+
+  parseImport() {
+    const token = this.expect('identifier', 'import');
+    const specifiers = [];
+    let local = null;
+    if (this.match('{')) {
+      while (!this.is('}') && !this.is('eof')) {
+        const imported = this.identifier('Expected an exported name inside the import list');
+        const alias = this.match('identifier', 'as') ? this.identifier('Expected an alias after as') : imported;
+        specifiers.push({ imported, local: alias });
+        if (!this.match(',')) break;
+      }
+      this.expect('}', undefined, 'Expected } after named imports');
+    } else {
+      local = this.identifier('Expected a local import name or named import list');
+      specifiers.push({ imported: 'default', local });
+    }
+    this.expect('identifier', 'from', 'Expected from after import specifiers');
+    const source = this.expect('string', undefined, 'Expected a quoted module path').value;
+    return { type: 'ImportDeclaration', local, specifiers, source, line: token.line, column: token.column };
+  }
+
+  parseComponentDeclaration(exported = false) {
+    const token = this.expect('identifier', 'component', 'Expected component declaration');
+    const name = this.identifier('Expected a component name');
+    this.expect('(', undefined, 'Expected ( after component name');
+    const params = [];
+    while (!this.is(')') && !this.is('eof')) {
+      params.push(this.identifier('Expected a component parameter name'));
+      if (!this.match(',')) break;
+    }
+    this.expect(')', undefined, 'Expected ) after component parameters');
+    this.expect('{', undefined, 'Expected { after component declaration');
+    const children = this.parseChildren('}', `Expected } to close component ${name}`);
+    return { type: 'ComponentDeclaration', name, params, children, exported, line: token.line, column: token.column };
+  }
+
+  parseFunctionDeclaration(exported = false) {
+    const token = this.expect('identifier', 'function', 'Expected function declaration');
+    const name = this.identifier('Expected a function name');
+    this.expect('(', undefined, 'Expected ( after function name');
+    const params = [];
+    while (!this.is(')') && !this.is('eof')) {
+      params.push(this.identifier('Expected a function parameter name'));
+      if (!this.match(',')) break;
+    }
+    this.expect(')', undefined, 'Expected ) after function parameters');
+    this.expect('{', undefined, 'Expected { before function body');
+    this.expect('identifier', 'return', 'Function bodies must contain one return expression in this release');
+    const value = this.parseValue();
+    this.expect('}', undefined, 'Expected } after function return expression');
+    return { type: 'FunctionDeclaration', name, params, value, exported, line: token.line, column: token.column };
+  }
+
+  parseConstantDeclaration(exported = false) {
+    const token = this.expect('identifier', 'const', 'Expected const declaration');
+    const name = this.identifier('Expected a constant name');
+    this.expect('=', undefined, 'Expected = after constant name');
+    const value = this.parseValue();
+    return { type: 'ConstantDeclaration', name, value, exported, line: token.line, column: token.column };
+  }
+
+  parseState() {
+    const token = this.expect('identifier', 'state');
+    const name = this.identifier('Expected a state variable name');
+    this.expect('=', undefined, 'Expected = after state variable name');
+    const initial = this.parseValue();
+    return { type: 'StateDeclaration', name, initial, line: token.line, column: token.column };
+  }
+
+  parsePage() {
+    const token = this.expect('identifier', 'page', 'Expected a page declaration inside app');
+    const name = this.identifier('Expected a page name');
+    let route = null;
+    if (this.match('(')) {
+      route = this.expect('string', undefined, 'Expected a quoted route path').value;
+      this.expect(')', undefined, 'Expected ) after page route');
+    }
+    this.expect('{', undefined, 'Expected { after page name or route');
+    const children = this.parseChildren('}', 'Expected } to close page');
+    return { type: 'Page', name, route, children, line: token.line, column: token.column };
+  }
+
+  parseChildren(endToken, closingMessage) {
+    const children = [];
+    while (!this.is(endToken) && !this.is('eof')) children.push(this.parseComponent());
+    this.expect(endToken, undefined, closingMessage);
+    return children;
+  }
+
+  parseComponent() {
+    const token = this.expect('identifier', undefined, 'Expected a UI component');
+    if (token.value === 'each') return this.parseEach(token);
+    if (token.value === 'if') return this.parseIf(token);
+    if (EVENTS.has(token.value)) throw new VundekaSyntaxError(`${token.value} is only valid inside a component body`, token, 'PAXI2002');
+    const args = [];
+    const named = {};
+    if (this.match('(')) {
+      while (!this.is(')') && !this.is('eof')) {
+        if (this.is('identifier') && this.peek(1).type === ':') {
+          const key = this.take().value;
+          this.take();
+          if (Object.hasOwn(named, key)) throw new VundekaSyntaxError(`Duplicate component option ${key}`, this.peek(), 'PAXI2003');
+          named[key] = this.parseValue();
+        } else args.push(this.parseValue());
+        if (!this.match(',')) break;
+      }
+      this.expect(')', undefined, 'Expected ) after component arguments');
+    }
+    const children = [];
+    const events = {};
+    if (this.match('{')) {
+      while (!this.is('}') && !this.is('eof')) {
+        if (this.is('identifier') && EVENTS.has(this.peek().value)) {
+          const eventToken = this.take();
+          if (events[eventToken.value]) throw new VundekaSyntaxError(`A component can only declare one ${eventToken.value} handler`, eventToken, 'PAXI2004');
+          events[eventToken.value] = this.parseEventBody(eventToken.value);
+        } else children.push(this.parseComponent());
+      }
+      this.expect('}', undefined, `Expected } to close ${token.value}`);
+    }
+    return { type: 'Component', name: token.value, args, named, children, events, onClick: events.onClick || null, line: token.line, column: token.column };
+  }
+
+  parseIf(token) {
+    const condition = this.parseValue();
+    this.expect('{', undefined, 'Expected { after if condition');
+    const consequent = this.parseChildren('}', 'Expected } after if block');
+    let alternate = [];
+    if (this.match('identifier', 'else')) {
+      if (this.is('identifier', 'if')) alternate = [this.parseIf(this.take())];
+      else {
+        this.expect('{', undefined, 'Expected { after else');
+        alternate = this.parseChildren('}', 'Expected } after else block');
+      }
+    }
+    return { type: 'If', condition, consequent, alternate, line: token.line, column: token.column };
+  }
+
+  parseEach(token) {
+    const itemName = this.identifier('Expected an item name after each');
+    this.expect('identifier', 'in', 'Expected in after each item name');
+    const source = this.parseValue();
+    const key = this.match('identifier', 'key') ? this.parseValue() : null;
+    this.expect('{', undefined, 'Expected { after each collection and optional key selector');
+    const children = this.parseChildren('}', 'Expected } after each block');
+    return { type: 'Each', name: 'each', itemName, source, key, children, line: token.line, column: token.column };
+  }
+
+  parseEventBody(eventName) {
+    this.expect('{', undefined, `Expected { after ${eventName}`);
+    const actionName = this.identifier(`Expected an action inside ${eventName}`);
+    this.expect('(', undefined, 'Expected ( after event action');
+    const args = [];
+    while (!this.is(')') && !this.is('eof')) {
+      args.push(this.parseValue());
+      if (!this.match(',')) break;
+    }
+    this.expect(')', undefined, 'Expected ) after event action arguments');
+    this.expect('}', undefined, `Expected } after ${eventName}`);
+    return { type: 'EventHandler', event: eventName.slice(2).toLowerCase(), action: actionName, args };
+  }
+
+  parseValue() {
+    if (this.is('string') || this.is('number')) return this.take().value;
+    if (this.match('identifier', 'true')) return true;
+    if (this.match('identifier', 'false')) return false;
+    if (this.match('identifier', 'null')) return null;
+    if (this.is('identifier')) {
+      const token = this.take();
+      let value = { type: 'IdentifierReference', name: token.value, line: token.line, column: token.column };
+      while (true) {
+        if (this.match('.')) {
+          const property = this.expect('identifier', undefined, 'Expected a property name after .');
+          value = { type: 'MemberExpression', object: value, property: property.value, line: token.line, column: token.column };
+          continue;
+        }
+        if (this.match('(')) {
+          const args = [];
+          while (!this.is(')') && !this.is('eof')) {
+            args.push(this.parseValue());
+            if (!this.match(',')) break;
+          }
+          this.expect(')', undefined, 'Expected ) after function arguments');
+          value = { type: 'CallExpression', callee: value, args, line: token.line, column: token.column };
+          continue;
+        }
+        break;
+      }
+      return value;
+    }
+    if (this.match('{')) {
+      const object = {};
+      while (!this.is('}') && !this.is('eof')) {
+        const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected an object property name');
+        const key = keyToken.value;
+        if (Object.hasOwn(object, key)) throw new VundekaSyntaxError(`Duplicate object property ${key}`, keyToken, 'PAXI1004');
+        this.expect(':', undefined, 'Expected : after object property name');
+        object[key] = this.parseValue();
+        if (!this.match(',')) break;
+      }
+      this.expect('}', undefined, 'Expected } after object literal');
+      return { type: 'ObjectLiteral', value: object };
+    }
+    if (this.match('[')) {
+      const values = [];
+      while (!this.is(']') && !this.is('eof')) {
+        values.push(this.parseValue());
+        if (!this.match(',')) break;
+      }
+      this.expect(']', undefined, 'Expected ] after array value');
+      return values;
+    }
+    throw new VundekaSyntaxError('Expected a string, number, boolean, null, array or object value', this.peek(), 'PAXI1003');
+  }
+}
+
+export function parse(source) { return new Parser(tokenize(source)).parseProgram(); }
+export function parseModule(source) { return new Parser(tokenize(source)).parseProgram({ allowModule: true }); }

@@ -1,0 +1,18 @@
+import UI from "vundeka/ui"
+import { formatCurrency, clamp } from "@vundeka/std/number"
+import { slugify } from "@vundeka/std/string"
+
+app StandardLibraryDemo {
+  state price = 125000
+  page Home("/") {
+    column {
+      heading("Vundeka Standard Library", level: 1)
+      text("Standard-library functions are now importable from Vundeka source.")
+      card {
+        text("Formatted price")
+        heading(formatCurrency(clamp(price, 0, 1000000), "NGN"), level: 2)
+      }
+      text(slugify("Ẹ kú iṣẹ́ — build with Vundeka"))
+    }
+  }
+}
