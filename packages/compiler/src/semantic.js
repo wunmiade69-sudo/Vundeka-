@@ -92,9 +92,13 @@ export function analyze(program) {
     }
     if (COMPONENTS.has(component.name.toLowerCase()) || componentDefinitions.has(component.name) || states.has(component.name)) add(`Duplicate or reserved custom component "${component.name}"`, component, 'PAXI2061');
     const seenParams = new Set();
+    const paramTypes = component.paramTypes || {};
     for (const param of component.params) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || states.has(param) || seenParams.has(param)) {
         add(`Invalid, duplicate or conflicting component parameter "${param}"`, component, 'PAXI2062');
+      }
+      if (Object.hasOwn(paramTypes, param) && !['string', 'number', 'boolean'].includes(paramTypes[param])) {
+        add(`Unsupported type "${paramTypes[param]}" for component prop "${param}". Supported explicit types are string, number and boolean.`, component, 'VDKC0008');
       }
       seenParams.add(param);
     }
@@ -329,31 +333,31 @@ export function analyze(program) {
     }
   };
 
-  const visit = (node, locals = new Set()) => {
+  const visit = (node, locals = new Set(), localTypes = new Map()) => {
     if (node.type === 'If') {
-      checkReferences(node.condition, node, true, 'if condition', locals);
+      checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
       if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
         add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
       }
       if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
-      node.consequent.forEach(child => visit(child, locals));
-      node.alternate.forEach(child => visit(child, locals));
+      node.consequent.forEach(child => visit(child, locals, localTypes));
+      node.alternate.forEach(child => visit(child, locals, localTypes));
       return;
     }
     if (node.type === 'Each') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(node.itemName) || JS_RESERVED.has(node.itemName) || node.itemName.startsWith('__')) add('Collection item names must be valid non-reserved identifiers', node, 'PAXI2054');
       const sourceName = isReference(node.source) ? node.source.name : null;
       if (!sourceName || !states.has(sourceName) || !Array.isArray(states.get(sourceName).initial)) add('each currently requires a declared array state, for example: each item in items { ... }', node, 'PAXI2055');
-      checkReferences(node.source, node, true, 'each collection', locals);
+      checkReferences(node.source, node, true, 'each collection', locals, localTypes);
       const nextLocals = new Set(locals);
       if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
       nextLocals.add(node.itemName);
       if (node.key !== null && node.key !== undefined) {
-        checkReferences(node.key, node, true, 'each key selector', nextLocals);
+        checkReferences(node.key, node, true, 'each key selector', nextLocals, localTypes);
         if (!isMember(node.key) && !isReference(node.key)) add('each key must be a property or scalar reference, for example: key item.id', node, 'PAXI2069');
         if (node.children.length !== 1 || node.children[0]?.type !== 'Component') add('A keyed each block must render exactly one component root per item', node, 'PAXI2070');
       }
-      node.children.forEach(child => visit(child, nextLocals));
+      node.children.forEach(child => visit(child, nextLocals, localTypes));
       return;
     }
     const customDefinition = componentDefinitions.get(node.name);
@@ -362,8 +366,15 @@ export function analyze(program) {
       if (Object.keys(node.named).length) add(`Custom component "${node.name}" accepts positional parameters only`, node, 'PAXI2065');
       if (node.args.length !== customDefinition.params.length) add(`${node.name} expects ${customDefinition.params.length} argument(s)`, node, 'PAXI2066');
       if (Object.keys(node.events || {}).length) add('Event handlers must be declared inside the custom component definition, not on its invocation', node, 'PAXI2067');
-      node.args.forEach(arg => checkReferences(arg, node, true, `${node.name} arguments`, locals));
-      node.children.forEach(child => visit(child, locals));
+      node.args.forEach((arg, index) => {
+        checkReferences(arg, node, true, `${node.name} arguments`, locals, localTypes);
+        const expected = customDefinition.paramTypes?.[customDefinition.params[index]] || null;
+        const actual = inferValueType(arg, localTypes);
+        if (expected && actual && expected !== actual) {
+          add(`Prop ${index + 1} of "${node.name}" expects ${expected}, received ${actual}.`, node, 'VDKC0008');
+        }
+      });
+      node.children.forEach(child => visit(child, locals, localTypes));
       return;
     }
     const allowed = OPTIONS[node.name] || new Set();
@@ -377,8 +388,8 @@ export function analyze(program) {
     if (['heading', 'text', 'paragraph', 'button', 'badge', 'stat', 'avatar', 'empty', 'link'].includes(node.name) && node.args.length && typeof node.args[0] !== 'string') {
       if (!(['heading', 'text', 'paragraph', 'button', 'badge', 'avatar', 'empty', 'link'].includes(node.name) && (isReference(node.args[0]) || isMember(node.args[0]) || isCall(node.args[0])))) add(`${node.name} requires a string as its first argument`, node, 'PAXI2019');
     }
-    node.args.forEach((arg, index) => checkReferences(arg, node, ['heading', 'text', 'paragraph'].includes(node.name) && index === 0 || (node.name === 'stat' && index > 0), `${node.name} arguments`, locals));
-    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((node.name === 'input' && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals));
+    node.args.forEach((arg, index) => checkReferences(arg, node, ['heading', 'text', 'paragraph'].includes(node.name) && index === 0 || (node.name === 'stat' && index > 0), `${node.name} arguments`, locals, localTypes));
+    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((node.name === 'input' && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals, localTypes));
     if (node.name === 'heading') {
       const level = node.named.level ?? node.args[1] ?? 2;
       if (!Number.isInteger(level) || level < 1 || level > 6) add('heading level must be an integer from 1 to 6', node, 'PAXI2009');
@@ -415,12 +426,13 @@ export function analyze(program) {
       if (eventKey === 'onSubmit' && node.name !== 'form') add('onSubmit is supported on form components', node, 'PAXI2053');
       validateHandler(eventName, handler, node);
     }
-    node.children.forEach(child => visit(child, locals));
+    node.children.forEach(child => visit(child, locals, localTypes));
   };
   for (const component of program.components || []) {
     const locals = new Set(component.params);
-    component.children.forEach(node => visit(node, locals));
+    const localTypes = new Map(Object.entries(component.paramTypes || {}));
+    component.children.forEach(node => visit(node, locals, localTypes));
   }
-  for (const page of program.app.pages) page.children.forEach(node => visit(node, new Set()));
+  for (const page of program.app.pages) page.children.forEach(node => visit(node, new Set(), new Map()));
   return diagnostics;
 }
