@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify active 0.10.1-alpha.15 compiler source
+    name: Verify active 0.10.1-alpha.16 compiler source
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -37,7 +37,7 @@ jobs:
           const compiler = await read('packages/compiler/package.json');
           const matrix = await read('packages/compiler/runtime-compatibility.json');
 
-          assert.equal(root.version, '0.10.1-alpha.15');
+          assert.equal(root.version, '0.10.1-alpha.16');
           assert.equal(compiler.version, root.version);
           assert.equal(matrix.compilerVersion, root.version);
           console.log(`Verified Vundeka compiler ${root.version}`);
@@ -50,6 +50,9 @@ jobs:
           node --check packages/core/src/manifest.js
           node --check packages/cli/build.js
           node --check packages/cli/bundle.js
+          node --check packages/cli/isolate.js
+          node --check packages/cli/build-worker.mjs
+          node --check packages/cli/dev-server.js
 
       - name: Run active compiler, build and resource-limit regression tests
         run: npm test
