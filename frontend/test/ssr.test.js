@@ -55,7 +55,7 @@ test('SSR renders fragments, stable keys and async loading fallbacks', () => {
     h('span', { key: 'stable' }, 'Keyed'),
     h(LazyPanel, {})
   ));
-  assert.match(markup, /<vdk-fragment[^>]*data-vdk-key="stable">Keyed<\/vdk-fragment>/);
+  assert.match(markup, /<span data-vdk-key="stable">Keyed<\/span>/);
   assert.match(markup, /<p>Loading report<\/p>/);
   assert.equal(loaderCalls, 0);
 });
