@@ -455,3 +455,41 @@ app ForwardReturn { page Home { text(result) } }`);
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
   assert.equal(valid.ast.functions.find(fn => fn.name === 'first').inferredReturnType, 'number');
 });
+
+
+test('Vundeka compiles typed component props and propagates their types through nested components', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component Label(value: string) { text(value) }
+component Panel(title: string) { Label(title) }
+app TypedProps {
+  state heading: string = "Vundeka"
+  page Home { Panel(heading) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.ast.components.find(component => component.name === 'Panel').paramTypes.title, 'string');
+  assert.equal(result.ast.components.find(component => component.name === 'Label').paramTypes.value, 'string');
+  assert.match(result.code, /function Panel\(\{ title, children = \[\] \} = \{\}\)/);
+});
+
+test('Vundeka rejects component prop type mismatches at invocation sites', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component Counter(value: number) { text(value) }
+app InvalidProp {
+  page Home { Counter("not a number") }
+}`);
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "Counter" expects number, received string/.test(item.message)));
+});
+
+test('Vundeka rejects unsupported component prop types and preserves untyped components', () => {
+  const unsupported = compile(`import UI from "vundeka/ui"
+component Card(data: Record) { text("card") }
+app UnsupportedProp { page Home { Card("x") } }`);
+  assert.ok(unsupported.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const legacy = compile(`import UI from "vundeka/ui"
+component Legacy(value) { text(value) }
+app LegacyApp { page Home { Legacy("works") } }`);
+  assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
+});
