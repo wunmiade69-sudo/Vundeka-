@@ -188,13 +188,27 @@ export function analyze(program) {
     return null;
   };
 
-  for (const fn of program.functions || []) {
-    const localTypes = new Map(Object.entries(fn.paramTypes || {}));
-    const inferred = inferValueType(fn.value, localTypes);
+  const functions = program.functions || [];
+  for (const fn of functions) fn.inferredReturnType = fn.returnType || null;
+  // Resolve return types through local function calls, including forward references.
+  for (let pass = 0; pass < functions.length; pass += 1) {
+    let changed = false;
+    for (const fn of functions) {
+      if (fn.returnType) continue;
+      const inferred = inferValueType(fn.value, new Map(Object.entries(fn.paramTypes || {})));
+      if (inferred && inferred !== fn.inferredReturnType) {
+        fn.inferredReturnType = inferred;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  for (const fn of functions) {
+    const inferred = inferValueType(fn.value, new Map(Object.entries(fn.paramTypes || {})));
     if (fn.returnType && inferred && fn.returnType !== inferred) {
       add(`Function "${fn.name}" declares return type ${fn.returnType}, but its return expression has type ${inferred}.`, fn, 'VDKC0008');
     }
-    fn.inferredReturnType = fn.returnType || inferred || null;
+    if (!fn.inferredReturnType) fn.inferredReturnType = inferred || null;
   }
   const componentEdges = new Map([...componentDefinitions.keys()].map(name => [name, new Set()]));
   const collectComponentCalls = (nodes, owner) => {
@@ -261,8 +275,8 @@ export function analyze(program) {
       }
       checkReferences(value.callee, node, true, context, locals, localTypes);
       value.args.forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
-    } else if (isObjectLiteral(value)) Object.values(value.value).forEach(item => checkReferences(item, node, allowed, context, locals));
-    else if (Array.isArray(value)) value.forEach(item => checkReferences(item, node, allowed, context, locals));
+    } else if (isObjectLiteral(value)) Object.values(value.value).forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
+    else if (Array.isArray(value)) value.forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
