@@ -125,6 +125,18 @@ function eventProps(node, states) {
   return props.length ? `{ ${props.join(', ')} }` : '{}';
 }
 
+export function generateModuleDeclarations(program, moduleId) {
+  const states = new Map((program.app?.states || []).map(state => [state.name, state]));
+  const customComponents = new Map((program.components || []).map(component => [component.name, component]));
+  const constants = (program.constants || []).filter(item => item.moduleId === moduleId).map(item => `const ${item.name} = ${emitValue(item.value, states)};`).join('\n');
+  const functions = (program.functions || []).filter(item => item.moduleId === moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, states, new Set(item.params))}; }`).join('\n');
+  const components = (program.components || []).filter(item => item.moduleId === moduleId).map(component => {
+    const body = component.children.map(node => emitComponent(node, states, customComponents, new Set(component.params))).join(', ');
+    const parameters = [...component.params, 'children = []'].join(', ');
+    return `function ${component.name}({ ${parameters} } = {}) { return UI.fragment(${body}${body ? ', ' : ''}...children); }`;
+  }).join('\n');
+  return { constants, functions, components };
+}
 export function generate(program, options = {}) {
   const runtimeTarget = options.runtimeTarget ?? 'legacy';
   if (!['legacy', 'frontend'].includes(runtimeTarget)) {
@@ -158,17 +170,20 @@ if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState
     .map(item => item.imported === 'default'
       ? `import ${item.local} from ${json(item.runtimeSource)};`
       : `import { ${item.imported} as ${item.local} } from ${json(item.runtimeSource)};`).join('\n');
-  const valueDeclarations = [
-    ...(program.constants || []).map(item => `const ${item.name} = ${emitValue(item.value, stateMap)};`),
-    ...(program.functions || []).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, stateMap, new Set(item.params))}; }`)
-  ].join('\n');
+  const moduleCodegen = options.moduleCodegen || {};
+  const moduleOrder = options.moduleCodegenOrder || [];
+  const moduleFragments = moduleOrder.map(id => moduleCodegen[id] || generateModuleDeclarations(program, id));
+  const rootConstants = (program.constants || []).filter(item => !item.moduleId).map(item => `const ${item.name} = ${emitValue(item.value, stateMap)};`);
+  const rootFunctions = (program.functions || []).filter(item => !item.moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, stateMap, new Set(item.params))}; }`);
+  const valueDeclarations = [...moduleFragments.map(item => item.constants).filter(Boolean), ...rootConstants, ...moduleFragments.map(item => item.functions).filter(Boolean), ...rootFunctions].join('\n');
   const customComponents = new Map((program.components || []).map(component => [component.name, component]));
-  const componentDeclarations = (program.components || []).map(component => {
+  const rootComponents = (program.components || []).filter(item => !item.moduleId).map(component => {
     const locals = new Set(component.params);
     const body = component.children.map(node => emitComponent(node, stateMap, customComponents, locals)).join(', ');
     const parameters = [...component.params, 'children = []'].join(', ');
     return `function ${component.name}({ ${parameters} } = {}) { return UI.fragment(${body}${body ? ', ' : ''}...children); }`;
-  }).join('\n');
+  });
+  const componentDeclarations = [...moduleFragments.map(item => item.components).filter(Boolean), ...rootComponents].join('\n');
   const pageEntries = program.app.pages.map((page, index) => {
     const route = page.route ?? (index === 0 ? '/' : `/${page.name.toLowerCase()}`);
     const nodes = page.children.map(node => emitComponent(node, stateMap, customComponents)).join(',\n      ');
