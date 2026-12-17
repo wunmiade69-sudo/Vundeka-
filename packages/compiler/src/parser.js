@@ -286,14 +286,17 @@ class Parser {
     const name = this.identifier('Expected a component name');
     this.expect('(', undefined, 'Expected ( after component name');
     const params = [];
+    const paramTypes = Object.create(null);
     while (!this.is(')') && !this.is('eof')) {
-      params.push(this.identifier('Expected a component parameter name'));
+      const param = this.identifier('Expected a component parameter name');
+      params.push(param);
+      if (this.match(':')) paramTypes[param] = this.identifier('Expected a component parameter type after :');
       if (!this.match(',')) break;
     }
     this.expect(')', undefined, 'Expected ) after component parameters');
     this.expect('{', undefined, 'Expected { after component declaration');
     const children = this.parseChildren('}', `Expected } to close component ${name}`);
-    return { type: 'ComponentDeclaration', name, params, children, exported, line: token.line, column: token.column };
+    return { type: 'ComponentDeclaration', name, params, paramTypes, children, exported, line: token.line, column: token.column };
   }
 
   parseFunctionDeclaration(exported = false) {
