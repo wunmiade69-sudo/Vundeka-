@@ -46,9 +46,44 @@ test('incremental cache refuses paths outside project root',async t=>{
 test('corrupt cache entries are reparsed safely',async t=>{
  const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
  await compileProject(entry,options);
- const cacheRoot=resolve(root,'.vundeka/cache/compiler'),entries=await readdir(cacheRoot);
+ const cacheRoot=resolve(root,'.vundeka/cache/compiler'),entries=(await readdir(cacheRoot)).filter(name=>!name.startsWith('program-'));
  assert.equal(entries.length,2);await writeFile(resolve(cacheRoot,entries[0]),'{invalid JSON');
  const result=await compileProject(entry,options);
  assert.equal(result.success,true);assert.equal(result.incremental.cacheMisses,1);assert.equal(result.incremental.cacheHits,1);
  assert.match(await readFile(resolve(cacheRoot,entries[0]),'utf8'),/vundeka-parser-cache/);
+});
+
+
+test('incremental compiler reuses successful whole-program analysis and code generation for an unchanged graph',async t=>{
+ const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
+ const first=await compileProject(entry,options);
+ assert.equal(first.success,true,JSON.stringify(first.diagnostics));
+ assert.equal(first.incremental.programCacheHits,0);
+ assert.equal(first.incremental.programCacheMisses,1);
+ const second=await compileProject(entry,options);
+ assert.equal(second.success,true,JSON.stringify(second.diagnostics));
+ assert.equal(second.incremental.programCacheHits,1);
+ assert.equal(second.incremental.programCacheMisses,0);
+ assert.equal(second.code,first.code);
+});
+
+test('incremental program cache invalidates when any transitive module changes',async t=>{
+ const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
+ const first=await compileProject(entry,options);
+ await writeFile(resolve(root,'src/components/panel.vdk'),'export component Panel() { card { text("Changed dependency") } }\\n');
+ const second=await compileProject(entry,options);
+ assert.equal(second.success,true,JSON.stringify(second.diagnostics));
+ assert.equal(second.incremental.programCacheHits,0);
+ assert.equal(second.incremental.programCacheMisses,1);
+ assert.notEqual(second.code,first.code);
+ assert.match(second.code,/Changed dependency/);
+});
+
+test('incremental program cache invalidates when code-generation options change',async t=>{
+ const {root,entry}=await createProject(t),cacheDirectory='.vundeka/cache/compiler';
+ await compileProject(entry,{rootDir:root,cacheDirectory,compiler:{runtimeTarget:'frontend'}});
+ const second=await compileProject(entry,{rootDir:root,cacheDirectory,compiler:{runtimeTarget:'legacy'}});
+ assert.equal(second.success,true,JSON.stringify(second.diagnostics));
+ assert.equal(second.incremental.programCacheHits,0);
+ assert.equal(second.incremental.programCacheMisses,1);
 });

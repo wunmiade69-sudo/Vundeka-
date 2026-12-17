@@ -170,12 +170,14 @@ async function resolveStandardModule(specifier, declaration, runtimeBase, packag
 const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.2-alpha.3';
 const INCREMENTAL_PARSER_CACHE_SCHEMA = 1;
 const MAX_PARSER_CACHE_ENTRY_BYTES = 8 * 1024 * 1024;
+const MAX_PROGRAM_CACHE_ENTRY_BYTES = 32 * 1024 * 1024;
 
 /** Cache parser output only; dependency resolution, linking, analysis and code generation remain fresh. */
 async function createIncrementalParserCache(rootDir, requestedDirectory, maxDiagnostics) {
-  const counters = { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0 };
+  const counters = { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0, programCacheHits: 0, programCacheMisses: 0 };
   if (!requestedDirectory) return {
     parse(_kind, _file, _source, parser) { counters.cacheMisses++; counters.parsedFiles++; return parser(); },
+    compile(_program, _options, compiler) { counters.programCacheMisses++; return compiler(); },
     stats() { return { ...counters }; }
   };
   const directory = resolve(rootDir, requestedDirectory);
@@ -227,6 +229,69 @@ async function createIncrementalParserCache(rootDir, requestedDirectory, maxDiag
             catch(error) { await rm(temporary,{force:true}).catch(()=>{}); throw error; }
           }
         } catch { /* best-effort optimization; clean parsing remains authoritative */ }
+      }
+      return result;
+    },
+    async compile(program, compilerOptions, compiler) {
+      let programKey;
+      try {
+        const fingerprint = JSON.stringify({
+          compilerAbi: INCREMENTAL_PARSER_CACHE_VERSION,
+          program,
+          compilerOptions
+        });
+        if (typeof fingerprint !== 'string') throw new TypeError('Program cache fingerprint is not serializable');
+        programKey = createHash('sha256').update(fingerprint, 'utf8').digest('hex');
+      } catch {
+        counters.programCacheMisses++;
+        return compiler();
+      }
+      const cacheFile = resolve(cacheRoot, 'program-' + programKey + '.json');
+      if (counters.enabled) {
+        try {
+          const metadata = await lstat(cacheFile);
+          if (metadata.isFile() && !metadata.isSymbolicLink() && metadata.size > 0 &&
+              metadata.size <= MAX_PROGRAM_CACHE_ENTRY_BYTES) {
+            const record = JSON.parse(await readFile(cacheFile, 'utf8'));
+            if (record?.format === 'vundeka-program-cache' &&
+                record.schemaVersion === INCREMENTAL_PARSER_CACHE_SCHEMA &&
+                record.compilerAbi === INCREMENTAL_PARSER_CACHE_VERSION &&
+                record.programKey === programKey &&
+                record.result?.success === true &&
+                typeof record.result.code === 'string' &&
+                Array.isArray(record.result.diagnostics)) {
+              counters.programCacheHits++;
+              return { ...structuredClone(record.result), ast: program };
+            }
+          }
+        } catch { /* absent, stale, corrupt, oversized or symlinked entries compile normally */ }
+      }
+      counters.programCacheMisses++;
+      const result = compiler();
+      if (result?.success && typeof result.code === 'string' && counters.enabled) {
+        try {
+          const serialized = JSON.stringify({
+            format: 'vundeka-program-cache',
+            schemaVersion: INCREMENTAL_PARSER_CACHE_SCHEMA,
+            compilerAbi: INCREMENTAL_PARSER_CACHE_VERSION,
+            programKey,
+            result: {
+              success: true,
+              diagnostics: result.diagnostics || [],
+              code: result.code
+            }
+          });
+          if (Buffer.byteLength(serialized, 'utf8') <= MAX_PROGRAM_CACHE_ENTRY_BYTES) {
+            const temporary = cacheFile + '.' + process.pid + '.' + randomUUID() + '.tmp';
+            try {
+              await writeFile(temporary, serialized, { flag: 'wx', mode: 0o600 });
+              await rename(temporary, cacheFile);
+            } catch (error) {
+              await rm(temporary, { force: true }).catch(() => {});
+              throw error;
+            }
+          }
+        } catch { /* cache writes are best-effort; the compiled result remains authoritative */ }
       }
       return result;
     },
@@ -804,7 +869,7 @@ export async function compileProject(entryFile, options = {}) {
       ...callerCompilerOptions,
       runtimeTarget
     };
-    const result = compileProgram(program, compilerOptions);
+    const result = await incrementalParserCache.compile(program, compilerOptions, () => compileProgram(program, compilerOptions));
     projectDiagnostics.add(result.diagnostics);
     const diagnostics = projectDiagnostics.list();
     const hasErrors = projectDiagnostics.hasErrors();
