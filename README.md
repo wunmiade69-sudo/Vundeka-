@@ -1,10 +1,10 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.2: the compiler now supports explicit primitive state annotations, inferred state types, typed function parameters and return values, local call-site argument checks, and type-mismatch diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.3: the compiler now supports explicit primitive state annotations, typed function signatures, inferred state and function return types, typed custom-component props, nested prop forwarding, and type-mismatch diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
-## Compiler source milestone — 0.10.3-alpha.2
+## Compiler source milestone — 0.10.3-alpha.3
 
-The compiler supports explicit `string`, `number` and `boolean` annotations on application state and function parameters/returns. It validates known state initializers, local function call arguments and annotated return expressions, and infers supported state and function return types. Existing untyped declarations remain compatible and annotations are erased from generated JavaScript. This remains a partial static type system: component props, structural object types, unions, generics, control-flow narrowing and cross-module type declarations are future work. See [Static Type System — Function Signatures](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.2.md).
+The compiler supports explicit `string`, `number` and `boolean` annotations on application state, function parameters/returns, and custom-component props. It validates known state initializers, local function call arguments, annotated return expressions, and custom-component prop arguments, including typed prop forwarding through nested components. Existing untyped declarations remain compatible and annotations are erased from generated JavaScript. This remains a partial static type system: structural object types, unions, generics, collection item inference, control-flow narrowing and cross-module type declarations are future work. See [Typed Component Props](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.3.md).
 
 ## Compiler source milestone — 0.10.1-alpha.9
 
@@ -50,7 +50,7 @@ The source-first frontend runtime now supports server-side rendering with `rende
 
 **Archived baseline: Vundeka 0.8.5-alpha.1**
 
-The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.3-alpha.2.
+The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.3-alpha.3.
 
 The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
 
