@@ -42,7 +42,7 @@ jobs:
           test -s .restore-source/packages/core/src/manifest.js
 
           mkdir -p packages
-          for directory in compiler cli manager core config std state router ui; do
+          for directory in compiler cli manager core config std state router ui http; do
             mkdir -p "packages/$directory"
             rsync -a ".restore-source/packages/$directory/" "packages/$directory/"
           done
@@ -63,6 +63,7 @@ jobs:
           for file in compiler.test.js modules.test.js packages.test.js core.test.js config.test.js; do
             cp ".restore-source/tests/$file" "tests/$file"
           done
+          cp .restore-source/tests/fake-dom.js tests/fake-dom.js
 
           cat > package.json <<'JSON'
           {
