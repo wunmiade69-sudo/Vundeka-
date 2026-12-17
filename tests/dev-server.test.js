@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { request as httpRequest } from 'node:http';
 import { startDevServer } from '../packages/cli/dev-server.js';
 
 async function createProject(t) {
@@ -101,8 +102,19 @@ test('dev server rejects non-loopback binding and untrusted Host headers', async
 
   const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
   t.after(() => server.close());
-  const response = await fetch(server.url, { headers: { Host: 'attacker.example' } });
-  assert.equal(response.status, 403);
+  const response = await new Promise((resolvePromise, rejectPromise) => {
+    const request = httpRequest({
+      hostname: '127.0.0.1',
+      port: server.port,
+      path: '/',
+      method: 'GET',
+      headers: { Host: 'attacker.example' }
+    }, resolvePromise);
+    request.once('error', rejectPromise);
+    request.end();
+  });
+  assert.equal(response.statusCode, 403);
+  response.resume();
 });
 
 test('dev server does not expose filesystem paths outside its build output', async t => {
