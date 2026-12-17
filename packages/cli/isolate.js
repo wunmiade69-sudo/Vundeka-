@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { access, mkdtemp, rm } from 'node:fs/promises';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const TOOLCHAIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKER_PATH = fileURLToPath(new URL('./build-worker.mjs', import.meta.url));
+const NODE_EXECUTABLE = realpathSync(process.execPath);
 
 export const DEFAULT_BUILD_PROCESS_LIMITS = Object.freeze({
   timeoutMs: 120_000,
@@ -69,6 +70,8 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
     '--ro-bind', '/', '/',
     '--bind', cwd, '/workspace',
     '--ro-bind', TOOLCHAIN_ROOT, '/vundeka',
+    '--dir', '/vundeka-runtime',
+    '--ro-bind', NODE_EXECUTABLE, '/vundeka-runtime/node',
     '--tmpfs', '/tmp',
     '--tmpfs', '/home',
     '--tmpfs', '/root',
@@ -97,7 +100,7 @@ function sandboxCommand({ bwrap, cwd, payloadArgument, memoryMb, env }) {
 
   sandboxArgs.push(
     '--',
-    process.execPath,
+    '/vundeka-runtime/node',
     `--max-old-space-size=${memoryMb}`,
     '--max-semi-space-size=16',
     '/vundeka/packages/cli/build-worker.mjs',
