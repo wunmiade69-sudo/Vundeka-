@@ -143,7 +143,7 @@ test('async SSR renders a configured lazy-component error fallback', async () =>
   });
 
   const markup = await renderToStringAsync(h('section', {}, h(LazyPanel, {})));
-  assert.equal(markup, '<section><p role="alert">service unavailable</p></section>');
+  assert.equal(markup, '<section><vdk-fragment style="display:contents"><p role="alert">service unavailable</p></vdk-fragment></section>');
 });
 
 test('async SSR timeout aborts the loader and renders its configured error fallback', async () => {
