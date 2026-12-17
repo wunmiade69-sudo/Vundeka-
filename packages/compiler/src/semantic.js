@@ -225,7 +225,7 @@ export function analyze(program) {
   };
   for (const name of componentDefinitions.keys()) detectComponentCycle(name);
 
-  const checkReferences = (value, node, allowed, context, locals = new Set()) => {
+  const checkReferences = (value, node, allowed, context, locals = new Set(), localTypes = new Map()) => {
     if (isReference(value)) {
       if (context === 'constant initializer' && constantOrder.has(value.name) && constantOrder.has(node.name) && constantOrder.get(value.name) >= constantOrder.get(node.name)) {
         add(`Constant ${JSON.stringify(node.name)} can only reference constants declared earlier; ${JSON.stringify(value.name)} is not initialized yet`, node, 'PAXI2090');
@@ -235,7 +235,7 @@ export function analyze(program) {
       }
       if (!allowed && !locals.has(value.name) && states.has(value.name)) add(`State references are not supported in ${context}`, node, 'PAXI2029');
     } else if (isMember(value)) {
-      checkReferences(value.object, node, allowed, context, locals);
+      checkReferences(value.object, node, allowed, context, locals, localTypes);
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.property) || ['__proto__', 'prototype', 'constructor'].includes(value.property)) add('Unsafe or invalid property access', value, 'PAXI2043');
       if (isReference(value.object)) {
         const binding = valueBindings.get(value.object.name);
@@ -253,20 +253,20 @@ export function analyze(program) {
       if (signature?.paramTypes) {
         value.args.forEach((argument, index) => {
           const expected = signature.paramTypes[signature.paramNames?.[index]] || null;
-          const actual = inferValueType(argument, new Map());
+          const actual = inferValueType(argument, localTypes);
           if (expected && actual && expected !== actual) {
             add(`Argument ${index + 1} expects ${expected}, received ${actual}.`, value, 'VDKC0008');
           }
         });
       }
-      checkReferences(value.callee, node, true, context, locals);
-      value.args.forEach(item => checkReferences(item, node, allowed, context, locals));
+      checkReferences(value.callee, node, true, context, locals, localTypes);
+      value.args.forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
     } else if (isObjectLiteral(value)) Object.values(value.value).forEach(item => checkReferences(item, node, allowed, context, locals));
     else if (Array.isArray(value)) value.forEach(item => checkReferences(item, node, allowed, context, locals));
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
-  for (const fn of program.functions || []) checkReferences(fn.value, fn, false, 'function return expression', new Set(fn.params));
+  for (const fn of program.functions || []) checkReferences(fn.value, fn, false, 'function return expression', new Set(fn.params), new Map(Object.entries(fn.paramTypes || {})));
 
   const validateRequest = (handler, node) => {
     const [reference, method, path, body, errorReference] = handler.args;
