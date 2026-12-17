@@ -172,24 +172,24 @@ export function analyze(program) {
         add(`Constant ${JSON.stringify(node.name)} can only reference constants declared earlier; ${JSON.stringify(value.name)} is not initialized yet`, node, 'PAXI2090');
       }
       if (!states.has(value.name) && !locals.has(value.name) && !valueBindings.has(value.name) && !functionDefinitions.has(value.name) && !constantDefinitions.has(value.name)) {
-        add(`Unknown variable, function, state variable or collection item ${JSON.stringify(value.name)}`, node, 'PAXI2028');
+        add(`Unknown variable, function, state variable or collection item ${JSON.stringify(value.name)}`, value, 'PAXI2028');
       }
       if (!allowed && !locals.has(value.name) && states.has(value.name)) add(`State references are not supported in ${context}`, node, 'PAXI2029');
     } else if (isMember(value)) {
       checkReferences(value.object, node, allowed, context, locals);
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.property) || ['__proto__', 'prototype', 'constructor'].includes(value.property)) add('Unsafe or invalid property access', node, 'PAXI2043');
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.property) || ['__proto__', 'prototype', 'constructor'].includes(value.property)) add('Unsafe or invalid property access', value, 'PAXI2043');
       if (isReference(value.object)) {
         const binding = valueBindings.get(value.object.name);
-        if (binding?.kind === 'namespace' && !binding.members.has(value.property)) add(`Standard-library namespace ${JSON.stringify(value.object.name)} does not export ${JSON.stringify(value.property)}`, node, 'PAXI2088');
+        if (binding?.kind === 'namespace' && !binding.members.has(value.property)) add(`Standard-library namespace ${JSON.stringify(value.object.name)} does not export ${JSON.stringify(value.property)}`, value, 'PAXI2088');
       }
     } else if (isCall(value)) {
       const signature = callSignature(value);
       if (!signature) {
-        if (isMember(value.callee)) add(`The imported Vundeka object does not expose method ${JSON.stringify(value.callee.property)}`, node, 'PAXI2088');
-        else add('Function calls must target a declared or imported function', node, 'PAXI2086');
+        if (isMember(value.callee)) add(`The imported Vundeka object does not expose method ${JSON.stringify(value.callee.property)}`, value, 'PAXI2088');
+        else add('Function calls must target a declared or imported function', value, 'PAXI2086');
       }
       if (signature && (value.args.length < signature.minArgs || value.args.length > signature.maxArgs)) {
-        add(`Function expects ${signature.minArgs === signature.maxArgs ? signature.minArgs : `${signature.minArgs} to ${signature.maxArgs}`} argument(s), received ${value.args.length}`, node, 'PAXI2089');
+        add(`Function expects ${signature.minArgs === signature.maxArgs ? signature.minArgs : `${signature.minArgs} to ${signature.maxArgs}`} argument(s), received ${value.args.length}`, value, 'PAXI2089');
       }
       checkReferences(value.callee, node, true, context, locals);
       value.args.forEach(item => checkReferences(item, node, allowed, context, locals));
