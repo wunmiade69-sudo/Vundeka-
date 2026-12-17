@@ -105,9 +105,16 @@ export function analyze(program) {
     if (declaredNames.has(fn.name) || states.has(fn.name)) add(`Duplicate or conflicting function ${JSON.stringify(fn.name)}`, fn, 'PAXI2082');
     declaredNames.add(fn.name);
     const params = new Set();
+    const paramTypes = fn.paramTypes || {};
     for (const param of fn.params) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || params.has(param) || states.has(param)) add(`Invalid or duplicate function parameter ${JSON.stringify(param)}`, fn, 'PAXI2083');
       params.add(param);
+      if (Object.hasOwn(paramTypes, param) && !['string', 'number', 'boolean'].includes(paramTypes[param])) {
+        add(`Unsupported type "${paramTypes[param]}" for parameter "${param}". Supported explicit types are string, number and boolean.`, fn, 'VDKC0008');
+      }
+    }
+    if (fn.returnType && !['string', 'number', 'boolean'].includes(fn.returnType)) {
+      add(`Unsupported return type "${fn.returnType}" for function "${fn.name}". Supported explicit types are string, number and boolean.`, fn, 'VDKC0008');
     }
     functionDefinitions.set(fn.name, fn);
   }
@@ -151,12 +158,43 @@ export function analyze(program) {
       const binding = valueBindings.get(expression.callee.name);
       if (binding?.kind === 'function' || binding?.kind === 'npm') return binding;
       const local = functionDefinitions.get(expression.callee.name);
-      if (local) return { minArgs: local.params.length, maxArgs: local.params.length };
+      if (local) return {
+        minArgs: local.params.length,
+        maxArgs: local.params.length,
+        paramTypes: local.paramTypes || {},
+        returns: local.inferredReturnType || local.returnType || null
+      };
       return null;
     }
     if (isMember(expression.callee)) return memberSignature(expression.callee);
     return null;
   };
+  const inferValueType = (value, localTypes = new Map()) => {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return 'array';
+    if (isObjectLiteral(value)) return 'object';
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
+    if (isReference(value)) {
+      if (localTypes.has(value.name)) return localTypes.get(value.name);
+      const state = states.get(value.name);
+      if (state) return state.inferredType || null;
+      const constant = constantDefinitions.get(value.name);
+      if (constant) return inferValueType(constant.value, localTypes);
+      const fn = functionDefinitions.get(value.name);
+      return fn?.inferredReturnType || fn?.returnType || null;
+    }
+    if (isCall(value)) return callSignature(value)?.returns || null;
+    return null;
+  };
+
+  for (const fn of program.functions || []) {
+    const localTypes = new Map(Object.entries(fn.paramTypes || {}));
+    const inferred = inferValueType(fn.value, localTypes);
+    if (fn.returnType && inferred && fn.returnType !== inferred) {
+      add(`Function "${fn.name}" declares return type ${fn.returnType}, but its return expression has type ${inferred}.`, fn, 'VDKC0008');
+    }
+    fn.inferredReturnType = fn.returnType || inferred || null;
+  }
   const componentEdges = new Map([...componentDefinitions.keys()].map(name => [name, new Set()]));
   const collectComponentCalls = (nodes, owner) => {
     for (const node of nodes) {
@@ -210,6 +248,16 @@ export function analyze(program) {
       }
       if (signature && (value.args.length < signature.minArgs || value.args.length > signature.maxArgs)) {
         add(`Function expects ${signature.minArgs === signature.maxArgs ? signature.minArgs : `${signature.minArgs} to ${signature.maxArgs}`} argument(s), received ${value.args.length}`, value, 'PAXI2089');
+      }
+      if (signature?.paramTypes) {
+        value.args.forEach((argument, index) => {
+          const parameter = signature.paramTypes[Object.keys(signature.paramTypes)[index]];
+          const expected = parameter || (isReference(value.callee) ? signature.paramTypes[functionDefinitions.get(value.callee.name)?.params[index]] : null);
+          const actual = inferValueType(argument, new Map());
+          if (expected && actual && expected !== actual) {
+            add(`Argument ${index + 1} expects ${expected}, received ${actual}.`, value, 'VDKC0008');
+          }
+        });
       }
       checkReferences(value.callee, node, true, context, locals);
       value.args.forEach(item => checkReferences(item, node, allowed, context, locals));
