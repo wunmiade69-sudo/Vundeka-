@@ -451,3 +451,13 @@ The compiler, Node project compiler and CLI now have canonical editable source u
 - End-to-end regression tests cover lexer, parser, semantic, module resolver and CLI diagnostics.
 
 See [the compiler diagnostics integration contract](docs/COMPILER-DIAGNOSTICS-INTEGRATION-0.10.1-alpha.8.md).
+
+
+## 0.10.2-alpha.2 — Dependency-aware WebSocket HMR
+
+- The project compiler exposes a direct source dependency graph for the app entry and resolved local `.vdk` / `.paxi` modules.
+- Production build metadata and build results carry this graph so the development server can determine which modules and importers are affected by a change.
+- HMR now uses a bounded WebSocket transport at `/__vundeka/ws`, with loopback Host/Origin validation, masked-frame validation, size limits, client caps and reconnecting browser client.
+- JavaScript HMR messages include changed modules and their transitive importers; CSS changes remain in-place updates and non-module project changes trigger a full reload.
+
+This HMR release still refreshes the bundled app entry to apply code changes; it does not claim per-module execution or arbitrary framework-level state preservation. See [the WebSocket HMR guide](docs/WEBSOCKET-HMR-0.10.2-alpha.2.md).
