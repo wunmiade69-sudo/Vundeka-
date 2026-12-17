@@ -252,7 +252,20 @@ class Parser {
     const token = this.expect('identifier', 'import');
     const specifiers = [];
     let local = null;
-    if (this.match('{')) {
+    if (this.is('identifier') && !this.is('identifier', 'from')) {
+      local = this.identifier('Expected a local import name');
+      specifiers.push({ imported: 'default', local });
+      if (this.match(',')) {
+        this.expect('{', undefined, 'Expected a named import list after the default import comma');
+        while (!this.is('}') && !this.is('eof')) {
+          const imported = this.identifier('Expected an exported name inside the import list');
+          const alias = this.match('identifier', 'as') ? this.identifier('Expected an alias after as') : imported;
+          specifiers.push({ imported, local: alias });
+          if (!this.match(',')) break;
+        }
+        this.expect('}', undefined, 'Expected } after named imports');
+      }
+    } else if (this.match('{')) {
       while (!this.is('}') && !this.is('eof')) {
         const imported = this.identifier('Expected an exported name inside the import list');
         const alias = this.match('identifier', 'as') ? this.identifier('Expected an alias after as') : imported;
@@ -261,8 +274,7 @@ class Parser {
       }
       this.expect('}', undefined, 'Expected } after named imports');
     } else {
-      local = this.identifier('Expected a local import name or named import list');
-      specifiers.push({ imported: 'default', local });
+      throw this.syntaxError('Expected a default import name or a named import list', this.peek(), 'PAXI1002');
     }
     this.expect('identifier', 'from', 'Expected from after import specifiers');
     const source = this.expect('string', undefined, 'Expected a quoted module path').value;

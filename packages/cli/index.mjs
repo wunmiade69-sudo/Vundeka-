@@ -19,12 +19,12 @@ Commands:
   list                                          List locked direct and transitive packages
   verify                                        Verify installed package integrity against the lockfile
   check [file.vdk|file.paxi]                    Validate source and package imports
-  build [file.vdk|file.paxi] [--out directory]  Create a static-host-ready production build
+  build [file.vdk|file.paxi] [--out directory]  Create a minified single-entry production bundle
         [--vundeka-env-file path]                Load allow-listed public build values
 
-The alpha package manager installs only local file: Vundeka source packages.
-It does not download npm packages, run lifecycle scripts, or execute package code.
-Commit vundeka.lock.json; do not commit vundeka_modules or .vundeka/cache.
+The Vundeka source package manager installs only local file: Vundeka packages.
+Declare browser-compatible JavaScript dependencies in package.json and install them with npm before building.
+The compiler does not run package lifecycle scripts or execute package code during dependency installation.
 `;
 
 function printDiagnostics(diagnostics, file) {
@@ -164,9 +164,9 @@ async function main() {
       return;
     }
     if (result.publicConfigCount) {
-      console.log(`Emitted ${result.publicConfigCount} allow-listed public config value(s) -> ${result.outputDir}/src/vundeka.config.js`);
+      console.log(`Included ${result.publicConfigCount} allow-listed public config value(s) in ${result.outputDir}/app.js`);
     }
-    console.log(`Built ${input} -> ${result.outputDir} (${result.files} files, ${result.runtimeTarget} runtime, compiler ${result.compilerVersion}).`);
+    console.log(`Built ${input} -> ${result.outputDir} (${result.bundle.javascript}, minified ESM${result.bundle.stylesheet ? ', ' + result.bundle.stylesheet : ''}, ${result.files} files).`);
     return;
   }
 

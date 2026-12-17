@@ -2,6 +2,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFi
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileProject } from '../compiler/node.js';
+import { bundleApplication } from './bundle.js';
 import { createPublicConfigModule, isUnsafePublicEnvName, readProjectEnvFile } from '../config/env-file.js';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -162,7 +163,7 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-async function createIndexHtml(cwd, stageRoot, runtimeTarget, useBundledFrontend, projectName) {
+async function createIndexHtml(cwd, stageRoot, runtimeTarget, useBundledFrontend, projectName, stylesheetFile = null) {
   let html;
   try {
     html = await readFile(resolve(cwd, 'index.html'), 'utf8');
@@ -172,14 +173,14 @@ async function createIndexHtml(cwd, stageRoot, runtimeTarget, useBundledFrontend
   }
 
   html = html.replace(/<link\b[^>]*href=(["'])\/packages\/style\/index\.css\1[^>]*>/gi, '');
-  const mainScript = /<script\b[^>]*\bsrc\s*=\s*(["'])(?:\/|\.\/)?src\/main\.(?:js|mjs|vdk|paxi)\1[^>]*>\s*<\/script>/i;
-  const scriptTag = '<script type="module" src="./src/main.js"></script>';
+  const mainScript = /<script\b[^>]*\bsrc\s*=\s*(["'])(?:\/|\.\/)?(?:src\/main\.(?:js|mjs|vdk|paxi)|app\.js)\1[^>]*>\s*<\/script>/i;
+  const scriptTag = '<script type="module" src="./app.js"></script>';
   if (mainScript.test(html)) html = html.replace(mainScript, scriptTag);
   else if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, '  ' + scriptTag + '\n</body>');
   else html += '\n' + scriptTag + '\n';
 
-  if (runtimeTarget === 'frontend' && useBundledFrontend && !/ui\.css(?:["'])/i.test(html)) {
-    const styleTag = '<link rel="stylesheet" href="./packages/frontend/src/ui.css">';
+  if (stylesheetFile && !/app\.css(?:[?#"\s]|$)/i.test(html)) {
+    const styleTag = '<link rel="stylesheet" href="./' + stylesheetFile + '">';
     if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, '  ' + styleTag + '\n</head>');
     else html = styleTag + '\n' + html;
   }
@@ -269,6 +270,9 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
   const stageRoot = await mkdtemp(resolve(outputParent, '.' + basename(output) + '.vundeka-stage-'));
   try {
     let code = compiled.code;
+    if (runtimeTarget === 'frontend' && bundledFrontend) {
+      code = 'import "../packages/frontend/src/ui.css";\n' + code;
+    }
     const publicEnv = manifest?.publicEnv || {};
     if (Object.keys(publicEnv).length) {
       const fileEnvironment = envFile ? await readProjectEnvFile(projectRoot, envFile) : Object.create(null);
@@ -293,6 +297,16 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
 
     await mkdir(resolve(stageRoot, 'src'), { recursive: true });
     await writeFile(resolve(stageRoot, 'src/main.js'), code);
+
+    const bundle = await bundleApplication({
+      entryFile: resolve(stageRoot, 'src/main.js'),
+      projectRoot,
+      outputRoot: stageRoot,
+      javascriptFile: 'app.js',
+      stylesheetFile: 'app.css'
+    });
+    await rm(resolve(stageRoot, 'src'), { recursive: true, force: true });
+    await rm(resolve(stageRoot, 'packages'), { recursive: true, force: true });
     await writeFile(resolve(stageRoot, 'package.json'), JSON.stringify({ type: 'module' }, null, 2) + '\n');
 
     const publicDirectory = resolve(projectRoot, 'public');
@@ -305,7 +319,7 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
     }
 
     const projectName = (manifest?.name || basename(projectRoot)).replace(/[-_]+/g, ' ');
-    await createIndexHtml(projectRoot, stageRoot, runtimeTarget, bundledFrontend, projectName);
+    await createIndexHtml(projectRoot, stageRoot, runtimeTarget, bundledFrontend, projectName, bundle.stylesheet);
 
     const generatedFiles = await listFiles(stageRoot);
     const marker = {
@@ -314,6 +328,7 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       compilerVersion: compatibility.compilerVersion,
       runtime: compatibility.runtime,
       runtimeTarget,
+      bundle,
       entry: relative(projectRoot, sourcePath).split(sep).join('/'),
       generatedFiles
     };
@@ -328,6 +343,7 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       files: generatedFiles.length,
       compilerVersion: compatibility.compilerVersion,
       runtime: compatibility.runtime,
+      bundle,
       publicConfigCount: Object.keys(publicEnv).length
     };
   } catch (error) {
