@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.16: the CLI now emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.1: the compiler now supports explicit primitive state annotations, inferred state types and type-mismatch diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Compiler source milestone — 0.10.3-alpha.1
 
