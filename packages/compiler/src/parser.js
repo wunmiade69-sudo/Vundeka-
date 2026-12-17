@@ -478,7 +478,10 @@ export function parseWithDiagnostics(source, options = {}) {
       recover: true,
       fileName: options.fileName || options.sourceName
     });
-    parser.diagnostics.push(...lexed.diagnostics);
+    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })));
     const ast = parser.parseProgram();
     return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
   } catch (error) {
@@ -498,7 +501,10 @@ export function parseModuleWithDiagnostics(source, options = {}) {
       recover: true,
       fileName: options.fileName || options.sourceName
     });
-    parser.diagnostics.push(...lexed.diagnostics);
+    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })));
     const ast = parser.parseProgram({ allowModule: true });
     return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
   } catch (error) {
