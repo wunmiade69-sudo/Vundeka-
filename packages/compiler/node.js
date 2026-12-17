@@ -453,7 +453,9 @@ export async function compileProject(entryFile, options = {}) {
         const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, file);
         const npmName = getNpmPackageName(declaration.source);
         const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
-        const isVundekaPackage = !isStd && !isCurated && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+        const hasDefaultImport = declaration.specifiers.some(item => item.imported === 'default');
+        const npmImportIntent = hasDefaultImport && Boolean(npmName);
+        const isVundekaPackage = !isStd && !isCurated && !npmImportIntent && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
         const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
         if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
           throw new ModuleResolutionError('Vundeka source modules require named imports; default imports are supported for declared npm dependencies only.', declaration, 'PAXI3009');
@@ -539,7 +541,9 @@ export async function compileProject(entryFile, options = {}) {
       const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, rootFile);
       const npmName = getNpmPackageName(declaration.source);
       const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
-      const isVundekaPackage = !isStd && !isCurated && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+      const hasDefaultImport = declaration.specifiers.some(item => item.imported === 'default');
+      const npmImportIntent = hasDefaultImport && Boolean(npmName);
+      const isVundekaPackage = !isStd && !isCurated && !npmImportIntent && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
       const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
       if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
         throw new ModuleResolutionError('Default imports are supported for declared npm dependencies only; Vundeka source modules use named imports.', declaration, 'PAXI3009');

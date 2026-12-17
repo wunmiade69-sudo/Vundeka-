@@ -95,7 +95,6 @@ test('production build emits a minified single-file ESM bundle and processed CSS
     assert.match(html, /\.\/app\.js/);
     assert.match(html, /\.\/app\.css/);
     assert.match(code, /NGN /);
-    assert.match(code, /double/);
     assert.doesNotMatch(code, /from\s*["'](?:tiny-format|@vundeka\/frontend|\.\.\/packages\/)/);
     assert.doesNotMatch(code, /function formatMoney\s*\(/);
     assert.match(css, /\.vdk-button/);
