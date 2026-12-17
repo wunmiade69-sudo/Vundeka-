@@ -1,3 +1,4 @@
+import { createCompilerDiagnostic } from './diagnostics.js';
 const COMPONENTS = new Set([
   'column', 'row', 'grid', 'container', 'card', 'section', 'header', 'footer', 'main', 'nav', 'form',
   'heading', 'text', 'paragraph', 'button', 'badge', 'input', 'divider', 'stat', 'avatar', 'empty', 'link', 'image', 'spacer'
@@ -25,7 +26,17 @@ const OBJECT_METHODS = {
 
 export function analyze(program) {
   const diagnostics = [];
-  const add = (message, node, code = 'PAXI2xxx') => diagnostics.push({ severity: 'error', code, message, line: node?.line ?? 1, column: node?.column ?? 1, ...(node?.sourceFile ? { file: node.sourceFile } : {}) });
+  const add = (message, node, code = 'PAXI2xxx') => diagnostics.push(createCompilerDiagnostic({
+    severity: 'error',
+    code,
+    message,
+    line: node?.line ?? 1,
+    column: node?.column ?? 1,
+    file: node?.sourceFile,
+    sourceText: node?.sourceText,
+    startOffset: node?.startOffset,
+    endOffset: node?.endOffset
+  }));
   const uiImports = program.imports.filter(item => ['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI');
   const httpImports = program.imports.filter(item => ['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP');
   const invalidImports = program.imports.filter(item => !((['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI') || (['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP')));
