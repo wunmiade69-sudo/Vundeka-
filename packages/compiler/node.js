@@ -106,6 +106,16 @@ function mapNodes(nodes, symbols, locals = new Set()) {
 }
 
 function diagnostic(error) {
+  if (error?.diagnosticCode) {
+    return createCompilerDiagnostic({
+      severity: 'error',
+      diagnosticCode: error.diagnosticCode,
+      message: error.message,
+      file: error.file,
+      line: error.line || 1,
+      column: error.column || 1
+    });
+  }
   return normalizeCompilerError(error, {
     file: error.file || error.node?.sourceFile,
     sourceText: error.sourceText || error.node?.sourceText
@@ -158,6 +168,53 @@ async function resolveStandardModule(specifier, declaration, runtimeBase, packag
 
 const DEFAULT_MAX_PROJECT_DIAGNOSTICS = 500;
 const MAX_PROJECT_DIAGNOSTICS_LIMIT = 50000;
+
+export const DEFAULT_PROJECT_RESOURCE_LIMITS = Object.freeze({
+  maxSourceBytes: 1_048_576,
+  maxProjectSourceBytes: 10_485_760,
+  maxProjectModules: 256,
+  maxDependencyDepth: 64
+});
+
+const MAX_PROJECT_RESOURCE_LIMITS = Object.freeze({
+  maxSourceBytes: 16_777_216,
+  maxProjectSourceBytes: 134_217_728,
+  maxProjectModules: 4096,
+  maxDependencyDepth: 256
+});
+
+function resolveProjectResourceLimits(input = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TypeError('resourceLimits must be an object.');
+  }
+  const unknown = Object.keys(input).filter(key => !Object.hasOwn(DEFAULT_PROJECT_RESOURCE_LIMITS, key));
+  if (unknown.length) throw new RangeError(`Unknown project resource limit(s): ${unknown.join(', ')}`);
+
+  const limits = {};
+  for (const [name, defaultValue] of Object.entries(DEFAULT_PROJECT_RESOURCE_LIMITS)) {
+    const value = input[name] ?? defaultValue;
+    const maximum = MAX_PROJECT_RESOURCE_LIMITS[name];
+    if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+      throw new RangeError(`${name} must be an integer between 1 and ${maximum}.`);
+    }
+    limits[name] = value;
+  }
+  if (limits.maxProjectSourceBytes < limits.maxSourceBytes) {
+    throw new RangeError('maxProjectSourceBytes must be greater than or equal to maxSourceBytes.');
+  }
+  return Object.freeze(limits);
+}
+
+function createProjectResourceLimitError(name, limit, actual, file) {
+  const error = new Error(
+    `Project resource limit exceeded: ${name} is ${limit}; the project requires ${actual}. ` +
+    'Adjust resourceLimits in vundeka.json only when the larger project is intentional.'
+  );
+  error.name = 'ProjectResourceLimitError';
+  error.diagnosticCode = CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED;
+  error.file = file;
+  return error;
+}
 
 function resolveProjectDiagnosticLimit(options = {}) {
   const limit = options?.maxProjectDiagnostics ?? DEFAULT_MAX_PROJECT_DIAGNOSTICS;
@@ -219,6 +276,7 @@ export async function compileProject(entryFile, options = {}) {
     let projectManifest = null;
     try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const resourceLimits = resolveProjectResourceLimits(options.resourceLimits ?? projectManifest?.resourceLimits);
     const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
     let npmProjectManifest = {};
     try { npmProjectManifest = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')); }
@@ -317,7 +375,50 @@ export async function compileProject(entryFile, options = {}) {
       }
     }
 
-    const source = await readFile(rootFile, 'utf8');
+    let projectSourceBytes = 0;
+    const countedSourceFiles = new Set();
+    const visitedSourceFiles = new Set([rootFile]);
+
+    async function readBoundedSource(file) {
+      const relativeFile = relative(rootDir, file).split(sep).join('/');
+      const metadata = await stat(file);
+      if (!metadata.isFile()) {
+        throw new ModuleResolutionError('A project source module must be a regular file.', null, 'PAXI3002');
+      }
+      if (metadata.size > resourceLimits.maxSourceBytes) {
+        throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, metadata.size, relativeFile);
+      }
+      if (!countedSourceFiles.has(file) &&
+          projectSourceBytes + metadata.size > resourceLimits.maxProjectSourceBytes) {
+        throw createProjectResourceLimitError(
+          'maxProjectSourceBytes',
+          resourceLimits.maxProjectSourceBytes,
+          projectSourceBytes + metadata.size,
+          relativeFile
+        );
+      }
+
+      const content = await readFile(file, 'utf8');
+      const actualBytes = Buffer.byteLength(content, 'utf8');
+      if (actualBytes > resourceLimits.maxSourceBytes) {
+        throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, actualBytes, relativeFile);
+      }
+      if (!countedSourceFiles.has(file)) {
+        if (projectSourceBytes + actualBytes > resourceLimits.maxProjectSourceBytes) {
+          throw createProjectResourceLimitError(
+            'maxProjectSourceBytes',
+            resourceLimits.maxProjectSourceBytes,
+            projectSourceBytes + actualBytes,
+            relativeFile
+          );
+        }
+        countedSourceFiles.add(file);
+        projectSourceBytes += actualBytes;
+      }
+      return content;
+    }
+
+    const source = await readBoundedSource(rootFile);
     const rootSourceName = relative(rootDir, rootFile).split(sep).join('/');
     const rootParse = parseWithDiagnostics(source, {
       fileName: rootSourceName,
@@ -381,17 +482,36 @@ export async function compileProject(entryFile, options = {}) {
         : { kind: 'function', minArgs: exportRecord.minArgs, maxArgs: exportRecord.maxArgs, ...(exportRecord.returns ? { returns: exportRecord.returns } : {}) });
     }
 
-    async function loadModule(file) {
+    async function loadModule(file, depth) {
+      if (depth > resourceLimits.maxDependencyDepth) {
+        throw createProjectResourceLimitError(
+          'maxDependencyDepth',
+          resourceLimits.maxDependencyDepth,
+          depth,
+          relative(rootDir, file).split(sep).join('/')
+        );
+      }
       if (active.includes(file)) {
         const cycle = [...active.slice(active.indexOf(file)), file].map(item => relative(rootDir, item)).join(' -> ');
         throw new ModuleResolutionError(`Circular module dependency detected: ${cycle}`, null, 'PAXI3006');
       }
       if (moduleCache.has(file)) return moduleCache.get(file);
+      if (!visitedSourceFiles.has(file)) {
+        if (visitedSourceFiles.size >= resourceLimits.maxProjectModules) {
+          throw createProjectResourceLimitError(
+            'maxProjectModules',
+            resourceLimits.maxProjectModules,
+            visitedSourceFiles.size + 1,
+            relative(rootDir, file).split(sep).join('/')
+          );
+        }
+        visitedSourceFiles.add(file);
+      }
       active.push(file);
       let moduleAst;
       const relativeFile = relative(rootDir, file).split(sep).join('/');
       try {
-        const moduleSource = await readFile(file, 'utf8');
+        const moduleSource = await readBoundedSource(file);
         const parsedModule = parseModuleWithDiagnostics(moduleSource, {
           fileName: relativeFile,
           maxDiagnostics: options.maxDiagnostics
@@ -468,7 +588,7 @@ export async function compileProject(entryFile, options = {}) {
             const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
               ? await resolvePackageSource(file, declaration)
               : await resolveSource(file, declaration);
-            dependency = await loadModule(dependencyFile);
+            dependency = await loadModule(dependencyFile, depth + 1);
             dependencies.push(...dependency.files);
           }
         }
@@ -552,7 +672,7 @@ export async function compileProject(entryFile, options = {}) {
         ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''))
         : isNpm
           ? resolveNpmImport(rootFile, declaration)
-          : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)));
+          : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)), 1);
       for (const specifier of declaration.specifiers) {
         const exported = imported.exports.get(specifier.imported);
         if (!exported) throw new ModuleResolutionError(`Module ${JSON.stringify(declaration.source)} does not export ${JSON.stringify(specifier.imported)}.`, declaration, 'PAXI3011');
