@@ -64,7 +64,7 @@ app ResourceDemo { page Home { Card() } }
   const result = await compileProject(resolve(root, 'src/main.vdk'), {
     rootDir: root,
     resourceLimits: {
-      maxSourceBytes: 1024,
+      maxSourceBytes: 128,
       maxProjectSourceBytes: total - 1
     }
   });
