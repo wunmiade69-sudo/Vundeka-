@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { startDevServer } from '../packages/cli/dev-server.js';
+
+async function createProject(t) {
+  const cwd = await mkdtemp(resolve(tmpdir(), 'vundeka-dev-server-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(resolve(cwd, 'src'), { recursive: true });
+  const manifest = {
+    name: 'dev-server-demo',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  };
+  await writeFile(resolve(cwd, 'vundeka.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await writeFile(resolve(cwd, 'src/main.vdk'), [
+    'import UI from "vundeka/ui"',
+    'app DevServerDemo {',
+    '  page Home {',
+    '    heading("First development build", level: 1)',
+    '    text("Hot reload is connected")',
+    '  }',
+    '}',
+    ''
+  ].join('\n'));
+  await writeFile(resolve(cwd, 'index.html'), '<!doctype html><html><head><title>Dev server test</title></head><body><div id="app"></div></body></html>\n');
+  return { cwd, manifest };
+}
+
+async function nextSseEvent(reader, eventName, timeoutMs = 10_000) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const remaining = deadline - Date.now();
+    const result = await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for HMR event')), remaining))
+    ]);
+    if (result.done) throw new Error('HMR event stream closed unexpectedly');
+    buffer += decoder.decode(result.value, { stream: true });
+    if (buffer.includes(`event: ${eventName}\\n`)) return buffer;
+  }
+  throw new Error('Timed out waiting for HMR event');
+}
+
+test('dev server serves the built app and injects the HMR client', async t => {
+  const { cwd, manifest } = await createProject(t);
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+
+  const page = await fetch(server.url);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /Dev server test/);
+  assert.match(html, /__vundeka\/client\.js/);
+
+  const client = await fetch(server.url + '/__vundeka/client.js');
+  assert.equal(client.status, 200);
+  assert.match(await client.text(), /EventSource/);
+
+  const bundle = await fetch(server.url + '/app.js');
+  assert.equal(bundle.status, 200);
+  assert.match(await bundle.text(), /Hot reload is connected|First development build/);
+});
+
+test('source changes trigger a browser reload event over the HMR stream', async t => {
+  const { cwd, manifest } = await createProject(t);
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+
+  const stream = await fetch(server.url + '/__vundeka/events');
+  assert.equal(stream.status, 200);
+  const reader = stream.body.getReader();
+  t.after(() => reader.cancel().catch(() => {}));
+  await reader.read();
+
+  const sourcePath = resolve(cwd, manifest.entry);
+  const source = await (await import('node:fs/promises')).readFile(sourcePath, 'utf8');
+  await writeFile(sourcePath, source.replace('First development build', 'Updated development build'));
+
+  const eventData = await nextSseEvent(reader, 'reload');
+  assert.match(eventData, /event: reload/);
+});
+
+test('dev server rejects non-loopback binding and untrusted Host headers', async t => {
+  const { cwd, manifest } = await createProject(t);
+  await assert.rejects(
+    startDevServer({ cwd, input: manifest.entry, manifest, host: '0.0.0.0', port: 0 }),
+    /binds to loopback only/
+  );
+
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+  const response = await fetch(server.url, { headers: { Host: 'attacker.example' } });
+  assert.equal(response.status, 403);
+});
+
+test('dev server does not expose filesystem paths outside its build output', async t => {
+  const { cwd, manifest } = await createProject(t);
+  await writeFile(resolve(cwd, 'private.txt'), 'not served');
+  const server = await startDevServer({ cwd, input: manifest.entry, manifest, port: 0, pollIntervalMs: 150 });
+  t.after(() => server.close());
+
+  const response = await fetch(server.url + '/private.txt');
+  assert.equal(response.status, 404);
+});
