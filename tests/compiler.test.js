@@ -339,3 +339,55 @@ test('Vundeka validates keyed iteration roots and key selector expressions', () 
   const unknownProperty = compile(`import UI from "vundeka/ui"\napp A { state items = [{ id: 1 }] page Home { each item in items key item.__proto__ { text(item.id) } } }`);
   assert.ok(unknownProperty.diagnostics.some(item => item.code === 'PAXI2043'));
 });
+
+
+test('Vundeka parses explicit primitive state annotations and retains inferred types', () => {
+  const source = `import UI from "vundeka/ui"
+app TypedState {
+  state count: number = 0
+  state title: string = "Vundeka"
+  state enabled: boolean = true
+  state items = [1, 2, 3]
+  page Home {
+    text(count)
+    text(title)
+    text(enabled)
+    text(items)
+  }
+}`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.ast.app.states.find(state => state.name === 'count').inferredType, 'number');
+  assert.equal(result.ast.app.states.find(state => state.name === 'title').inferredType, 'string');
+  assert.equal(result.ast.app.states.find(state => state.name === 'enabled').inferredType, 'boolean');
+  assert.equal(result.ast.app.states.find(state => state.name === 'items').inferredType, 'array');
+  assert.match(result.code, /"count": 0/);
+});
+
+test('Vundeka reports explicit state annotation mismatches with VDKC0008', () => {
+  const result = compile(`import UI from "vundeka/ui"
+app InvalidTypedState {
+  state count: string = 42
+  page Home { text(count) }
+}`);
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+  assert.match(result.diagnostics.find(item => item.diagnosticCode === 'VDKC0008').message, /annotated as string.*initial value has type number/);
+});
+
+test('Vundeka rejects unsupported explicit state types and preserves untyped syntax', () => {
+  const unsupported = compile(`import UI from "vundeka/ui"
+app UnsupportedType {
+  state payload: Record = "value"
+  page Home { text(payload) }
+}`);
+  assert.ok(unsupported.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+  const legacy = compile(`import UI from "vundeka/ui"
+app LegacyState {
+  state count = 1
+  page Home { text(count) }
+}`);
+  assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
+  assert.equal(legacy.ast.app.states[0].inferredType, 'number');
+});
