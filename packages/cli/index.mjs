@@ -23,7 +23,7 @@ Commands:
   build [file.vdk|file.paxi] [--out directory]  Create a minified single-entry production bundle
         [--vundeka-env-file path] [--sandbox]     Isolate the build with Linux bubblewrap
   dev [file.vdk|file.paxi] [--port number]        Start the loopback development server with HMR
-       [--host 127.0.0.1] [--sandbox]              Enable CSS hot updates and safe JS reloads
+       [--host 127.0.0.1] [--sandbox]              Enable CSS and frontend app-module HMR
 
 The Vundeka source package manager installs only local file: Vundeka packages.
 Declare browser-compatible JavaScript dependencies in package.json and install them with npm before building.
