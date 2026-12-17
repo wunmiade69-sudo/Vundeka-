@@ -445,6 +445,7 @@ export async function compileProject(entryFile, options = {}) {
     const allModuleConstants = [];
     const addedSymbols = new Set();
     const resolvedFiles = new Set();
+    const moduleGraph = Object.create(null);
     const externalImports = [];
     const valueBindings = new Map();
     const stdRuntime = options.compiler?.stdRuntimeImport || '/packages/std';
@@ -567,6 +568,8 @@ export async function compileProject(entryFile, options = {}) {
 
       const importAliases = new Set();
       const dependencies = [];
+      const directDependencies = [];
+      moduleGraph[relativeFile] = directDependencies;
       for (const declaration of moduleAst.imports) {
         if (BUILTIN_MODULES.has(declaration.source)) continue;
         if (!declaration.specifiers?.length) {
@@ -594,6 +597,7 @@ export async function compileProject(entryFile, options = {}) {
             const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
               ? await resolvePackageSource(file, declaration)
               : await resolveSource(file, declaration);
+            directDependencies.push(relative(rootDir, dependencyFile).split(sep).join('/'));
             dependency = await loadModule(dependencyFile, depth + 1);
             dependencies.push(...dependency.files);
           }
@@ -648,6 +652,7 @@ export async function compileProject(entryFile, options = {}) {
       return result;
     }
 
+    moduleGraph[rootSourceName] = [];
     const rootSymbols = new Map(program.components.map(component => [component.name, component.name]));
     const localRootNames = new Set([
       ...program.components.map(item => item.name),
@@ -674,11 +679,18 @@ export async function compileProject(entryFile, options = {}) {
       if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
         throw new ModuleResolutionError('Default imports are supported for declared npm dependencies only; Vundeka source modules use named imports.', declaration, 'PAXI3009');
       }
-      const imported = (isStd || isCurated)
-        ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''))
-        : isNpm
-          ? resolveNpmImport(rootFile, declaration)
-          : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)), 1);
+      let imported;
+      if (isStd || isCurated) {
+        imported = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''));
+      } else if (isNpm) {
+        imported = resolveNpmImport(rootFile, declaration);
+      } else {
+        const dependencyFile = isVundekaPackage
+          ? await resolvePackageSource(rootFile, declaration)
+          : await resolveSource(rootFile, declaration);
+        moduleGraph[rootSourceName].push(relative(rootDir, dependencyFile).split(sep).join('/'));
+        imported = await loadModule(dependencyFile, 1);
+      }
       for (const specifier of declaration.specifiers) {
         const exported = imported.exports.get(specifier.imported);
         if (!exported) throw new ModuleResolutionError(`Module ${JSON.stringify(declaration.source)} does not export ${JSON.stringify(specifier.imported)}.`, declaration, 'PAXI3011');
@@ -732,7 +744,11 @@ export async function compileProject(entryFile, options = {}) {
       diagnostics,
       code: hasErrors ? null : result.code,
       runtimeTarget,
-      modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/'))
+      modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/')),
+      moduleGraph: Object.fromEntries(Object.entries(moduleGraph).map(([file, dependencies]) => [
+        file,
+        [...new Set(dependencies)].sort()
+      ]))
     };
   } catch (error) {
     // Parser diagnostics from an imported module are already collected before

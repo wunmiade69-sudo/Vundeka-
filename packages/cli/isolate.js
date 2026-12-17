@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { constants as fsConstants, realpathSync } from 'node:fs';
-import { delimiter, dirname, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
@@ -56,11 +56,7 @@ async function findBubblewrap() {
 }
 
 async function findPrlimit() {
-  const candidates = ['/usr/bin/prlimit', '/bin/prlimit', '/usr/sbin/prlimit', '/sbin/prlimit'];
-  for (const directory of (process.env.PATH || '').split(delimiter)) {
-    if (directory) candidates.push(resolve(directory, 'prlimit'));
-  }
-  for (const candidate of new Set(candidates)) {
+  for (const candidate of ['/usr/bin/prlimit', '/bin/prlimit', '/usr/sbin/prlimit', '/sbin/prlimit']) {
     try { await access(candidate, fsConstants.X_OK); return candidate; } catch {}
   }
   return null;

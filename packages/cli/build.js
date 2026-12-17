@@ -345,6 +345,8 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       runtimeTarget,
       bundle,
       entry: relative(projectRoot, sourcePath).split(sep).join('/'),
+      modules: compiled.modules || [],
+      moduleGraph: compiled.moduleGraph || {},
       generatedFiles
     };
     await writeFile(resolve(stageRoot, BUILD_MARKER), JSON.stringify(marker, null, 2) + '\n');
@@ -359,7 +361,9 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       compilerVersion: compatibility.compilerVersion,
       runtime: compatibility.runtime,
       bundle,
-      publicConfigCount: Object.keys(publicEnv).length
+      publicConfigCount: Object.keys(publicEnv).length,
+      modules: compiled.modules || [],
+      moduleGraph: compiled.moduleGraph || {}
     };
   } catch (error) {
     await rm(stageRoot, { recursive: true, force: true });

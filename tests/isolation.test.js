@@ -141,11 +141,11 @@ test('Linux build workers receive kernel-enforced process resource limits when p
   assert.equal(result.resourceControls.kernelLimitsApplied, true);
   assert.equal(result.resourceControls.limiter, 'prlimit');
   assert.equal(result.resourceControls.mode, 'kernel-enforced');
-  assert.match(result.stdout, /Max cpu time\s+3\s+4\s+seconds/);
-  assert.match(result.stdout, /Max address space\s+2147483648\s+2147483648\s+bytes/);
-  assert.match(result.stdout, /Max file size\s+8388608\s+8388608\s+bytes/);
-  assert.match(result.stdout, /Max open files\s+64\s+64\s+files/);
-  assert.match(result.stdout, /Max core file size\s+0\s+0\s+bytes/);
+  assert.match(result.stdout, /Max cpu time\\s+3\\s+4\\s+seconds/);
+  assert.match(result.stdout, /Max address space\\s+2147483648\\s+2147483648\\s+bytes/);
+  assert.match(result.stdout, /Max file size\\s+8388608\\s+8388608\\s+bytes/);
+  assert.match(result.stdout, /Max open files\\s+64\\s+64\\s+files/);
+  assert.match(result.stdout, /Max core file size\\s+0\\s+0\\s+bytes/);
 });
 
 test('kernel CPU-time ceilings terminate CPU-bound workers before the wall-clock timeout', async t => {
@@ -192,7 +192,7 @@ test('kernel resource limit configuration rejects invalid values and modes', asy
       memoryMb: 512,
       kernelResourceLimits: { maxAddressSpaceMb: 512 }
     }),
-    /maxAddressSpaceMb must be at least memoryMb \+ 256/
+    /maxAddressSpaceMb must be at least memoryMb \\+ 256/
   );
 });
 
