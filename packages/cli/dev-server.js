@@ -108,7 +108,7 @@ async function scanProject(root) {
       const isLockFile = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'].includes(entry.name);
       if (!WATCHED_EXTENSIONS.has(extension) && !isLockFile) continue;
       const metadata = await stat(resolve(directory, entry.name));
-      snapshot.set(relativePath, `${metadata.size}:${metadata.mtimeMs}:${metadata.ino}`);
+      snapshot.set(relativePath, `${metadata.size}:${metadata.mtimeMs}:${metadata.ctimeMs}:${metadata.ino}`);
       if (snapshot.size > MAX_WATCHED_FILES) {
         throw new Error(`Dev server watch limit exceeded: more than ${MAX_WATCHED_FILES} files are in scope.`);
       }
@@ -168,7 +168,7 @@ export async function startDevServer({
   manifest = null,
   host = '127.0.0.1',
   port = 5173,
-  pollIntervalMs = 300,
+  pollIntervalMs = 500,
   sandbox = false,
   buildTimeoutMs = 120_000,
   memoryMb = 768,
@@ -278,7 +278,7 @@ export async function startDevServer({
         });
         response.write(': connected\\n\\n');
         clients.add(response);
-        request.on('close', () => clients.delete(response));
+        response.on('close', () => clients.delete(response));
         return;
       }
       if (requestUrl.pathname === '/__vundeka/client.js') {
@@ -315,8 +315,11 @@ export async function startDevServer({
         response.writeHead(404).end('Not found');
         return;
       }
-      const body = await readFile(target);
+      let body = await readFile(target);
       const extension = extname(target).toLowerCase();
+      if (relativePath === 'index.html' && extension === '.html') {
+        body = Buffer.from(injectClient(body.toString('utf8')), 'utf8');
+      }
       const headers = {
         'Content-Type': CONTENT_TYPES.get(extension) || 'application/octet-stream',
         'Content-Length': body.length,
