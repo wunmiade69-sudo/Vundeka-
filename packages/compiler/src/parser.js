@@ -3,7 +3,8 @@ import { tokenize, VundekaSyntaxError } from './lexer.js';
 const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
 
 class Parser {
-  constructor(tokens) { this.tokens = tokens; this.current = 0; }
+  constructor(tokens, source) { this.tokens = tokens; this.source = source; this.current = 0; }
+  syntaxError(message, token, code) { return this.syntaxError(message, token, code, this.source); }
   peek(offset = 0) { return this.tokens[Math.min(this.current + offset, this.tokens.length - 1)]; }
   is(type, value) { const token = this.peek(); return token.type === type && (value === undefined || token.value === value); }
   take() { return this.tokens[this.current++]; }
@@ -11,7 +12,7 @@ class Parser {
   expect(type, value, message) {
     if (this.is(type, value)) return this.take();
     const token = this.peek();
-    throw new VundekaSyntaxError(message || `Expected ${value ?? type}, found ${token.type === 'eof' ? 'end of file' : JSON.stringify(token.value)}`, token, 'PAXI1002');
+    throw this.syntaxError(message || `Expected ${value ?? type}, found ${token.type === 'eof' ? 'end of file' : JSON.stringify(token.value)}`, token, 'PAXI1002');
   }
   identifier(message) { return this.expect('identifier', undefined, message || 'Expected an identifier').value; }
 
@@ -41,7 +42,7 @@ class Parser {
     }
     this.expect('}', undefined, 'Expected } to close the app declaration');
     this.expect('eof');
-    if (pages.length === 0) throw new VundekaSyntaxError('An app must contain at least one page', appToken, 'PAXI2001');
+    if (pages.length === 0) throw this.syntaxError('An app must contain at least one page', appToken, 'PAXI2001');
     return { type: 'Program', imports, components, functions, constants, app: { type: 'App', name, states, pages } };
   }
 
@@ -50,7 +51,7 @@ class Parser {
     if (this.is('identifier', 'component')) return this.parseComponentDeclaration(exported);
     if (this.is('identifier', 'function')) return this.parseFunctionDeclaration(exported);
     if (this.is('identifier', 'const')) return this.parseConstantDeclaration(exported);
-    throw new VundekaSyntaxError('Expected component, function or const after export', this.peek(), 'PAXI1010');
+    throw this.syntaxError('Expected component, function or const after export', this.peek(), 'PAXI1010');
   }
 
   parseImport() {
@@ -146,7 +147,7 @@ class Parser {
     const token = this.expect('identifier', undefined, 'Expected a UI component');
     if (token.value === 'each') return this.parseEach(token);
     if (token.value === 'if') return this.parseIf(token);
-    if (EVENTS.has(token.value)) throw new VundekaSyntaxError(`${token.value} is only valid inside a component body`, token, 'PAXI2002');
+    if (EVENTS.has(token.value)) throw this.syntaxError(`${token.value} is only valid inside a component body`, token, 'PAXI2002');
     const args = [];
     const named = {};
     if (this.match('(')) {
@@ -154,7 +155,7 @@ class Parser {
         if (this.is('identifier') && this.peek(1).type === ':') {
           const key = this.take().value;
           this.take();
-          if (Object.hasOwn(named, key)) throw new VundekaSyntaxError(`Duplicate component option ${key}`, this.peek(), 'PAXI2003');
+          if (Object.hasOwn(named, key)) throw this.syntaxError(`Duplicate component option ${key}`, this.peek(), 'PAXI2003');
           named[key] = this.parseValue();
         } else args.push(this.parseValue());
         if (!this.match(',')) break;
@@ -167,7 +168,7 @@ class Parser {
       while (!this.is('}') && !this.is('eof')) {
         if (this.is('identifier') && EVENTS.has(this.peek().value)) {
           const eventToken = this.take();
-          if (events[eventToken.value]) throw new VundekaSyntaxError(`A component can only declare one ${eventToken.value} handler`, eventToken, 'PAXI2004');
+          if (events[eventToken.value]) throw this.syntaxError(`A component can only declare one ${eventToken.value} handler`, eventToken, 'PAXI2004');
           events[eventToken.value] = this.parseEventBody(eventToken.value);
         } else children.push(this.parseComponent());
       }
@@ -248,7 +249,7 @@ class Parser {
       while (!this.is('}') && !this.is('eof')) {
         const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected an object property name');
         const key = keyToken.value;
-        if (Object.hasOwn(object, key)) throw new VundekaSyntaxError(`Duplicate object property ${key}`, keyToken, 'PAXI1004');
+        if (Object.hasOwn(object, key)) throw this.syntaxError(`Duplicate object property ${key}`, keyToken, 'PAXI1004');
         this.expect(':', undefined, 'Expected : after object property name');
         object[key] = this.parseValue();
         if (!this.match(',')) break;
@@ -265,9 +266,9 @@ class Parser {
       this.expect(']', undefined, 'Expected ] after array value');
       return values;
     }
-    throw new VundekaSyntaxError('Expected a string, number, boolean, null, array or object value', this.peek(), 'PAXI1003');
+    throw this.syntaxError('Expected a string, number, boolean, null, array or object value', this.peek(), 'PAXI1003');
   }
 }
 
-export function parse(source) { return new Parser(tokenize(source)).parseProgram(); }
-export function parseModule(source) { return new Parser(tokenize(source)).parseProgram({ allowModule: true }); }
+export function parse(source) { return new Parser(tokenize(source), source).parseProgram(); }
+export function parseModule(source) { return new Parser(tokenize(source), source).parseProgram({ allowModule: true }); }
