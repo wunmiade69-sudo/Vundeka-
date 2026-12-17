@@ -193,8 +193,11 @@ test('compiler resolves declared npm default and named JavaScript imports', asyn
     type: 'module',
     exports: './index.js'
   }));
-  await write(root, 'node_modules/tiny-format/index.js',
-    'const tools = { formatMoney(value) { return String(value); } };\\nexport default tools;\\nexport function formatCurrency(value) { return String(value); }');
+  await write(root, 'node_modules/tiny-format/index.js', [
+    'const tools = { formatMoney(value) { return String(value); } };',
+    'export default tools;',
+    'export function formatCurrency(value) { return String(value); }'
+  ].join('\n'));
   await write(root, 'node_modules/@demo/math/package.json', JSON.stringify({
     name: '@demo/math',
     version: '1.0.0',
@@ -202,9 +205,13 @@ test('compiler resolves declared npm default and named JavaScript imports', asyn
     exports: './index.js'
   }));
   await write(root, 'node_modules/@demo/math/index.js', 'export function double(value) { return value * 2; }');
-  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
-import formatMoney, { formatCurrency as formatAmount } from "tiny-format"\\nimport { double } from "@demo/math"
-app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) text(double(5)) } }`);
+  const entrySource = [
+    'import UI from "vundeka/ui"',
+    'import formatMoney, { formatCurrency as formatAmount } from "tiny-format"',
+    'import { double } from "@demo/math"',
+    'app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) text(double(5)) } }'
+  ].join('\n');
+  const entry = await write(root, 'src/main.vdk', entrySource);
   const result = await compileProject(entry, { rootDir: root });
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /import VdkRootformatMoney from "tiny-format"/);
@@ -227,8 +234,8 @@ app BrowserBuiltinDemo { page Home { text(readFileSync("secret.txt")) } }`);
 
 test('compiler rejects undeclared npm imports with an actionable diagnostic', async t => {
   const root = await project(t);
-  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
-import { formatMoney } from "not-installed"
+  const entry = await write(root, 'src/main.vdk', `import formatMoney from "not-installed"
+import UI from "vundeka/ui"
 app MissingNpmDemo { page Home { text(formatMoney(12)) } }`);
   const result = await compileProject(entry, { rootDir: root });
   assert.equal(result.success, false);

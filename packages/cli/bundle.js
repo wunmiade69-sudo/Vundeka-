@@ -68,7 +68,7 @@ export async function bundleApplication({
       inlineDynamicImports: true,
       sourcemap: false,
       compact: true,
-      assetFileNames: 'assets/[name]-[hash][extname]'
+      assetFileNames: assetInfo => assetInfo.name === stylesheetFile ? stylesheetFile : 'assets/[name]-[hash][extname]'
     });
 
     const outputFiles = generated.output.map(item => item.fileName).sort();
