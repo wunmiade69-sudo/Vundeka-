@@ -10,6 +10,7 @@ on:
       - milestone/vundeka-0.10.1.10-fine-grained-recovery
       - milestone/vundeka-0.10.1.11-diagnostic-budgets
       - milestone/vundeka-0.10.1.12-project-diagnostic-budget
+      - milestone/vundeka-0.10.1.13-production-build
     paths:
       - "packages/**"
       - "examples/**"
@@ -47,6 +48,7 @@ jobs:
           node --check packages/compiler/src/semantic.js
           node --check packages/compiler/src/codegen.js
           node --check packages/cli/index.mjs
+          node --check packages/cli/build.js
       - name: Run compiler and project integration tests
         run: npm test
       - name: Verify CLI and Vundeka projects
@@ -56,3 +58,8 @@ jobs:
           npm run vundeka:check:std
           cd examples/auth-data
           node ../../packages/cli/index.mjs check
+          cd ../std-demo
+          node ../../packages/cli/index.mjs build main.vdk --out .vundeka-build-ci
+          test -f .vundeka-build-ci/index.html
+          test -f .vundeka-build-ci/packages/std/number.js
+          rm -rf .vundeka-build-ci
