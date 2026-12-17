@@ -1,9 +1,17 @@
 import { tokenize, VundekaSyntaxError } from './lexer.js';
+import { normalizeCompilerError } from './diagnostics.js';
 
 const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
 
 class Parser {
-  constructor(tokens, source) { this.tokens = tokens; this.source = source; this.current = 0; }
+  constructor(tokens, source, options = {}) {
+    this.tokens = tokens;
+    this.source = source;
+    this.current = 0;
+    this.recover = options.recover === true;
+    this.fileName = options.fileName || options.sourceName || null;
+    this.diagnostics = [];
+  }
   syntaxError(message, token, code) { return new VundekaSyntaxError(message, token, code, this.source); }
   peek(offset = 0) { return this.tokens[Math.min(this.current + offset, this.tokens.length - 1)]; }
   is(type, value) { const token = this.peek(); return token.type === type && (value === undefined || token.value === value); }
@@ -16,30 +24,106 @@ class Parser {
   }
   identifier(message) { return this.expect('identifier', undefined, message || 'Expected an identifier').value; }
 
+  recordRecovery(error) {
+    this.diagnostics.push(normalizeCompilerError(error, {
+      file: this.fileName,
+      sourceText: this.source
+    }));
+  }
+
+  isRecoveryMarker(markers) {
+    return this.is('identifier') && markers.has(this.peek().value);
+  }
+
+  // Skip the remainder of a malformed top-level construct. Brace depth is
+  // measured from the construct's starting token so nested UI blocks are not
+  // mistaken for the app/module boundary.
+  synchronize(startIndex, markers) {
+    let depth = 0;
+    for (let index = startIndex; index < this.current; index += 1) {
+      const type = this.tokens[index]?.type;
+      if (type === '{') depth += 1;
+      else if (type === '}') depth = Math.max(0, depth - 1);
+    }
+
+    while (!this.is('eof')) {
+      if (this.isRecoveryMarker(markers)) return;
+      if (this.is('}') && depth === 0) return;
+
+      const token = this.take();
+      if (token.type === '{') depth += 1;
+      else if (token.type === '}') {
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) return;
+      }
+    }
+  }
+
   parseProgram(options = {}) {
+    const allowModule = options.allowModule === true;
+    const recover = this.recover || options.recover === true;
     const imports = [];
-    while (this.is('identifier', 'import')) imports.push(this.parseImport());
+    const headerMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'app']);
+
+    while (this.is('identifier', 'import')) {
+      const start = this.current;
+      try {
+        imports.push(this.parseImport());
+      } catch (error) {
+        if (!recover || !(error instanceof VundekaSyntaxError)) throw error;
+        this.recordRecovery(error);
+        this.synchronize(start, headerMarkers);
+      }
+    }
+
     const components = [];
     const functions = [];
     const constants = [];
+    const declarationMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'app']);
     while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'const') || this.is('identifier', 'export')) {
-      const declaration = this.parseDeclaration();
-      if (declaration.type === 'ComponentDeclaration') components.push(declaration);
-      else if (declaration.type === 'FunctionDeclaration') functions.push(declaration);
-      else if (declaration.type === 'ConstantDeclaration') constants.push(declaration);
+      const start = this.current;
+      try {
+        const declaration = this.parseDeclaration();
+        if (declaration.type === 'ComponentDeclaration') components.push(declaration);
+        else if (declaration.type === 'FunctionDeclaration') functions.push(declaration);
+        else if (declaration.type === 'ConstantDeclaration') constants.push(declaration);
+      } catch (error) {
+        if (!recover || !(error instanceof VundekaSyntaxError)) throw error;
+        this.recordRecovery(error);
+        this.synchronize(start, declarationMarkers);
+      }
     }
-    if (this.is('eof') && options.allowModule && (components.length + functions.length + constants.length) > 0) {
+
+    if (this.is('eof') && allowModule && (components.length + functions.length + constants.length) > 0) {
       return { type: 'Module', imports, components, functions, constants, app: null };
     }
+
     const appToken = this.expect('identifier', 'app', 'A Vundeka source file must declare an app');
     const name = this.identifier('Expected an application name after app');
     this.expect('{', undefined, 'Expected { after application name');
     const pages = [];
     const states = [];
+    const appMarkers = new Set(['page', 'state']);
+
     while (!this.is('}') && !this.is('eof')) {
-      if (this.is('identifier', 'state')) states.push(this.parseState());
-      else pages.push(this.parsePage());
+      const start = this.current;
+      try {
+        if (this.is('identifier', 'state')) states.push(this.parseState());
+        else pages.push(this.parsePage());
+      } catch (error) {
+        if (!recover || !(error instanceof VundekaSyntaxError)) throw error;
+        this.recordRecovery(error);
+        const previous = this.current;
+        this.synchronize(start, appMarkers);
+        // Defensive progress guarantee: a malformed token must never cause
+        // the app parser to spin forever, even if a future grammar change
+        // makes a recovery marker overlap the current token.
+        if (this.current === previous && !this.is('}') && !this.is('eof') && !this.isRecoveryMarker(appMarkers)) {
+          this.take();
+        }
+      }
     }
+
     this.expect('}', undefined, 'Expected } to close the app declaration');
     this.expect('eof');
     if (pages.length === 0) throw this.syntaxError('An app must contain at least one page', appToken, 'PAXI2001');
@@ -272,3 +356,43 @@ class Parser {
 
 export function parse(source) { return new Parser(tokenize(source), source).parseProgram(); }
 export function parseModule(source) { return new Parser(tokenize(source), source).parseProgram({ allowModule: true }); }
+
+/**
+ * Parse as much valid top-level source as possible and collect syntax
+ * diagnostics. The legacy parse() API intentionally remains fail-fast.
+ */
+export function parseWithDiagnostics(source, options = {}) {
+  let parser;
+  try {
+    parser = new Parser(tokenize(source), source, {
+      recover: true,
+      fileName: options.fileName || options.sourceName
+    });
+    const ast = parser.parseProgram();
+    return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
+  } catch (error) {
+    const diagnostics = [...(parser?.diagnostics || []), normalizeCompilerError(error, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })];
+    return { ast: null, diagnostics, success: false };
+  }
+}
+
+export function parseModuleWithDiagnostics(source, options = {}) {
+  let parser;
+  try {
+    parser = new Parser(tokenize(source), source, {
+      recover: true,
+      fileName: options.fileName || options.sourceName
+    });
+    const ast = parser.parseProgram({ allowModule: true });
+    return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
+  } catch (error) {
+    const diagnostics = [...(parser?.diagnostics || []), normalizeCompilerError(error, {
+      file: options.fileName || options.sourceName,
+      sourceText: source
+    })];
+    return { ast: null, diagnostics, success: false };
+  }
+}
