@@ -4,7 +4,7 @@ const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
 
 class Parser {
   constructor(tokens, source) { this.tokens = tokens; this.source = source; this.current = 0; }
-  syntaxError(message, token, code) { return this.syntaxError(message, token, code, this.source); }
+  syntaxError(message, token, code) { return new VundekaSyntaxError(message, token, code, this.source); }
   peek(offset = 0) { return this.tokens[Math.min(this.current + offset, this.tokens.length - 1)]; }
   is(type, value) { const token = this.peek(); return token.type === type && (value === undefined || token.value === value); }
   take() { return this.tokens[this.current++]; }
