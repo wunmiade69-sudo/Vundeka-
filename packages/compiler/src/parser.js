@@ -20,7 +20,7 @@ function finalizeRecoveryResult(parser, ast, error, maxDiagnostics, source, opti
   if (error) {
     if (diagnostics.length < maxDiagnostics) {
       diagnostics.push(normalizeCompilerError(error, {
-        file: options.fileName || options.sourceName,
+        file: options?.fileName || options?.sourceName,
         sourceText: source
       }));
     } else {
@@ -537,10 +537,6 @@ class Parser {
 export function parse(source) { return new Parser(tokenize(source), source).parseProgram(); }
 export function parseModule(source) { return new Parser(tokenize(source), source).parseProgram({ allowModule: true }); }
 
-/**
- * Parse as much valid top-level source as possible and collect syntax
- * diagnostics. The legacy parse() API intentionally remains fail-fast.
- */
 /**
  * Parse as much valid source as possible while collecting a bounded set of
  * diagnostics. Legacy parse() and parseModule() remain fail-fast.

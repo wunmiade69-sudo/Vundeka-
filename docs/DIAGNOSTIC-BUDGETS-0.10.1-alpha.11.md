@@ -14,7 +14,8 @@ Keep diagnostics useful and predictable when source contains large numbers of le
 
 ## Budget semantics
 
-- Lexical and parser diagnostics share one budget; the parser does not receive a fresh allowance after lexing.
+- Lexical and parser diagnostics share one budget for each parsed source file; the parser does not receive a fresh allowance after lexing.
+- `compileProject()` forwards the configured per-file limit to both the application entry file and each imported source module. The current option is per source file, not a single project-wide aggregate.
 - At most the configured number of error diagnostics are retained.
 - A single summary warning is appended after truncation. It does not consume the error budget.
 - Parser recovery and semantic analysis continue after the reporting budget is reached, allowing the recovered AST to retain valid declarations and siblings.

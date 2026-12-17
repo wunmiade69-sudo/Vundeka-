@@ -205,7 +205,10 @@ export async function compileProject(entryFile, options = {}) {
 
     const source = await readFile(rootFile, 'utf8');
     const rootSourceName = relative(rootDir, rootFile).split(sep).join('/');
-    const rootParse = parseWithDiagnostics(source, { fileName: rootSourceName });
+    const rootParse = parseWithDiagnostics(source, {
+      fileName: rootSourceName,
+      maxDiagnostics: options.maxDiagnostics
+    });
     const recoveryDiagnostics = [...rootParse.diagnostics];
     if (!rootParse.ast) {
       return { success: false, ast: null, diagnostics: recoveryDiagnostics, code: null, modules: [] };
@@ -274,7 +277,10 @@ export async function compileProject(entryFile, options = {}) {
       const relativeFile = relative(rootDir, file).split(sep).join('/');
       try {
         const moduleSource = await readFile(file, 'utf8');
-        const parsedModule = parseModuleWithDiagnostics(moduleSource, { fileName: relativeFile });
+        const parsedModule = parseModuleWithDiagnostics(moduleSource, {
+          fileName: relativeFile,
+          maxDiagnostics: options.maxDiagnostics
+        });
         recoveryDiagnostics.push(...parsedModule.diagnostics);
         if (!parsedModule.ast) {
           const parseError = new Error(parsedModule.diagnostics[0]?.message || `Unable to parse module ${relativeFile}`);

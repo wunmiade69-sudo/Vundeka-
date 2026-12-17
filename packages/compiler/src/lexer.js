@@ -59,12 +59,12 @@ function tokenizeInternal(source, recover, options = {}) {
   const push = (type, value, startLine, startColumn, startOffset) =>
     tokens.push({ type, value, line: startLine, column: startColumn, startOffset, endOffset: index });
   const report = (message, token) => {
-    const error = new VundekaSyntaxError(message, token, 'PAXI1001', source);
-    if (!recover) throw error;
-    if (diagnostics.length >= maxDiagnostics) {
+    if (recover && diagnostics.length >= maxDiagnostics) {
       diagnosticsTruncated = true;
       return;
     }
+    const error = new VundekaSyntaxError(message, token, 'PAXI1001', source);
+    if (!recover) throw error;
     diagnostics.push(createCompilerDiagnostic({
       code: error.code,
       message: error.message,
