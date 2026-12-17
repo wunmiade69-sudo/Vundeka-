@@ -1,0 +1,245 @@
+
+name: Restore Vundeka compiler source
+
+on:
+  push:
+    branches:
+      - milestone/vundeka-0.10.1.7-compiler-source-restoration
+    paths:
+      - .github/workflows/compiler-source-restoration.yml
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out milestone branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the last verified compiler restoration artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vundeka-0100-compiler-frontend-source
+          repository: ${{ github.repository }}
+          run-id: 49863233489
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: .restore-source
+
+      - name: Restore editable source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s .restore-source/packages/compiler/src/parser.js
+          test -s .restore-source/packages/compiler/node.js
+          test -s .restore-source/packages/cli/index.mjs
+          test -s .restore-source/packages/manager/index.js
+          test -s .restore-source/packages/core/src/manifest.js
+
+          for directory in packages tools schemas examples; do
+            mkdir -p "$directory"
+            rsync -a ".restore-source/$directory/" "$directory/"
+          done
+
+          mkdir -p tests
+          rsync -a --ignore-existing .restore-source/tests/ tests/
+          cp .restore-source/package.json package.json
+
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+
+          const rootPath = 'package.json';
+          const root = JSON.parse(await readFile(rootPath, 'utf8'));
+          root.version = '0.10.1-alpha.7';
+          await writeFile(rootPath, JSON.stringify(root, null, 2) + '\n');
+
+          const compilerPath = 'packages/compiler/package.json';
+          const compiler = JSON.parse(await readFile(compilerPath, 'utf8'));
+          compiler.version = '0.10.1-alpha.7';
+          await writeFile(compilerPath, JSON.stringify(compiler, null, 2) + '\n');
+          NODE
+
+          cat > docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md <<'DOC'
+          # Vundeka Compiler Source Restoration — 0.10.1-alpha.7
+
+          ## Outcome
+
+          The compiler and command-line tool are now stored as directly editable source in the repository. The canonical source locations are:
+
+          - packages/compiler/src/lexer.js — tokenizer and lexical errors.
+          - packages/compiler/src/parser.js — Vundeka/PAXI syntax parser and module parser.
+          - packages/compiler/src/semantic.js — component, state, import and action validation.
+          - packages/compiler/src/codegen.js — JavaScript runtime code generation.
+          - packages/compiler/index.js — portable compiler API.
+          - packages/compiler/node.js — Node.js project compiler, module graph and package resolution.
+          - packages/cli/index.mjs — vundeka / legacy paxi command-line interface.
+
+          Required compiler dependencies and the project package sources are restored under packages/. The CLI, test suite, project examples, schemas and development tools are now available from the checked-out repository rather than only inside a short-lived CI artifact.
+
+          ## Reproducibility and compatibility
+
+          The original compressed 0.6.1–0.8.5 source chain and the 0.10.0 integration patch remain under releases/ as immutable historical build inputs. They are retained for provenance and independent restoration checks; they are no longer the only place the compiler source exists.
+
+          This is a source-layout restoration, not a language syntax change. Existing .vdk and .paxi compilation behavior, module resolution rules, package manager contracts and runtime selection remain unchanged.
+
+          ## Verification
+
+          From the repository root:
+
+          ~~~sh
+          npm test
+          node packages/cli/index.mjs --help
+          npm run vundeka:check:modules
+          npm run vundeka:check:std
+          cd examples/auth-data && node ../../packages/cli/index.mjs check
+          ~~~
+
+          The compiler source CI runs these checks directly against the committed files. The separate frontend CI continues to validate the source-first runtime in frontend/.
+
+          ## Explicit next step
+
+          The restored parser, semantic analyzer, project resolver and CLI still preserve their historical diagnostic payloads for compatibility. The next compiler integration milestone should migrate those call sites to the stable VDKC diagnostic contract introduced in 0.10.1-alpha.6, while keeping the legacy error fields available during the transition.
+          DOC
+
+          python - <<'PY'
+          from pathlib import Path
+
+          readme = Path('README.md')
+          text = readme.read_text()
+          marker = '## 0.10.1-alpha.7 — Editable compiler source'
+          if marker not in text:
+              text += (
+                  '\n\n' + marker + '\n\n'
+                  'The compiler, Node project compiler and CLI now have canonical editable '
+                  'source under packages/compiler/ and packages/cli/. The restored '
+                  'project packages, tests, tools, schemas and runnable examples are also '
+                  'tracked directly. The historical compressed release chain remains '
+                  'available under releases/ for reproducibility; see '
+                  '[the source restoration report](docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md).\n'
+              )
+              readme.write_text(text)
+          PY
+
+          mkdir -p .github/workflows
+          cat > .github/workflows/compiler-source.yml <<'YAML'
+          name: Vundeka Compiler Source CI
+
+          on:
+            push:
+              branches: [main, milestone/vundeka-0.10.1.7-compiler-source-restoration]
+              paths:
+                - "packages/**"
+                - "tools/**"
+                - "schemas/**"
+                - "examples/**"
+                - "tests/**"
+                - "package.json"
+                - ".github/workflows/compiler-source.yml"
+            pull_request:
+              branches: [main]
+              paths:
+                - "packages/**"
+                - "tools/**"
+                - "schemas/**"
+                - "examples/**"
+                - "tests/**"
+                - "package.json"
+                - ".github/workflows/compiler-source.yml"
+
+          permissions:
+            contents: read
+
+          jobs:
+            compiler:
+              name: Test directly restored compiler and CLI
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-node@v4
+                  with:
+                    node-version: 20
+                - name: Check compiler and CLI syntax
+                  run: |
+                    node --check packages/compiler/index.js
+                    node --check packages/compiler/node.js
+                    node --check packages/compiler/src/lexer.js
+                    node --check packages/compiler/src/parser.js
+                    node --check packages/compiler/src/semantic.js
+                    node --check packages/compiler/src/codegen.js
+                    node --check packages/cli/index.mjs
+                - name: Run complete source test suite
+                  run: npm test
+                - name: Verify CLI and Vundeka projects
+                  run: |
+                    node packages/cli/index.mjs --help
+                    npm run vundeka:check:modules
+                    npm run vundeka:check:std
+                    cd examples/auth-data
+                    node ../../packages/cli/index.mjs check
+          YAML
+
+          rm -rf .restore-source
+          node --check packages/compiler/index.js
+          node --check packages/compiler/node.js
+          node --check packages/cli/index.mjs
+          npm test
+          node packages/cli/index.mjs --help
+          npm run vundeka:check:modules
+          npm run vundeka:check:std
+          cd examples/auth-data
+          node ../../packages/cli/index.mjs check
+
+      - name: Commit restored source to milestone branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages tools schemas examples tests README.md docs/COMPILER-SOURCE-RESTORATION-0.10.1-alpha.7.md .github/workflows/compiler-source.yml
+          if git diff --cached --quiet; then
+            echo "No compiler source changes to commit."
+          else
+            git commit -m "Restore editable Vundeka compiler and CLI sources"
+            git push origin HEAD:refs/heads/milestone/vundeka-0.10.1.7-compiler-source-restoration
+          fi
+
+      - name: Open or update milestone pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const head = "milestone/vundeka-0.10.1.7-compiler-source-restoration";
+            const { data: existing } = await github.rest.pulls.list({
+              owner, repo, state: "open", head: owner + ":" + head, base: "main"
+            });
+            if (existing.length) {
+              core.info("Pull request #" + existing[0].number + " already exists.");
+            } else {
+              const { data: pr } = await github.rest.pulls.create({
+                owner,
+                repo,
+                head,
+                base: "main",
+                title: "Vundeka 0.10.1-alpha.7 — restore editable compiler source",
+                body: [
+                  "## Milestone 0.10.1-alpha.7 — Compiler Source Restoration",
+                  "",
+                  "Restores the canonical compiler and CLI source into the repository instead of keeping it only in the compressed release chain and a temporary CI artifact.",
+                  "",
+                  "- Adds the lexer, parser, semantic analyzer, code generator, portable compiler API and Node project compiler under packages/compiler/.",
+                  "- Restores the CLI and its project/package dependencies under packages/.",
+                  "- Tracks the historical project tests, tools, schemas and runnable examples directly.",
+                  "- Retains the compressed release chain for reproducibility.",
+                  "- Adds direct-source compiler CI.",
+                  "",
+                  "The existing compiler and CLI test suite plus module and standard-library example checks passed before this source commit was created."
+                ].join("\n")
+              });
+              core.info("Opened pull request #" + pr.number + ": " + pr.html_url);
+            }
