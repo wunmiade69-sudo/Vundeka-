@@ -391,3 +391,49 @@ app LegacyState {
   assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
   assert.equal(legacy.ast.app.states[0].inferredType, 'number');
 });
+
+
+test('Vundeka compiles typed function parameters and return annotations', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function echo(value: string): string { return value }
+function identity(value: number): number { return value }
+const greeting = echo("hello")
+const answer = identity(42)
+app TypedFunctions {
+  page Home { text(greeting) text(answer) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /function echo\(value\) \{ return value;? \}/);
+  assert.match(result.code, /function identity\(value\) \{ return value;? \}/);
+  assert.equal(result.ast.functions.find(fn => fn.name === 'echo').inferredReturnType, 'string');
+  assert.equal(result.ast.functions.find(fn => fn.name === 'identity').inferredReturnType, 'number');
+});
+
+test('Vundeka rejects typed function argument and return mismatches', () => {
+  const argument = compile(`import UI from "vundeka/ui"
+function echo(value: string): string { return value }
+const invalid = echo(42)
+app BadArgument { page Home { text("x") } }`);
+  assert.equal(argument.success, false);
+  assert.equal(argument.code, null);
+  assert.ok(argument.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Argument 1 expects string, received number/.test(item.message)));
+
+  const returned = compile(`import UI from "vundeka/ui"
+function broken(value: string): number { return value }
+app BadReturn { page Home { text("x") } }`);
+  assert.equal(returned.success, false);
+  assert.ok(returned.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /declares return type number.*type string/.test(item.message)));
+});
+
+test('Vundeka rejects unsupported function signature types and keeps untyped functions compatible', () => {
+  const unsupported = compile(`import UI from "vundeka/ui"
+function parse(value: Date): Result { return value }
+app UnsupportedSignature { page Home { text("x") } }`);
+  assert.ok(unsupported.diagnostics.filter(item => item.diagnosticCode === 'VDKC0008').length >= 2);
+
+  const legacy = compile(`import UI from "vundeka/ui"
+function legacy(value) { return value }
+const result = legacy("ok")
+app LegacyFunction { page Home { text(result) } }`);
+  assert.equal(legacy.success, true, JSON.stringify(legacy.diagnostics));
+});
