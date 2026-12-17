@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import { runIsolatedBuild } from './isolate.js';
 
@@ -305,9 +305,17 @@ export async function startDevServer({
         response.writeHead(403).end('Forbidden');
         return;
       }
+      let resolvedTarget;
       let fileInfo;
-      try { fileInfo = await stat(target); }
-      catch (error) {
+      try {
+        resolvedTarget = await realpath(target);
+        const realOutputRoot = await realpath(outputRoot);
+        if (!isInside(realOutputRoot, resolvedTarget)) {
+          response.writeHead(403).end('Forbidden');
+          return;
+        }
+        fileInfo = await stat(resolvedTarget);
+      } catch (error) {
         response.writeHead(error.code === 'ENOENT' ? 404 : 500).end('Not found');
         return;
       }
@@ -315,7 +323,7 @@ export async function startDevServer({
         response.writeHead(404).end('Not found');
         return;
       }
-      let body = await readFile(target);
+      let body = await readFile(resolvedTarget);
       const extension = extname(target).toLowerCase();
       if (relativePath === 'index.html' && extension === '.html') {
         body = Buffer.from(injectClient(body.toString('utf8')), 'utf8');
