@@ -1,0 +1,10 @@
+{
+  "name": "@vundeka/compiler",
+  "version": "0.10.1-alpha.7",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./index.js",
+    "./node": "./node.js"
+  }
+}

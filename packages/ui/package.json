@@ -1,0 +1,11 @@
+{
+  "name": "@vundeka/ui",
+  "version": "0.6.7-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Accessible, dependency-free UI primitives and DOM runtime for Vundeka applications.",
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.js"
+  }
+}

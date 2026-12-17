@@ -1,0 +1,16 @@
+{
+  "name": "@vundeka/http",
+  "version": "0.6.9-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Typed, provider-independent HTTP client for Vundeka applications.",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "sideEffects": false,
+  "engines": { "node": ">=20" }
+}

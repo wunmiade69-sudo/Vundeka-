@@ -1,0 +1,435 @@
+/**
+ * Node-only project compiler. Resolves local Vundeka modules and the curated
+ * @vundeka/std runtime package before passing one deterministic program to
+ * the portable compiler.
+ */
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileProgram, parse, parseModule } from './index.js';
+import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
+
+const BUILTIN_MODULES = new Set(['vundeka/ui', 'paxi/ui', 'vundeka/http', 'paxi/http']);
+const RESERVED_NAMES = new Set(['UI', 'HTTP', 'h', 'render', 'createStore', 'createHttpClient', 'URLSearchParams']);
+const COMPONENT_NAME = /^[A-Z][A-Za-z0-9_]*$/;
+const VALUE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const STD_SUBMODULES = new Set(['string', 'number', 'array', 'object', 'json', 'result', 'date']);
+const CURATED_MODULES = new Map([
+  ['@vundeka/auth', { runtime: '/packages/auth/index.js', exports: { createMemorySessionStore: [0, 1, 'sessionStore'], createAuthClient: [1, 2, 'authClient'] } }],
+  ['@vundeka/data', { runtime: '/packages/data/index.js', exports: { createDataClient: [1, 1, 'dataClient'] } }],
+  ['@vundeka/supabase', { runtime: '/packages/supabase/index.js', exports: { createSupabaseAdapter: [1, 1, 'dataAdapter'], createSupabaseAuthProvider: [1, 1, 'authProvider'] } }],
+  ['@vundeka/config', { runtime: '/packages/config/index.js', exports: { getPublicConfig: [0, 0, 'publicConfig'], getPublicEnv: [1, 1], hasPublicEnv: [1, 1], getAuthProvider: [0, 0, 'authProvider'], getDataAdapter: [0, 0, 'dataAdapter'] } }]
+]);
+const STD_MIN_ARGS = {
+  string: { isBlank: 1, capitalize: 1, truncate: 2, slugify: 1, kebabCase: 1, camelCase: 1, padStart: 2, padEnd: 2 },
+  number: { toFiniteNumber: 1, clamp: 3, inRange: 3, round: 1, formatDecimal: 1, formatCurrency: 2, formatPercent: 1 },
+  array: { first: 1, last: 1, unique: 1, compact: 1, chunk: 2, range: 2, sum: 1, average: 1, groupBy: 2, partition: 2, flatten: 1, sumBy: 2 },
+  object: { hasOwn: 2, pick: 2, omit: 2, mapValues: 2, entries: 1 },
+  json: { parseJson: 1, stringifyJson: 1 },
+  result: { ok: 1, err: 1, isOk: 1, isErr: 1, unwrap: 1, unwrapOr: 2, map: 2, mapError: 2, andThen: 2, all: 1 },
+  date: { isValidDate: 1, toISOString: 1, formatDateTime: 1, compareDates: 2 }
+};
+const STD_ROOT_EXPORTS = new Map([...STD_SUBMODULES].map(name => [name, 'namespace']));
+const COMPILER_DIR = dirname(fileURLToPath(import.meta.url));
+const STD_DIR = resolve(COMPILER_DIR, '../std');
+
+class ModuleResolutionError extends Error {
+  constructor(message, node, code = 'PAXI3001') {
+    super(message);
+    this.name = 'ModuleResolutionError';
+    this.code = code;
+    this.line = node?.line ?? 1;
+    this.column = node?.column ?? 1;
+    this.node = node;
+  }
+}
+
+function isInside(root, file) {
+  const path = relative(root, file);
+  return path === '' || (!path.startsWith(`..${sep}`) && path !== '..' && !isAbsolute(path));
+}
+
+function moduleName(file, root) {
+  const identity = relative(root, file).split(sep).join('/');
+  const digest = createHash('sha256').update(identity).digest('hex').slice(0, 8);
+  return { identity, digest };
+}
+
+function annotateSource(nodes, sourceFile) {
+  for (const node of nodes || []) {
+    node.sourceFile = sourceFile;
+    if (node.type === 'If') {
+      annotateSource(node.consequent, sourceFile);
+      annotateSource(node.alternate, sourceFile);
+    } else if (node.type === 'Each') annotateSource(node.children, sourceFile);
+    else annotateSource(node.children, sourceFile);
+  }
+}
+
+function mapValue(value, symbols, locals = new Set()) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(item => mapValue(item, symbols, locals));
+  if (value.type === 'IdentifierReference') {
+    return locals.has(value.name) ? value : { ...value, name: symbols.get(value.name) || value.name };
+  }
+  if (value.type === 'MemberExpression') return { ...value, object: mapValue(value.object, symbols, locals) };
+  if (value.type === 'CallExpression') return { ...value, callee: mapValue(value.callee, symbols, locals), args: value.args.map(item => mapValue(item, symbols, locals)) };
+  if (value.type === 'ObjectLiteral') return { ...value, value: Object.fromEntries(Object.entries(value.value).map(([key, item]) => [key, mapValue(item, symbols, locals)])) };
+  return value;
+}
+
+function mapNodes(nodes, symbols, locals = new Set()) {
+  for (const node of nodes || []) {
+    if (node.type === 'If') {
+      node.condition = mapValue(node.condition, symbols, locals);
+      mapNodes(node.consequent, symbols, locals);
+      mapNodes(node.alternate, symbols, locals);
+    } else if (node.type === 'Each') {
+      node.source = mapValue(node.source, symbols, locals);
+      const itemLocals = new Set(locals);
+      itemLocals.add(node.itemName);
+      if (node.key) node.key = mapValue(node.key, symbols, itemLocals);
+      mapNodes(node.children, symbols, itemLocals);
+    } else {
+      if (symbols.has(node.name)) node.name = symbols.get(node.name);
+      node.args = (node.args || []).map(item => mapValue(item, symbols, locals));
+      node.named = Object.fromEntries(Object.entries(node.named || {}).map(([key, value]) => [key, mapValue(value, symbols, locals)]));
+      for (const handler of Object.values(node.events || {})) handler.args = handler.args.map(item => mapValue(item, symbols, locals));
+      mapNodes(node.children, symbols, locals);
+    }
+  }
+}
+
+function diagnostic(error) {
+  return {
+    severity: 'error',
+    code: error.code || 'PAXI3000',
+    message: error.message,
+    line: error.line || 1,
+    column: error.column || 1,
+    ...(error.file ? { file: error.file } : error instanceof ModuleResolutionError && error.node?.sourceFile ? { file: error.node.sourceFile } : {})
+  };
+}
+
+async function resolveStandardModule(specifier, declaration, runtimeBase) {
+  const curated = CURATED_MODULES.get(specifier);
+  if (curated) {
+    const exports = new Map();
+    for (const [name, [minArgs, maxArgs, returns]] of Object.entries(curated.exports)) {
+      exports.set(name, { type: 'function', symbol: name, imported: name, runtimeSource: curated.runtime, minArgs, maxArgs, ...(returns ? { returns } : {}) });
+    }
+    return { exports };
+  }
+  if (specifier === '@vundeka/std') {
+    const exports = new Map();
+    for (const submodule of STD_SUBMODULES) {
+      const child = await resolveStandardModule(`@vundeka/std/${submodule}`, declaration, runtimeBase);
+      exports.set(submodule, {
+        type: 'namespace', symbol: submodule, imported: submodule,
+        runtimeSource: `${runtimeBase}/index.js`, members: child.exports
+      });
+    }
+    return { exports };
+  }
+  const match = /^@vundeka\/std\/([a-z]+)$/.exec(specifier);
+  if (!match || !STD_SUBMODULES.has(match[1])) {
+    throw new ModuleResolutionError(`Unsupported Vundeka standard-library module ${JSON.stringify(specifier)}.`, declaration, 'PAXI3015');
+  }
+  const submodule = match[1];
+  const sourceFile = resolve(STD_DIR, `${submodule}.js`);
+  const source = await readFile(sourceFile, 'utf8');
+  const exports = new Map();
+  for (const item of source.matchAll(/^export\s+(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/gm)) {
+    const params = item[2].trim() ? item[2].split(',').map(value => value.trim()) : [];
+    const optionalIndex = params.findIndex(value => value.includes('='));
+    const minArgs = optionalIndex === -1 ? params.length : optionalIndex;
+    exports.set(item[1], {
+      type: 'function', symbol: item[1], imported: item[1],
+      runtimeSource: `${runtimeBase}/${submodule}.js`,
+      minArgs: STD_MIN_ARGS[submodule]?.[item[1]] ?? minArgs,
+      maxArgs: params.length
+    });
+  }
+  return { exports };
+}
+
+
+/** Compile an application, its local module graph and approved standard-library imports. */
+export async function compileProject(entryFile, options = {}) {
+  let rootFile;
+  let rootDir;
+  try {
+    rootFile = await realpath(resolve(entryFile));
+    rootDir = await realpath(resolve(options.rootDir || dirname(rootFile)));
+    if (!(await stat(rootFile)).isFile()) throw new ModuleResolutionError('The application entry must be a regular source file.', null, 'PAXI3002');
+    if (!isInside(rootDir, rootFile)) throw new ModuleResolutionError('The entry file must be inside the configured project root.', null, 'PAXI3002');
+
+    let projectManifest = null;
+    try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
+    let packageLock = null;
+    try { packageLock = JSON.parse(await readFile(resolve(rootDir, 'vundeka.lock.json'), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const packageOwnerRoots = [];
+    if (packageLock?.packages && typeof packageLock.packages === 'object' && !Array.isArray(packageLock.packages)) {
+      for (const [name, record] of Object.entries(packageLock.packages)) {
+        if (!parseVundekaPackageSpecifier(name) || parseVundekaPackageSpecifier(name).exportKey !== '.') continue;
+        try {
+          const packageDir = await realpath(resolve(rootDir, 'vundeka_modules', ...name.split('/')));
+          if (isInside(resolve(rootDir, 'vundeka_modules'), packageDir)) packageOwnerRoots.push({ name, directory: packageDir, dependencies: record?.dependencies || {} });
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+    }
+    packageOwnerRoots.sort((a, b) => b.directory.length - a.directory.length);
+
+    async function resolvePackageSource(importerFile, declaration) {
+      const parsedSpecifier = parseVundekaPackageSpecifier(declaration.source);
+      if (!parsedSpecifier) throw new ModuleResolutionError(`Unsupported package specifier ${JSON.stringify(declaration.source)}.`, declaration, 'PAXI3003');
+      const owner = packageOwnerRoots.find(item => isInside(item.directory, importerFile));
+      const allowedDependencies = owner ? owner.dependencies : rootDependencies;
+      if (!Object.hasOwn(allowedDependencies || {}, parsedSpecifier.name)) {
+        const ownerLabel = owner ? `package ${owner.name}` : 'this project';
+        throw new ModuleResolutionError(`Package ${parsedSpecifier.name} is not declared as a dependency of ${ownerLabel}. Add it with vundeka add and run vundeka install.`, declaration, 'PAXI3017');
+      }
+      if (!packageLock || packageLock.lockfileVersion !== 1 || (projectManifest && (packageLock.project?.name !== projectManifest.name || packageLock.project?.version !== projectManifest.version)) || JSON.stringify(Object.fromEntries(Object.entries(packageLock.dependencies || {}).sort(([a], [b]) => a.localeCompare(b)))) !== JSON.stringify(Object.fromEntries(Object.entries(rootDependencies).sort(([a], [b]) => a.localeCompare(b))))) {
+        throw new ModuleResolutionError('The Vundeka package lock is missing, unsupported or out of sync with vundeka.json. Run vundeka install.', declaration, 'PAXI3018');
+      }
+      try {
+        const result = await resolveInstalledPackage(rootDir, parsedSpecifier.name, parsedSpecifier.exportKey);
+        return result.file;
+      } catch (error) {
+        throw new ModuleResolutionError(error.message, declaration, 'PAXI3018');
+      }
+    }
+
+    const source = await readFile(rootFile, 'utf8');
+    const program = parse(source);
+    const moduleCache = new Map();
+    const active = [rootFile];
+    const allModuleComponents = [];
+    const allModuleFunctions = [];
+    const allModuleConstants = [];
+    const addedSymbols = new Set();
+    const resolvedFiles = new Set();
+    const externalImports = [];
+    const valueBindings = new Map();
+    const stdRuntime = options.compiler?.stdRuntimeImport || '/packages/std';
+
+    async function resolveSource(importerFile, declaration) {
+      const specifier = declaration.source;
+      if (typeof specifier !== 'string' || !specifier.startsWith('.') || specifier.startsWith('..\\') || specifier.includes('\\') || /[?#\0]/.test(specifier) || isAbsolute(specifier)) {
+        throw new ModuleResolutionError(`Local module imports must use a relative .vdk or .paxi path; received ${JSON.stringify(specifier)}.`, declaration, 'PAXI3003');
+      }
+      const base = resolve(dirname(importerFile), specifier);
+      const extension = extname(base).toLowerCase();
+      const candidates = extension ? (['.vdk', '.paxi'].includes(extension) ? [base] : []) : [`${base}.vdk`, `${base}.paxi`];
+      if (!candidates.length) throw new ModuleResolutionError('Vundeka source imports must target .vdk or .paxi files.', declaration, 'PAXI3003');
+      for (const candidate of candidates) {
+        try {
+          const actual = await realpath(candidate);
+          if (!(await stat(actual)).isFile()) continue;
+          if (!isInside(rootDir, actual)) throw new ModuleResolutionError('Module resolution cannot escape the configured project root.', declaration, 'PAXI3004');
+          return actual;
+        } catch (error) {
+          if (error instanceof ModuleResolutionError) throw error;
+          if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+        }
+      }
+      throw new ModuleResolutionError(`Cannot resolve module ${JSON.stringify(specifier)} from ${relative(rootDir, importerFile)}. Tried ${candidates.map(file => relative(rootDir, file)).join(' and ')}.`, declaration, 'PAXI3005');
+    }
+
+    function addExternalImport(sourceSpecifier, exportRecord, localSymbol, declaration) {
+      if (exportRecord.type !== 'function' && exportRecord.type !== 'namespace') {
+        throw new ModuleResolutionError(`Only standard-library functions and namespaces can be imported from ${JSON.stringify(sourceSpecifier)}.`, declaration, 'PAXI3016');
+      }
+      externalImports.push({
+        source: sourceSpecifier,
+        imported: exportRecord.imported,
+        local: localSymbol,
+        runtimeSource: exportRecord.runtimeSource
+      });
+      valueBindings.set(localSymbol, exportRecord.type === 'namespace'
+        ? { kind: 'namespace', members: exportRecord.members }
+        : { kind: 'function', minArgs: exportRecord.minArgs, maxArgs: exportRecord.maxArgs, ...(exportRecord.returns ? { returns: exportRecord.returns } : {}) });
+    }
+
+    async function loadModule(file) {
+      if (active.includes(file)) {
+        const cycle = [...active.slice(active.indexOf(file)), file].map(item => relative(rootDir, item)).join(' -> ');
+        throw new ModuleResolutionError(`Circular module dependency detected: ${cycle}`, null, 'PAXI3006');
+      }
+      if (moduleCache.has(file)) return moduleCache.get(file);
+      active.push(file);
+      let moduleAst;
+      const relativeFile = relative(rootDir, file).split(sep).join('/');
+      try {
+        moduleAst = parseModule(await readFile(file, 'utf8'));
+        for (const declaration of moduleAst.imports) declaration.sourceFile = relativeFile;
+        annotateSource(moduleAst.components, relativeFile);
+        for (const declaration of [...moduleAst.functions, ...moduleAst.constants]) declaration.sourceFile = relativeFile;
+      } catch (error) {
+        if (error instanceof ModuleResolutionError) throw error;
+        error.message = `${relativeFile}: ${error.message}`;
+        error.file = relativeFile;
+        throw error;
+      }
+
+      const declarations = [...moduleAst.components, ...moduleAst.functions, ...moduleAst.constants];
+      const declarationNames = new Set();
+      const symbolMap = new Map();
+      const { digest } = moduleName(file, rootDir);
+      for (const item of declarations) {
+        const isComponent = item.type === 'ComponentDeclaration';
+        const valid = isComponent ? COMPONENT_NAME.test(item.name) : VALUE_NAME.test(item.name);
+        if (!valid || RESERVED_NAMES.has(item.name) || item.name.startsWith('__')) {
+          throw new ModuleResolutionError(`${isComponent ? 'Component' : 'Function/constant'} names must be valid non-reserved identifiers; received ${JSON.stringify(item.name)}.`, item, 'PAXI3013');
+        }
+        if (declarationNames.has(item.name)) throw new ModuleResolutionError(`Duplicate declaration ${JSON.stringify(item.name)} in ${relativeFile}.`, item, 'PAXI3007');
+        declarationNames.add(item.name);
+        symbolMap.set(item.name, `Vdk${digest}${item.name}`);
+      }
+
+      const exports = new Map();
+      for (const item of declarations) {
+        if (!item.exported) continue;
+        if (exports.has(item.name)) throw new ModuleResolutionError(`Duplicate export ${JSON.stringify(item.name)} in ${relativeFile}.`, item, 'PAXI3008');
+        const type = item.type === 'ComponentDeclaration' ? 'component' : item.type === 'FunctionDeclaration' ? 'function' : 'constant';
+        exports.set(item.name, { type, symbol: symbolMap.get(item.name) });
+      }
+
+      const importAliases = new Set();
+      const dependencies = [];
+      for (const declaration of moduleAst.imports) {
+        if (BUILTIN_MODULES.has(declaration.source)) continue;
+        if (!declaration.specifiers?.length || declaration.specifiers.some(item => item.imported === 'default')) {
+          throw new ModuleResolutionError('Vundeka modules require named imports, for example: import { formatCurrency } from "@vundeka/std/number".', declaration, 'PAXI3009');
+        }
+        let dependency;
+        if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
+          dependency = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''));
+        } else {
+          const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
+            ? await resolvePackageSource(file, declaration)
+            : await resolveSource(file, declaration);
+          dependency = await loadModule(dependencyFile);
+          dependencies.push(...dependency.files);
+        }
+        for (const specifier of declaration.specifiers) {
+          if (!VALUE_NAME.test(specifier.local) || RESERVED_NAMES.has(specifier.local) || specifier.local.startsWith('__')) {
+            throw new ModuleResolutionError(`Imported aliases must be valid non-reserved identifiers; received ${JSON.stringify(specifier.local)}.`, declaration, 'PAXI3013');
+          }
+          if (importAliases.has(specifier.local) || declarationNames.has(specifier.local)) {
+            throw new ModuleResolutionError(`Imported name ${JSON.stringify(specifier.local)} conflicts with another name in ${relativeFile}.`, declaration, 'PAXI3010');
+          }
+          const exported = dependency.exports.get(specifier.imported);
+          if (!exported) throw new ModuleResolutionError(`Module ${JSON.stringify(declaration.source)} does not export ${JSON.stringify(specifier.imported)}.`, declaration, 'PAXI3011');
+          const localSymbol = `Vdk${digest}Import${specifier.local}`;
+          importAliases.add(specifier.local);
+          symbolMap.set(specifier.local, localSymbol);
+          if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
+            addExternalImport(declaration.source, { ...exported, runtimeSource: exported.runtimeSource }, localSymbol, declaration);
+          }
+          // Local module exports are linked directly to their single generated declaration.
+          // This applies to components, functions and constants so nested imports never
+          // leave a dangling alias with no emitted JavaScript binding.
+          if (!(declaration.source.startsWith('@vundeka/std') || CURATED_MODULES.has(declaration.source))) symbolMap.set(specifier.local, exported.symbol);
+        }
+      }
+
+      for (const component of moduleAst.components) {
+        component.name = symbolMap.get(component.name);
+        mapNodes(component.children, symbolMap, new Set(component.params));
+        if (addedSymbols.has(component.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${component.name}.`, component, 'PAXI3012');
+        addedSymbols.add(component.name);
+        allModuleComponents.push(component);
+      }
+      for (const fn of moduleAst.functions) {
+        fn.name = symbolMap.get(fn.name);
+        fn.value = mapValue(fn.value, symbolMap, new Set(fn.params));
+        if (addedSymbols.has(fn.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${fn.name}.`, fn, 'PAXI3012');
+        addedSymbols.add(fn.name);
+        allModuleFunctions.push(fn);
+      }
+      for (const constant of moduleAst.constants) {
+        constant.name = symbolMap.get(constant.name);
+        constant.value = mapValue(constant.value, symbolMap);
+        if (addedSymbols.has(constant.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${constant.name}.`, constant, 'PAXI3012');
+        addedSymbols.add(constant.name);
+        allModuleConstants.push(constant);
+      }
+      const result = { exports, files: [...new Set([file, ...dependencies])] };
+      moduleCache.set(file, result);
+      resolvedFiles.add(file);
+      active.pop();
+      return result;
+    }
+
+    const rootSymbols = new Map(program.components.map(component => [component.name, component.name]));
+    const localRootNames = new Set([
+      ...program.components.map(item => item.name),
+      ...program.functions.map(item => item.name),
+      ...program.constants.map(item => item.name),
+      ...program.app.states.map(item => item.name)
+    ]);
+    const rootAliases = new Set();
+    for (const declaration of program.imports) {
+      if (BUILTIN_MODULES.has(declaration.source)) continue;
+      if (!declaration.specifiers?.length || declaration.specifiers.some(item => item.imported === 'default')) {
+        throw new ModuleResolutionError('Vundeka source imports require named specifiers. Use import { Card } from "./Card.vdk" or a named @vundeka/std import.', declaration, 'PAXI3009');
+      }
+      const isStd = declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/');
+      const isCurated = CURATED_MODULES.has(declaration.source);
+      const isVundekaPackage = Boolean(parseVundekaPackageSpecifier(declaration.source));
+      const imported = (isStd || isCurated)
+        ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''))
+        : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)));
+      for (const specifier of declaration.specifiers) {
+        const exported = imported.exports.get(specifier.imported);
+        if (!exported) throw new ModuleResolutionError(`Module ${JSON.stringify(declaration.source)} does not export ${JSON.stringify(specifier.imported)}.`, declaration, 'PAXI3011');
+        const isComponent = exported.type === 'component';
+        if (!(isComponent ? COMPONENT_NAME.test(specifier.local) : VALUE_NAME.test(specifier.local)) || RESERVED_NAMES.has(specifier.local) || specifier.local.startsWith('__')) {
+          throw new ModuleResolutionError(`Imported ${exported.type} alias must be a valid non-reserved identifier; received ${JSON.stringify(specifier.local)}.`, declaration, 'PAXI3013');
+        }
+        if (rootAliases.has(specifier.local) || localRootNames.has(specifier.local)) {
+          throw new ModuleResolutionError(`Imported name ${JSON.stringify(specifier.local)} conflicts with an existing app, component or value name.`, declaration, 'PAXI3010');
+        }
+        rootAliases.add(specifier.local);
+        if (isStd || isCurated) {
+          const localSymbol = `VdkRoot${specifier.local}`;
+          addExternalImport(declaration.source, exported, localSymbol, declaration);
+          rootSymbols.set(specifier.local, localSymbol);
+        } else {
+          rootSymbols.set(specifier.local, exported.symbol);
+        }
+      }
+    }
+
+    for (const component of program.components) mapNodes(component.children, rootSymbols, new Set(component.params));
+    for (const fn of program.functions) fn.value = mapValue(fn.value, rootSymbols);
+    for (const constant of program.constants) constant.value = mapValue(constant.value, rootSymbols);
+    for (const page of program.app.pages) mapNodes(page.children, rootSymbols);
+
+    program.imports = program.imports.filter(item => BUILTIN_MODULES.has(item.source));
+    program.components = [...allModuleComponents, ...program.components];
+    program.functions = [...allModuleFunctions, ...program.functions];
+    program.constants = [...allModuleConstants, ...program.constants];
+    program.externalImports = externalImports;
+    program.valueBindings = valueBindings;
+
+    const manifestRuntime = projectManifest?.runtime || {};
+    const callerCompilerOptions = options.compiler || {};
+    const runtimeTarget = callerCompilerOptions.runtimeTarget || manifestRuntime.target ||
+      (extname(rootFile).toLowerCase() === '.vdk' ? 'frontend' : 'legacy');
+    const compilerOptions = {
+      ...(manifestRuntime.import ? { runtimeImport: manifestRuntime.import } : {}),
+      ...callerCompilerOptions,
+      runtimeTarget
+    };
+    const result = compileProgram(program, compilerOptions);
+    return { ...result, runtimeTarget, modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/')) };
+  } catch (error) {
+    return { success: false, ast: null, diagnostics: [diagnostic(error)], code: null, modules: [] };
+  }
+}

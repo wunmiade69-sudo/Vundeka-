@@ -1,0 +1,52 @@
+name: Vundeka Compiler Source CI
+
+on:
+  push:
+    branches:
+      - main
+      - milestone/vundeka-0.10.1.7-compiler-source-restoration
+    paths:
+      - "packages/**"
+      - "examples/**"
+      - "tests/**"
+      - "package.json"
+      - ".github/workflows/compiler-source.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "examples/**"
+      - "tests/**"
+      - "package.json"
+      - ".github/workflows/compiler-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    name: Test directly restored compiler and CLI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check compiler and CLI syntax
+        run: |
+          node --check packages/compiler/index.js
+          node --check packages/compiler/node.js
+          node --check packages/compiler/src/lexer.js
+          node --check packages/compiler/src/parser.js
+          node --check packages/compiler/src/semantic.js
+          node --check packages/compiler/src/codegen.js
+          node --check packages/cli/index.mjs
+      - name: Run compiler and project integration tests
+        run: npm test
+      - name: Verify CLI and Vundeka projects
+        run: |
+          node packages/cli/index.mjs --help
+          npm run vundeka:check:modules
+          npm run vundeka:check:std
+          cd examples/auth-data
+          node ../../packages/cli/index.mjs check

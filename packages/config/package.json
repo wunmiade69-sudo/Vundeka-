@@ -1,0 +1,12 @@
+{
+  "name": "@vundeka/config",
+  "version": "0.7.1-alpha.1",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+import { BrandBadge } from "@acme/tokens"
+
+export component ProductCard(title, description) {
+  card {
+    heading(title, level: 2)
+    text(description)
+    BrandBadge("Installed package")
+  }
+}

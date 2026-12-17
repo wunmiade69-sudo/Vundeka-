@@ -1,0 +1,47 @@
+import UI from "vundeka/ui"
+import { createAuthClient } from "@vundeka/auth"
+import { createDataClient } from "@vundeka/data"
+import { getAuthProvider, getDataAdapter, getPublicEnv } from "@vundeka/config"
+
+const auth = createAuthClient(getAuthProvider())
+const data = createDataClient(getDataAdapter())
+const profiles = data.table("profiles")
+const apiBaseUrl = getPublicEnv("API_BASE_URL")
+
+app VundekaAuthDataDemo {
+  state email = "demo@example.test"
+  state password = "demo-password"
+  state session = null
+  state profileRows = null
+  state authError = ""
+  state dataError = ""
+
+  page Home("/") {
+    container {
+      heading("Vundeka Auth and Data", level: 1)
+      text("Provider-neutral authentication and application data")
+      text(apiBaseUrl)
+      input(type: "email", name: "email", placeholder: "Email address", value: email) {
+        onInput { update(email) }
+      }
+      input(type: "password", name: "password", placeholder: "Password", value: password) {
+        onInput { update(password) }
+      }
+      row {
+        button("Sign in", variant: "primary") {
+          onClick { invoke(session, auth.signIn({ email: email, password: password }), authError) }
+        }
+        button("Sign out", variant: "secondary") {
+          onClick { invoke(session, auth.signOut(), authError) }
+        }
+      }
+      button("Load profiles") {
+        onClick { invoke(profileRows, profiles.select(), dataError) }
+      }
+      text(session.user.email)
+      text(authError)
+      text(dataError)
+      text(profileRows)
+    }
+  }
+}

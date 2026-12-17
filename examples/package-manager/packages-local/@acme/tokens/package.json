@@ -1,0 +1,12 @@
+{
+  "name": "@acme/tokens",
+  "version": "1.0.0",
+  "description": "Shared design tokens and primitives for the Vundeka package manager example.",
+  "vundeka": {
+    "format": 1,
+    "type": "source",
+    "exports": {
+      ".": "./src/index.vdk"
+    }
+  }
+}

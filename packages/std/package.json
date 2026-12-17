@@ -1,0 +1,21 @@
+{
+  "name": "@vundeka/std",
+  "version": "0.6.5-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Provider-independent foundational utilities for Vundeka.",
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.js",
+    "./string": "./string.js",
+    "./number": "./number.js",
+    "./array": "./array.js",
+    "./object": "./object.js",
+    "./json": "./json.js",
+    "./result": "./result.js",
+    "./date": "./date.js"
+  }
+}
