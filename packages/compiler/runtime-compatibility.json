@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "compilerVersion": "0.10.3-alpha.1",
+  "compilerVersion": "0.10.3-alpha.2",
   "targets": {
     "frontend": {
       "package": "@vundeka/frontend",
