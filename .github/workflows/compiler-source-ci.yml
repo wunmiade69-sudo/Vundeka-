@@ -1,0 +1,61 @@
+name: Vundeka Compiler Source CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify active 0.10.1-alpha.15 compiler source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pinned build dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify compiler and runtime version matrix
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+
+          const read = async path => JSON.parse(await readFile(path, 'utf8'));
+          const root = await read('package.json');
+          const compiler = await read('packages/compiler/package.json');
+          const matrix = await read('packages/compiler/runtime-compatibility.json');
+
+          assert.equal(root.version, '0.10.1-alpha.15');
+          assert.equal(compiler.version, root.version);
+          assert.equal(matrix.compilerVersion, root.version);
+          console.log(`Verified Vundeka compiler ${root.version}`);
+          NODE
+
+      - name: Check active compiler source syntax
+        run: |
+          node --check packages/compiler/node.js
+          node --check packages/compiler/src/diagnostics.js
+          node --check packages/core/src/manifest.js
+          node --check packages/cli/build.js
+          node --check packages/cli/bundle.js
+
+      - name: Run active compiler, build and resource-limit regression tests
+        run: npm test
+
+      - name: Smoke-test Vundeka CLI and source examples
+        run: |
+          node packages/cli/index.mjs --help
+          node packages/cli/index.mjs check examples/module-demo/main.vdk
+          node packages/cli/index.mjs check examples/std-demo/main.vdk
