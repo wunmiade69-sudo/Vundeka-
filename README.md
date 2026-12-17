@@ -29,11 +29,16 @@ The production build now uses Rollup to bundle the generated application, the re
 
 SSR/hydration, development-server HMR and compiler resource ceilings remain separate milestones rather than being implied by bundling.
 
+
+## Frontend runtime milestone — 0.10.1-alpha.7
+
+The source-first frontend runtime now supports server-side rendering with `renderToString()` and client hydration with `createDOMRenderer().hydrate()`. SSR escapes output, suppresses component effects and rejects unsafe markup/URL/CSS inputs. Hydration reuses compatible server DOM, restores client event handling and preserves user-edited form values. It remains an application-level rendering API: HTTP routing, streaming responses, request data loading and automatic application-state serialization remain the responsibility of the host backend. See [SSR and Hydration](docs/SSR-HYDRATION-0.10.1-alpha.7.md).
+
 ## Historical compressed compiler source chain
 
 **Archived baseline: Vundeka 0.8.5-alpha.1**
 
-The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.1-alpha.13.
+The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.1-alpha.14.
 
 The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
 

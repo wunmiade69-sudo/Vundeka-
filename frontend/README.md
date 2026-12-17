@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.10.1-alpha.6
+# Vundeka Frontend Runtime — 0.10.1-alpha.7
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -509,3 +509,39 @@ The frontend package now provides a shared structured diagnostic contract for co
 Diagnostics carry stable codes, severity, source offsets, one-based line/column locations, notes, help text and optional source edits. The formatter produces terminal-readable source excerpts. DiagnosticBag collects warnings and errors without stopping analysis; throwIfErrors() raises a VundekaDiagnosticError containing only errors. applyDiagnosticFixes() applies non-overlapping edits from a single source buffer and rejects mismatched or conflicting edits.
 
 See [the alpha.6 diagnostic contract](../docs/COMPILER-DIAGNOSTICS-0.10.1-alpha.6.md) and the runnable diagnostic example in frontend/examples/compiler-diagnostics/. This is the reusable diagnostics foundation; migration of every historical compiler parser and CLI error site to this contract remains a separate integration task.
+
+## Server rendering and hydration — 0.10.1-alpha.7
+
+Vundeka can render a VNode tree to escaped HTML on the server and hydrate compatible server markup in the browser. The SSR renderer supports function components, component state/memo/ref hooks, context providers, fragments, async-component loading fallbacks and error boundaries. Effects are deliberately not executed during server rendering.
+
+```js
+import { h, renderToString } from "@vundeka/frontend";
+
+function Page({ title }) {
+  return h("main", { className: "page" },
+    h("h1", {}, title),
+    h("p", {}, "Rendered on the server")
+  );
+}
+
+const html = renderToString(h(Page, { title: "Vundeka" }));
+// Send html as the response body inside your application's document shell.
+```
+
+On the client, use the matching component and initial props to reconcile that markup without replacing compatible nodes:
+
+```js
+import { createDOMRenderer } from "@vundeka/frontend";
+
+const view = createDOMRenderer({ document }).hydrate({
+  root: document.querySelector("#app"),
+  component: Page,
+  props: { title: "Vundeka" }
+});
+
+console.log(view.wasHydrated); // true when the existing root was reused.
+```
+
+Hydration validates the root element type and recursively reconciles attributes, text, keyed children, reflected control properties and renderer-managed event handlers. A root mismatch safely falls back to a client render. Existing DOM form values that differ from their server defaults are preserved during the initial hydration pass. The returned view supports the regular `update()`, `flush()` and `dispose()` lifecycle.
+
+SSR security rules: text and attribute values are escaped; event handlers are omitted from HTML and attached during hydration; executable URL schemes, unsafe inline CSS, `srcdoc`, raw HTML injection, raw-text tags and caller-owned DOM nodes are rejected. Void elements cannot have children. The server renderer does not provide a network server, request router, streaming response API, automatic data loader or serialized server-state transport. Pass the same initial component props/state to the client for consistent hydration. Async components render their loading fallback on the server; their loaders are not run until the client effects mount.

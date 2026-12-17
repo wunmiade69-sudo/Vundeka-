@@ -66,10 +66,14 @@ const synchronizedProperties = [
   "autocomplete", "tabIndex"
 ];
 
-function syncProperties(current, desired) {
+function syncProperties(current, desired, preserveUserInput = false) {
   for (const property of synchronizedProperties) {
     if (!(property in desired) || !(property in current)) continue;
     const value = desired[property];
+    if (preserveUserInput && property === "value" &&
+        "defaultValue" in current && current.value !== current.defaultValue) continue;
+    if (preserveUserInput && property === "checked" &&
+        "defaultChecked" in current && current.checked !== current.defaultChecked) continue;
     if (current[property] !== value) {
       try { current[property] = value; } catch {}
     }
@@ -97,7 +101,7 @@ function replaceNode(parent, current, desired) {
   throw new TypeError("DOM parent must support child replacement");
 }
 
-function patchNode(parent, current, desired, pendingDisposals) {
+function patchNode(parent, current, desired, pendingDisposals, hydrating = false) {
   if (!compatible(current, desired)) {
     pendingDisposals.push(current);
     return replaceNode(parent, current, desired);
@@ -115,13 +119,13 @@ function patchNode(parent, current, desired, pendingDisposals) {
   if (key === null) delete current.__vdkKey;
   else current.__vdkKey = key;
 
-  patchChildren(current, childNodes(desired), pendingDisposals);
-  syncProperties(current, desired);
+  patchChildren(current, childNodes(desired), pendingDisposals, hydrating);
+  syncProperties(current, desired, hydrating);
   return current;
 }
 
 /** Reconcile siblings by stable key; unkeyed children match in order by node type. */
-function patchChildren(parent, desiredChildren, pendingDisposals) {
+function patchChildren(parent, desiredChildren, pendingDisposals, hydrating = false) {
   const previousChildren = childNodes(parent);
   validateUniqueKeys(previousChildren, "existing DOM children");
   validateUniqueKeys(desiredChildren, "new DOM children");
@@ -158,7 +162,7 @@ function patchChildren(parent, desiredChildren, pendingDisposals) {
     let next;
     if (candidate) {
       used.add(candidate);
-      next = patchNode(parent, candidate, desired, pendingDisposals);
+      next = patchNode(parent, candidate, desired, pendingDisposals, hydrating);
     } else {
       next = desired;
     }
@@ -563,8 +567,7 @@ export function createDOMRenderer(options = {}) {
   }
   const onError = typeof options.onError === "function" ? options.onError : () => {};
 
-  return Object.freeze({
-    mount({ component, root, props = {} } = {}) {
+  function mountInternal({ component, root, props = {} } = {}, shouldHydrate = false) {
       let boundaryErrors = new Map();
       if (typeof component !== "function") {
         throw new TypeError("DOM components must be functions that return a virtual node or Element");
@@ -698,7 +701,14 @@ export function createDOMRenderer(options = {}) {
           nextElement = materializeRawNodes(nextElement, renderState.rawNodePlaceholders);
 
           if (initial) {
-            root.replaceChildren(nextElement);
+            const existing = childNodes(root);
+            if (shouldHydrate && existing.length === 1 && compatible(existing[0], nextElement)) {
+              nextElement = patchNode(root, existing[0], nextElement, pendingDisposals, true);
+              wasHydrated = true;
+            } else {
+              pendingDisposals.push(...existing);
+              root.replaceChildren(nextElement);
+            }
           } else if (nextElement !== currentElement) {
             if (compatible(currentElement, nextElement)) {
               nextElement = patchNode(root, currentElement, nextElement, pendingDisposals);
@@ -740,6 +750,7 @@ export function createDOMRenderer(options = {}) {
         commitTree(rendered.element, nextProps, rendered.renderState, false);
       }
 
+      let wasHydrated = false;
       const firstRender = renderTree(currentProps);
       commitTree(firstRender.element, currentProps, firstRender.renderState, true);
 
@@ -771,8 +782,13 @@ export function createDOMRenderer(options = {}) {
 
         get element() { return currentElement; },
         get isDisposed() { return disposed; },
-        get componentCount() { return runtime.componentCount; }
+        get componentCount() { return runtime.componentCount; },
+        get wasHydrated() { return wasHydrated; }
       });
-    }
+  }
+
+  return Object.freeze({
+    mount(args = {}) { return mountInternal(args, false); },
+    hydrate(args = {}) { return mountInternal(args, true); }
   });
 }

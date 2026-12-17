@@ -37,3 +37,5 @@ export {
 } from "./diagnostics.js";
 
 export { createCompilerRuntime } from "./compiler.js";
+
+export { renderToString, renderToStaticMarkup } from "./ssr.js";
