@@ -203,8 +203,8 @@ function injectClient(html) {
 
 /**
  * Start a loopback-only Vundeka development server.
- * CSS changes are swapped without a page reload. Source/JavaScript/HTML changes
- * rebuild the application and trigger a full reload as the safe JS fallback.
+ * CSS changes are swapped in place. Frontend app-module changes are re-imported
+ * through the generated app entry; legacy and non-module changes reload the page.
  */
 export async function startDevServer({
   cwd = process.cwd(),
