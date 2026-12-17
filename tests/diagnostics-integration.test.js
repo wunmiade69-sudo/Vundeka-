@@ -186,8 +186,8 @@ app RecoverableProject {
     encoding: 'utf8'
   });
   assert.notEqual(cliResult.status, 0);
-  assert.equal((cliResult.stderr.match(/error\\[VDKC0003\\]/g) || []).length, 2);
-  assert.match(cliResult.stderr, /error\\[VDKC0004\\]/);
+  assert.equal((cliResult.stderr.match(/error\[VDKC0003\]/g) || []).length, 2);
+  assert.match(cliResult.stderr, /error\[VDKC0004\]/);
 });
 
 test('project compiler preserves valid exported module declarations after malformed declarations', async t => {
