@@ -2,6 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { compileProject } from '../compiler/node.js';
+import { formatCompilerDiagnostic } from '../compiler/index.js';
 import { validateManifest } from '../core/src/manifest.js';
 import { createPublicConfigModule, isUnsafePublicEnvName, readProjectEnvFile } from '../config/env-file.js';
 import { addLocalPackage, createVundekaPackage, installPackages, listPackages, removePackage, verifyPackages } from '../manager/index.js';
@@ -27,7 +28,10 @@ Commit vundeka.lock.json; do not commit vundeka_modules or .vundeka/cache.
 `;
 
 function printDiagnostics(diagnostics, file) {
-  for (const item of diagnostics) console.error(`${item.file || file}:${item.line}:${item.column} ${item.code} ${item.message}`);
+  for (const item of diagnostics) {
+    if (item?.diagnostic || item?.diagnosticCode) console.error(formatCompilerDiagnostic(item));
+    else console.error(`${item.file || file}:${item.line}:${item.column} ${item.code} ${item.message}`);
+  }
 }
 
 function parseOptions(values, commandName) {
