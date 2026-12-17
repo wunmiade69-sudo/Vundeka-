@@ -388,3 +388,96 @@ app WithinBudget { page Home { text(, "one error") } }`;
   assert.equal(parsed.diagnostics.filter(item => item.severity === 'error').length, 1);
   assert.equal(parsed.diagnostics.some(item => item.diagnosticCode === 'VDKC0011'), false);
 });
+
+
+test('project diagnostic budget aggregates errors across imported source modules', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+import { CardA } from "./components/a.vdk"
+import { CardB } from "./components/b.vdk"
+import { CardC } from "./components/c.vdk"
+app ProjectWideBudget {
+  page Home {
+    CardA("A")
+    CardB("B")
+    CardC("C")
+  }
+}`);
+
+  await write(root, 'src/components/a.vdk', `export component BrokenA( { text("bad A") }
+export component CardA(label) { card { text(label) } }`);
+  await write(root, 'src/components/b.vdk', `export component BrokenB( { text("bad B") }
+export component CardB(label) { card { text(label) } }`);
+  await write(root, 'src/components/c.vdk', `export component BrokenC( { text("bad C") }
+export component CardC(label) { card { text(label) } }`);
+
+  const result = await compileProject(entry, {
+    rootDir: root,
+    maxDiagnostics: 20,
+    maxProjectDiagnostics: 2
+  });
+
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.deepEqual(result.modules, [
+    'src/components/a.vdk',
+    'src/components/b.vdk',
+    'src/components/c.vdk'
+  ]);
+  assert.ok(result.ast.components.some(item => item.name.endsWith('CardA')));
+  assert.ok(result.ast.components.some(item => item.name.endsWith('CardB')));
+  assert.ok(result.ast.components.some(item => item.name.endsWith('CardC')));
+  assert.equal(result.diagnostics.filter(item => item.severity === 'error').length, 2);
+
+  const summary = result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0012');
+  assert.equal(summary.length, 1);
+  assert.equal(summary[0].severity, 'warning');
+  assert.match(summary[0].message, /maxProjectDiagnostics \(2\)/);
+  assert.match(summary[0].message, /1 item\(s\) omitted, including 1 error/);
+});
+
+test('project diagnostic budget also constrains semantic diagnostics from the entry AST', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+app SemanticBudget {
+  page Home {
+    text(missingOne)
+    text(missingTwo)
+    text(missingThree)
+  }
+}`);
+
+  const result = await compileProject(entry, { rootDir: root, maxProjectDiagnostics: 2 });
+
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.equal(result.diagnostics.filter(item => item.severity === 'error').length, 2);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0012').length, 1);
+});
+
+test('project diagnostic limit validates its accepted range', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+app ValidLimit { page Home { text("ok") } }`);
+
+  await assert.rejects(
+    compileProject(entry, { rootDir: root, maxProjectDiagnostics: 0 }),
+    /maxProjectDiagnostics/
+  );
+  await assert.rejects(
+    compileProject(entry, { rootDir: root, maxProjectDiagnostics: 50001 }),
+    /maxProjectDiagnostics/
+  );
+});
+
+test('project diagnostic budget does not add a summary when all diagnostics fit', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
+app WithinProjectBudget { page Home { text(missingValue) } }`);
+
+  const result = await compileProject(entry, { rootDir: root, maxProjectDiagnostics: 5 });
+
+  assert.equal(result.success, false);
+  assert.equal(result.diagnostics.filter(item => item.severity === 'error').length, 1);
+  assert.equal(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0012'), false);
+});

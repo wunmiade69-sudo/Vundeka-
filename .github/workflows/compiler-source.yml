@@ -9,6 +9,7 @@ on:
       - milestone/vundeka-0.10.1.9-compiler-recovery
       - milestone/vundeka-0.10.1.10-fine-grained-recovery
       - milestone/vundeka-0.10.1.11-diagnostic-budgets
+      - milestone/vundeka-0.10.1.12-project-diagnostic-budget
     paths:
       - "packages/**"
       - "examples/**"

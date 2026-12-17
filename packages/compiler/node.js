@@ -7,7 +7,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachSourceContext, compileProgram, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
+import { attachSourceContext, compileProgram, createCompilerDiagnostic, CompilerDiagnosticCode, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
 
 const BUILTIN_MODULES = new Set(['vundeka/ui', 'paxi/ui', 'vundeka/http', 'paxi/http']);
@@ -154,8 +154,58 @@ async function resolveStandardModule(specifier, declaration, runtimeBase) {
 }
 
 
+const DEFAULT_MAX_PROJECT_DIAGNOSTICS = 500;
+const MAX_PROJECT_DIAGNOSTICS_LIMIT = 50000;
+
+function resolveProjectDiagnosticLimit(options = {}) {
+  const limit = options?.maxProjectDiagnostics ?? DEFAULT_MAX_PROJECT_DIAGNOSTICS;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PROJECT_DIAGNOSTICS_LIMIT) {
+    throw new RangeError(`maxProjectDiagnostics must be an integer between 1 and ${MAX_PROJECT_DIAGNOSTICS_LIMIT}`);
+  }
+  return limit;
+}
+
+function createProjectDiagnosticCollector(limit) {
+  const diagnostics = [];
+  let truncated = false;
+  let suppressedCount = 0;
+  let suppressedErrors = 0;
+
+  function add(items) {
+    for (const item of items || []) {
+      if (diagnostics.length < limit) {
+        diagnostics.push(item);
+      } else {
+        truncated = true;
+        suppressedCount += 1;
+        if ((item?.severity || 'error') === 'error') suppressedErrors += 1;
+      }
+    }
+  }
+
+  function list() {
+    const result = [...diagnostics];
+    if (truncated) {
+      result.push(createCompilerDiagnostic({
+        code: CompilerDiagnosticCode.PROJECT_DIAGNOSTIC_LIMIT_REACHED,
+        severity: 'warning',
+        message: `Additional project diagnostics were suppressed after reaching maxProjectDiagnostics (${limit}); ${suppressedCount} item(s) omitted, including ${suppressedErrors} error(s). Increase this option to see more diagnostics.`
+      }));
+    }
+    return result;
+  }
+
+  function hasErrors() {
+    return suppressedErrors > 0 || diagnostics.some(item => (item?.severity || 'error') === 'error');
+  }
+
+  return { add, list, hasErrors };
+}
+
 /** Compile an application, its local module graph and approved standard-library imports. */
 export async function compileProject(entryFile, options = {}) {
+  const maxProjectDiagnostics = resolveProjectDiagnosticLimit(options);
+  const projectDiagnostics = createProjectDiagnosticCollector(maxProjectDiagnostics);
   let rootFile;
   let rootDir;
   try {
@@ -209,9 +259,9 @@ export async function compileProject(entryFile, options = {}) {
       fileName: rootSourceName,
       maxDiagnostics: options.maxDiagnostics
     });
-    const recoveryDiagnostics = [...rootParse.diagnostics];
+    projectDiagnostics.add(rootParse.diagnostics);
     if (!rootParse.ast) {
-      return { success: false, ast: null, diagnostics: recoveryDiagnostics, code: null, modules: [] };
+      return { success: false, ast: null, diagnostics: projectDiagnostics.list(), code: null, modules: [] };
     }
     const program = attachSourceContext(rootParse.ast, {
       name: rootSourceName,
@@ -281,7 +331,7 @@ export async function compileProject(entryFile, options = {}) {
           fileName: relativeFile,
           maxDiagnostics: options.maxDiagnostics
         });
-        recoveryDiagnostics.push(...parsedModule.diagnostics);
+        projectDiagnostics.add(parsedModule.diagnostics);
         if (!parsedModule.ast) {
           const parseError = new Error(parsedModule.diagnostics[0]?.message || `Unable to parse module ${relativeFile}`);
           parseError.diagnostics = parsedModule.diagnostics;
@@ -453,20 +503,25 @@ export async function compileProject(entryFile, options = {}) {
       runtimeTarget
     };
     const result = compileProgram(program, compilerOptions);
-    const diagnostics = [...recoveryDiagnostics, ...result.diagnostics];
+    projectDiagnostics.add(result.diagnostics);
+    const diagnostics = projectDiagnostics.list();
+    const hasErrors = projectDiagnostics.hasErrors();
     return {
       ...result,
-      success: recoveryDiagnostics.length === 0 && result.success,
+      success: !hasErrors && result.success,
       diagnostics,
-      code: recoveryDiagnostics.length ? null : result.code,
+      code: hasErrors ? null : result.code,
       runtimeTarget,
       modules: [...resolvedFiles].map(file => relative(rootDir, file).split(sep).join('/'))
     };
   } catch (error) {
+    // Parser diagnostics from an imported module are already collected before
+    // its AST is rejected. Add only a new resolution/runtime diagnostic here.
+    if (!Array.isArray(error.diagnostics)) projectDiagnostics.add([diagnostic(error)]);
     return {
       success: false,
       ast: null,
-      diagnostics: error.diagnostics || [diagnostic(error)],
+      diagnostics: projectDiagnostics.list(),
       code: null,
       modules: []
     };
