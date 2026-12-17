@@ -3,8 +3,8 @@
  * @vundeka/std runtime package before passing one deterministic program to
  * the portable compiler.
  */
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builtinModules } from 'node:module';
@@ -166,6 +166,74 @@ async function resolveStandardModule(specifier, declaration, runtimeBase, packag
 }
 
 
+
+const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.2-alpha.3';
+const INCREMENTAL_PARSER_CACHE_SCHEMA = 1;
+const MAX_PARSER_CACHE_ENTRY_BYTES = 8 * 1024 * 1024;
+
+/** Cache parser output only; dependency resolution, linking, analysis and code generation remain fresh. */
+async function createIncrementalParserCache(rootDir, requestedDirectory, maxDiagnostics) {
+  const counters = { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0 };
+  if (!requestedDirectory) return {
+    parse(_kind, _file, _source, parser) { counters.cacheMisses++; counters.parsedFiles++; return parser(); },
+    stats() { return { ...counters }; }
+  };
+  const directory = resolve(rootDir, requestedDirectory);
+  if (!isInside(rootDir, directory)) throw new RangeError('Incremental parser cache must be inside the project root.');
+  let cacheRoot = directory;
+  try {
+    await mkdir(cacheRoot, { recursive: true });
+    cacheRoot = await realpath(cacheRoot);
+    if (!isInside(rootDir, cacheRoot)) throw new RangeError('Incremental parser cache cannot resolve outside the project root.');
+    counters.enabled = true;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    counters.reason = 'cache-unavailable';
+  }
+  return {
+    async parse(kind, file, source, parser) {
+      const relativeFile = relative(rootDir, file).split(sep).join('/');
+      const sourceHash = createHash('sha256').update(source, 'utf8').digest('hex');
+      const key = createHash('sha256').update(INCREMENTAL_PARSER_CACHE_VERSION + '\0' + kind + '\0' + relativeFile).digest('hex');
+      const cacheFile = resolve(cacheRoot, key + '.json');
+      if (counters.enabled) {
+        try {
+          const metadata = await lstat(cacheFile);
+          if (metadata.isFile() && !metadata.isSymbolicLink() && metadata.size > 0 && metadata.size <= MAX_PARSER_CACHE_ENTRY_BYTES) {
+            const record = JSON.parse(await readFile(cacheFile, 'utf8'));
+            if (record?.format === 'vundeka-parser-cache' && record.schemaVersion === INCREMENTAL_PARSER_CACHE_SCHEMA &&
+                record.parserVersion === INCREMENTAL_PARSER_CACHE_VERSION && record.kind === kind &&
+                record.relativeFile === relativeFile && record.sourceHash === sourceHash &&
+                record.maxDiagnostics === (maxDiagnostics ?? null) &&
+                record.result && typeof record.result === 'object' && Array.isArray(record.result.diagnostics)) {
+              counters.cacheHits++; counters.reusedFiles++;
+              return structuredClone(record.result);
+            }
+          }
+        } catch { /* corrupt, absent, oversized, symlinked or stale entries are reparsed */ }
+      }
+      const result = parser();
+      counters.cacheMisses++; counters.parsedFiles++;
+      if (counters.enabled) {
+        try {
+          const serialized = JSON.stringify({
+            format:'vundeka-parser-cache',schemaVersion:INCREMENTAL_PARSER_CACHE_SCHEMA,
+            parserVersion:INCREMENTAL_PARSER_CACHE_VERSION,kind,relativeFile,sourceHash,
+            maxDiagnostics:maxDiagnostics ?? null,result
+          });
+          if (Buffer.byteLength(serialized,'utf8') <= MAX_PARSER_CACHE_ENTRY_BYTES) {
+            const temporary = cacheFile + '.' + process.pid + '.' + randomUUID() + '.tmp';
+            try { await writeFile(temporary,serialized,{flag:'wx',mode:0o600}); await rename(temporary,cacheFile); }
+            catch(error) { await rm(temporary,{force:true}).catch(()=>{}); throw error; }
+          }
+        } catch { /* best-effort optimization; clean parsing remains authoritative */ }
+      }
+      return result;
+    },
+    stats() { return { ...counters }; }
+  };
+}
+
 const DEFAULT_MAX_PROJECT_DIAGNOSTICS = 500;
 const MAX_PROJECT_DIAGNOSTICS_LIMIT = 50000;
 
@@ -273,6 +341,7 @@ export async function compileProject(entryFile, options = {}) {
   const projectDiagnostics = createProjectDiagnosticCollector(maxProjectDiagnostics);
   let rootFile;
   let rootDir;
+  let incrementalParserCache = null;
   try {
     rootFile = await realpath(resolve(entryFile));
     rootDir = await realpath(resolve(options.rootDir || dirname(rootFile)));
@@ -426,13 +495,14 @@ export async function compileProject(entryFile, options = {}) {
 
     const source = await readBoundedSource(rootFile);
     const rootSourceName = relative(rootDir, rootFile).split(sep).join('/');
-    const rootParse = parseWithDiagnostics(source, {
+    incrementalParserCache = await createIncrementalParserCache(rootDir, options.cacheDirectory, options.maxDiagnostics);
+    const rootParse = await incrementalParserCache.parse('program', rootFile, source, () => parseWithDiagnostics(source, {
       fileName: rootSourceName,
       maxDiagnostics: options.maxDiagnostics
-    });
+    }));
     projectDiagnostics.add(rootParse.diagnostics);
     if (!rootParse.ast) {
-      return { success: false, ast: null, diagnostics: projectDiagnostics.list(), code: null, modules: [] };
+      return { success: false, ast: null, diagnostics: projectDiagnostics.list(), code: null, modules: [], incremental: incrementalParserCache.stats() };
     }
     const program = attachSourceContext(rootParse.ast, {
       name: rootSourceName,
@@ -519,10 +589,10 @@ export async function compileProject(entryFile, options = {}) {
       const relativeFile = relative(rootDir, file).split(sep).join('/');
       try {
         const moduleSource = await readBoundedSource(file);
-        const parsedModule = parseModuleWithDiagnostics(moduleSource, {
+        const parsedModule = await incrementalParserCache.parse('module', file, moduleSource, () => parseModuleWithDiagnostics(moduleSource, {
           fileName: relativeFile,
           maxDiagnostics: options.maxDiagnostics
-        });
+        }));
         projectDiagnostics.add(parsedModule.diagnostics);
         if (!parsedModule.ast) {
           const parseError = new Error(parsedModule.diagnostics[0]?.message || `Unable to parse module ${relativeFile}`);
@@ -748,7 +818,8 @@ export async function compileProject(entryFile, options = {}) {
       moduleGraph: Object.fromEntries(Object.entries(moduleGraph).map(([file, dependencies]) => [
         file,
         [...new Set(dependencies)].sort()
-      ]))
+      ])),
+      incremental: incrementalParserCache?.stats() || { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0 }
     };
   } catch (error) {
     // Parser diagnostics from an imported module are already collected before
@@ -759,7 +830,8 @@ export async function compileProject(entryFile, options = {}) {
       ast: null,
       diagnostics: projectDiagnostics.list(),
       code: null,
-      modules: []
+      modules: [],
+      incremental: incrementalParserCache?.stats() || { enabled: false, cacheHits: 0, cacheMisses: 0, parsedFiles: 0, reusedFiles: 0 }
     };
   }
 }

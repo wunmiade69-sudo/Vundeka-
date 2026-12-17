@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "compilerVersion": "0.10.2-alpha.2",
+  "compilerVersion": "0.10.2-alpha.3",
   "targets": {
     "frontend": {
       "package": "@vundeka/frontend",
-      "version": "0.10.1-alpha.7",
+      "version": "0.10.2-alpha.3",
       "manifest": "frontend/package.json",
       "entry": "src/index.js",
       "stylesheet": "src/ui.css",

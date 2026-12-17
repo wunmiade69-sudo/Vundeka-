@@ -1,11 +1,11 @@
 {
   "name": "vundeka-compiler-source",
-  "version": "0.10.2-alpha.2",
+  "version": "0.10.2-alpha.3",
   "private": true,
   "type": "module",
   "description": "Directly editable Vundeka compiler, project compiler and CLI source.",
   "scripts": {
-    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js tests/diagnostics-integration.test.js tests/build.test.js tests/resource-limits.test.js tests/isolation.test.js tests/dev-server.test.js tests/hmr-codegen.test.js",
+    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js tests/diagnostics-integration.test.js tests/build.test.js tests/resource-limits.test.js tests/isolation.test.js tests/dev-server.test.js tests/hmr-codegen.test.js tests/incremental-compiler.test.js",
     "test:compiler": "node --test tests/compiler.test.js tests/modules.test.js tests/diagnostics-integration.test.js",
     "vundeka": "node packages/cli/index.mjs",
     "vundeka:check:modules": "node packages/cli/index.mjs check examples/module-demo/main.vdk",

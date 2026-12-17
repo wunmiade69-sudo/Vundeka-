@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { compileProject } from '../packages/compiler/node.js';
+
+async function write(root,path,source){const target=resolve(root,path);await mkdir(dirname(target),{recursive:true});await writeFile(target,source);return target;}
+async function createProject(t){
+ const root=await mkdtemp(resolve(tmpdir(),'vundeka-incremental-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const entry=await write(root,'src/main.vdk',`import UI from "vundeka/ui"
+import { Panel } from "./components/panel.vdk"
+app IncrementalDemo { page Home { Panel() } }
+`);
+ await write(root,'src/components/panel.vdk','export component Panel() { card { text("First version") } }\n');
+ return {root,entry};
+}
+test('incremental compiler reuses unchanged parsed modules across isolated builds',async t=>{
+ const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
+ const first=await compileProject(entry,options);
+ assert.equal(first.success,true,JSON.stringify(first.diagnostics));
+ assert.equal(first.incremental.cacheMisses,2);assert.equal(first.incremental.parsedFiles,2);
+ const second=await compileProject(entry,options);
+ assert.equal(second.success,true,JSON.stringify(second.diagnostics));
+ assert.equal(second.incremental.cacheHits,2);assert.equal(second.incremental.cacheMisses,0);
+ assert.equal(second.code,first.code);
+ await writeFile(resolve(root,'src/components/panel.vdk'),'export component Panel() { card { text("Second version") } }\n');
+ const third=await compileProject(entry,options);
+ assert.equal(third.success,true,JSON.stringify(third.diagnostics));
+ assert.equal(third.incremental.cacheHits,1);assert.equal(third.incremental.cacheMisses,1);
+ assert.notEqual(third.code,second.code);assert.match(third.code,/Second version/);
+});
+test('incremental cache invalidates when parser options change',async t=>{
+ const {root,entry}=await createProject(t),cacheDirectory='.vundeka/cache/compiler';
+ await compileProject(entry,{rootDir:root,cacheDirectory,maxDiagnostics:20});
+ const second=await compileProject(entry,{rootDir:root,cacheDirectory,maxDiagnostics:21});
+ assert.equal(second.success,true);assert.equal(second.incremental.cacheHits,0);assert.equal(second.incremental.cacheMisses,2);
+});
+test('incremental cache refuses paths outside project root',async t=>{
+ const {root,entry}=await createProject(t);
+ await assert.rejects(compileProject(entry,{rootDir:root,cacheDirectory:resolve(root,'..','outside-cache')}),/must be inside the project root/);
+});
+test('corrupt cache entries are reparsed safely',async t=>{
+ const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
+ await compileProject(entry,options);
+ const cacheRoot=resolve(root,'.vundeka/cache/compiler'),entries=await readdir(cacheRoot);
+ assert.equal(entries.length,2);await writeFile(resolve(cacheRoot,entries[0]),'{invalid JSON');
+ const result=await compileProject(entry,options);
+ assert.equal(result.success,true);assert.equal(result.incremental.cacheMisses,1);assert.equal(result.incremental.cacheHits,1);
+ assert.match(await readFile(resolve(cacheRoot,entries[0]),'utf8'),/vundeka-parser-cache/);
+});

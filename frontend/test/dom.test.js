@@ -499,3 +499,20 @@ test("keeps guarded event listener identity stable across ordinary rerenders", (
   assert.equal([...button._events.get("click")][0], originalListener);
   view.dispose();
 });
+
+test('hydration reports empty-root recovery without claiming server markup was reused',()=>{
+ const {documentRef,createNode}=createFakeDocument(),root=createNode(),mismatches=[];
+ function App(){return h('main',{},'Client rendered');}
+ const view=createDOMRenderer({document:documentRef,onHydrationMismatch(info){mismatches.push(info);}}).hydrate({root,component:App});
+ assert.equal(view.wasHydrated,false);assert.equal(view.hydrationStatus,'recovered');
+ assert.deepEqual(view.hydrationMismatch,{reason:'empty-root',expectedNodeName:'MAIN',actualNodeNames:[]});
+ assert.deepEqual(mismatches,[view.hydrationMismatch]);assert.equal(root.children[0],view.element);view.dispose();
+});
+test('hydration reports incompatible server root markup and recovers through client rendering',()=>{
+ const {documentRef,createNode}=createFakeDocument(),root=createNode(),serverNode=documentRef.createElement('aside');root.appendChild(serverNode);
+ let mismatch;function App(){return h('main',{},'Recovered');}
+ const view=createDOMRenderer({document:documentRef,onHydrationMismatch(info){mismatch=info;}}).hydrate({root,component:App});
+ assert.equal(mismatch.reason,'root-node-mismatch');assert.equal(mismatch.expectedNodeName,'MAIN');
+ assert.deepEqual(mismatch.actualNodeNames,['ASIDE']);assert.equal(view.hydrationStatus,'recovered');assert.equal(view.wasHydrated,false);
+ assert.equal(root.children[0],view.element);assert.equal(serverNode.parentNode,null);view.dispose();
+});

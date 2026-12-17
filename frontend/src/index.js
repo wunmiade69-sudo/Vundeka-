@@ -38,4 +38,7 @@ export {
 
 export { createCompilerRuntime } from "./compiler.js";
 
-export { renderToString, renderToStaticMarkup } from "./ssr.js";
+export {
+  renderToString, renderToStaticMarkup,
+  serializeHydrationData, deserializeHydrationData, renderHydrationScript
+} from "./ssr.js";

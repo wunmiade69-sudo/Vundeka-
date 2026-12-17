@@ -566,6 +566,7 @@ export function createDOMRenderer(options = {}) {
     throw new TypeError("A browser document is required");
   }
   const onError = typeof options.onError === "function" ? options.onError : () => {};
+  const onHydrationMismatch = typeof options.onHydrationMismatch === "function" ? options.onHydrationMismatch : () => {};
 
   function mountInternal({ component, root, props = {} } = {}, shouldHydrate = false) {
       let boundaryErrors = new Map();
@@ -587,6 +588,9 @@ export function createDOMRenderer(options = {}) {
       let scheduledPromise = Promise.resolve();
       let resolveScheduled = null;
       let runtime;
+      let wasHydrated = false;
+      let hydrationStatus = shouldHydrate ? "pending" : "not-requested";
+      let hydrationMismatch = null;
 
       function reportRenderError(error, phase = "render") {
         try { onError(error, { phase, component }); } catch {}
@@ -705,7 +709,14 @@ export function createDOMRenderer(options = {}) {
             if (shouldHydrate && existing.length === 1 && compatible(existing[0], nextElement)) {
               nextElement = patchNode(root, existing[0], nextElement, pendingDisposals, true);
               wasHydrated = true;
+              hydrationStatus = "hydrated";
             } else {
+              if (shouldHydrate) {
+                const reason = existing.length === 0 ? "empty-root" : existing.length > 1 ? "multiple-root-nodes" : "root-node-mismatch";
+                hydrationMismatch = Object.freeze({ reason, expectedNodeName: nextElement.nodeName || null, actualNodeNames: Object.freeze(existing.map(node => node.nodeName || null)) });
+                hydrationStatus = "recovered";
+                try { onHydrationMismatch(hydrationMismatch); } catch (error) { reportRenderError(error, "hydration-mismatch-callback"); }
+              } else hydrationStatus = "mounted";
               pendingDisposals.push(...existing);
               root.replaceChildren(nextElement);
             }
@@ -750,7 +761,6 @@ export function createDOMRenderer(options = {}) {
         commitTree(rendered.element, nextProps, rendered.renderState, false);
       }
 
-      let wasHydrated = false;
       const firstRender = renderTree(currentProps);
       commitTree(firstRender.element, currentProps, firstRender.renderState, true);
 
@@ -783,7 +793,9 @@ export function createDOMRenderer(options = {}) {
         get element() { return currentElement; },
         get isDisposed() { return disposed; },
         get componentCount() { return runtime.componentCount; },
-        get wasHydrated() { return wasHydrated; }
+        get wasHydrated() { return wasHydrated; },
+        get hydrationStatus() { return hydrationStatus; },
+        get hydrationMismatch() { return hydrationMismatch; }
       });
   }
 

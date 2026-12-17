@@ -61,6 +61,7 @@ test("Chromium hydrates server markup without replacing nodes and activates even
       document.querySelector("#ssr-action") === window.__ssrServerNode
     ), true);
     assert.equal(await page.evaluate(() => window.__ssrView.wasHydrated), true);
+    assert.equal(await page.evaluate(() => window.__ssrView.hydrationStatus), "hydrated");
 
     await page.locator("#ssr-action").click();
     assert.equal(await page.locator("#ssr-action").textContent(), "Count: 3");

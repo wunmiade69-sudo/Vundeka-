@@ -429,6 +429,9 @@ export async function startDevServer({
   const clients = new Set();
 
   async function performBuild(changedPaths) {
+    const graphEntries = new Set([...Object.keys(moduleGraph), entryPath]);
+    const sourceOnlyChanges = changedPaths.length > 0 && changedPaths.every(path => ['.vdk', '.paxi'].includes(extname(path).toLowerCase()));
+    if (sourceOnlyChanges && changedPaths.every(path => !graphEntries.has(path))) return;
     const result = await runIsolatedBuild({
       cwd: projectRoot,
       input,
@@ -449,7 +452,7 @@ export async function startDevServer({
     }
 
     version += 1;
-    sendEvent(clients, 'build-ok', { version });
+    sendEvent(clients, 'build-ok', { version, incremental: result.incremental || null });
 
     const previousGraph = moduleGraph;
     const nextGraph = result.moduleGraph || {};
@@ -498,7 +501,8 @@ export async function startDevServer({
         version,
         changedModules: changedSourceModules.sort(),
         affectedModules: affected,
-        graphVersion: version
+        graphVersion: version,
+        incremental: result.incremental || null
       });
     } else if (onlySourceAndCss) {
       // Source files outside the active dependency graph cannot affect the current application.

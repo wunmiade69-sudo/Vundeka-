@@ -279,7 +279,7 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
     stdRuntimeImport: '../packages/std',
     curatedRuntimeBase: '../packages'
   };
-  const compiled = await compileProject(sourcePath, { rootDir: projectRoot, compiler: compilerOptions });
+  const compiled = await compileProject(sourcePath, { rootDir: projectRoot, cacheDirectory: '.vundeka/cache/compiler', compiler: compilerOptions });
   if (!compiled.success) return { success: false, diagnostics: compiled.diagnostics, outputDir: output };
 
   const stageRoot = await mkdtemp(resolve(outputParent, '.' + basename(output) + '.vundeka-stage-'));
@@ -363,7 +363,8 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       bundle,
       publicConfigCount: Object.keys(publicEnv).length,
       modules: compiled.modules || [],
-      moduleGraph: compiled.moduleGraph || {}
+      moduleGraph: compiled.moduleGraph || {},
+      incremental: compiled.incremental || null
     };
   } catch (error) {
     await rm(stageRoot, { recursive: true, force: true });

@@ -95,3 +95,22 @@ test('renderToStaticMarkup is the same deterministic server renderer', () => {
   const tree = h('main', {}, h('h1', {}, 'Vundeka'));
   assert.equal(renderToStaticMarkup(tree), renderToString(tree));
 });
+
+test('hydration data serialization is HTML-safe and round-trips bounded JSON',async()=>{
+ const {serializeHydrationData,deserializeHydrationData,renderHydrationScript}=await import('../src/ssr.js');
+ const input={user:{displayName:'Ada',count:4},message:'</script><script>alert(1)</script>',list:[true,null,2]};
+ const serialized=serializeHydrationData(input);
+ assert.equal(serialized.includes('</script'),false);assert.deepEqual(deserializeHydrationData(serialized),input);
+ const script=renderHydrationScript(input);assert.ok(script.startsWith('<script type="application/json"'));
+ assert.equal(script.includes('</script><script>alert(1)'),false);
+});
+test('hydration data rejects lossy JSON values and prototype-sensitive keys',async()=>{
+ const {serializeHydrationData,deserializeHydrationData}=await import('../src/ssr.js');
+ assert.throws(()=>serializeHydrationData({value:undefined}),/non-JSON value/);
+ assert.throws(()=>serializeHydrationData({value:Number.NaN}),/non-finite number/);
+ assert.throws(()=>serializeHydrationData({constructor:'bad'}),/forbidden key/);
+ const circular={};circular.self=circular;
+ assert.throws(()=>serializeHydrationData(circular),/circular references/);
+ assert.throws(()=>deserializeHydrationData('{"__proto__":{"polluted":true}}'),/forbidden key/);
+ assert.throws(()=>deserializeHydrationData('{broken'),/not valid JSON/);
+});

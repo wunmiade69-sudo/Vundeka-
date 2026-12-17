@@ -234,3 +234,73 @@ export function renderToString(tree, options = {}) {
 
 /** Alias emphasizing that the result is HTML markup, not a DOM node. */
 export const renderToStaticMarkup = renderToString;
+
+
+const HYDRATION_DATA_MAX_BYTES = 1_048_576;
+const HYDRATION_DATA_MAX_DEPTH = 64;
+const HYDRATION_DATA_MAX_NODES = 50_000;
+const FORBIDDEN_HYDRATION_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function validateHydrationData(value) {
+  const seen = new WeakSet(); let nodes = 0;
+  function visit(current, depth, path) {
+    nodes++;
+    if (nodes > HYDRATION_DATA_MAX_NODES) throw new RangeError('Hydration data exceeds the maximum of ' + HYDRATION_DATA_MAX_NODES + ' values.');
+    if (depth > HYDRATION_DATA_MAX_DEPTH) throw new RangeError('Hydration data exceeds the maximum nesting depth of ' + HYDRATION_DATA_MAX_DEPTH + '.');
+    if (current === null || typeof current === 'string' || typeof current === 'boolean') return;
+    if (typeof current === 'number') { if (!Number.isFinite(current)) throw new TypeError('Hydration data contains a non-finite number at ' + path + '.'); return; }
+    if (typeof current !== 'object') throw new TypeError('Hydration data contains a non-JSON value at ' + path + '.');
+    if (seen.has(current)) throw new TypeError('Hydration data cannot contain circular references at ' + path + '.');
+    seen.add(current);
+    if (Array.isArray(current)) {
+      for (let i=0;i<current.length;i++) {
+        if (!Object.hasOwn(current,i)) throw new TypeError('Hydration data cannot contain sparse arrays at ' + path + '[' + i + '].');
+        visit(current[i],depth+1,path+'['+i+']');
+      }
+    } else {
+      const prototype=Object.getPrototypeOf(current);
+      if (prototype!==Object.prototype && prototype!==null) throw new TypeError('Hydration data must contain only plain objects at ' + path + '.');
+      if (Object.getOwnPropertySymbols(current).length) throw new TypeError('Hydration data cannot contain symbol keys at ' + path + '.');
+      for (const key of Object.getOwnPropertyNames(current)) {
+        if (FORBIDDEN_HYDRATION_KEYS.has(key)) throw new TypeError('Hydration data contains a forbidden key at ' + path + '.');
+        const descriptor=Object.getOwnPropertyDescriptor(current,key);
+        if (!descriptor?.enumerable || !Object.hasOwn(descriptor,'value')) throw new TypeError('Hydration data cannot contain accessors or non-enumerable properties at ' + path + '.' + key + '.');
+        visit(descriptor.value,depth+1,path+'.'+key);
+      }
+    }
+    seen.delete(current);
+  }
+  visit(value,0,'$');
+}
+function hydrationByteLength(value) { return new TextEncoder().encode(value).length; }
+
+/** Serialize bounded JSON-compatible initial data for safe inline transfer. */
+export function serializeHydrationData(value) {
+  validateHydrationData(value);
+  const json=JSON.stringify(value);
+  if (hydrationByteLength(json)>HYDRATION_DATA_MAX_BYTES) throw new RangeError('Hydration data exceeds the 1 MiB serialized size limit.');
+  return json.replace(/[<>&\u2028\u2029]/g,character=>{
+    switch(character) {
+      case '<': return '\\u003c';
+      case '>': return '\\u003e';
+      case '&': return '\\u0026';
+      case '\u2028': return '\\u2028';
+      case '\u2029': return '\\u2029';
+      default: return character;
+    }
+  });
+}
+
+/** Parse and validate data produced by serializeHydrationData(). */
+export function deserializeHydrationData(serialized) {
+  if (typeof serialized!=='string') throw new TypeError('Serialized hydration data must be a string.');
+  if (hydrationByteLength(serialized)>HYDRATION_DATA_MAX_BYTES) throw new RangeError('Hydration data exceeds the 1 MiB serialized size limit.');
+  let value; try { value=JSON.parse(serialized); } catch { throw new TypeError('Serialized hydration data is not valid JSON.'); }
+  validateHydrationData(value); return value;
+}
+
+/** Render an application/json data block for client bootstrap. */
+export function renderHydrationScript(value,id='__vundeka_hydration') {
+  if (typeof id!=='string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id)) throw new TypeError('Hydration script id must be a valid HTML id.');
+  return '<script type="application/json" id="'+id+'">'+serializeHydrationData(value)+'</script>';
+}
