@@ -162,6 +162,7 @@ export function analyze(program) {
         minArgs: local.params.length,
         maxArgs: local.params.length,
         paramTypes: local.paramTypes || {},
+        paramNames: local.params,
         returns: local.inferredReturnType || local.returnType || null
       };
       return null;
@@ -251,8 +252,7 @@ export function analyze(program) {
       }
       if (signature?.paramTypes) {
         value.args.forEach((argument, index) => {
-          const parameter = signature.paramTypes[Object.keys(signature.paramTypes)[index]];
-          const expected = parameter || (isReference(value.callee) ? signature.paramTypes[functionDefinitions.get(value.callee.name)?.params[index]] : null);
+          const expected = signature.paramTypes[signature.paramNames?.[index]] || null;
           const actual = inferValueType(argument, new Map());
           if (expected && actual && expected !== actual) {
             add(`Argument ${index + 1} expects ${expected}, received ${actual}.`, value, 'VDKC0008');
