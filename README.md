@@ -451,3 +451,13 @@ The compiler, Node project compiler and CLI now have canonical editable source u
 - End-to-end regression tests cover lexer, parser, semantic, module resolver and CLI diagnostics.
 
 See [the compiler diagnostics integration contract](docs/COMPILER-DIAGNOSTICS-INTEGRATION-0.10.1-alpha.8.md).
+
+
+## 0.10.2-alpha.1 — Kernel-enforced build process limits
+
+- Linux builds automatically apply kernel process limits through `prlimit` when available; `--require-kernel-limits` fails closed where unavailable.
+- Limits cover per-process CPU time, virtual address space, individual file size, open descriptors and core dumps. Existing V8 heap, output-byte and wall-clock controls remain active.
+- The CLI reports whether kernel limits are active or why it has fallen back to runtime controls.
+- Regression tests inspect the worker's actual `/proc/self/limits` and test CPU-time termination.
+
+The address-space ceiling is not an RSS or cgroup memory quota, and the CPU-time cap is per process rather than an aggregate CPU-rate quota. Bubblewrap remains a separate optional sandbox. See [the kernel resource limits guide](docs/KERNEL-RESOURCE-LIMITS-0.10.2-alpha.1.md).
