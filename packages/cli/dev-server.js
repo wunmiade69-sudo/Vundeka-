@@ -33,6 +33,20 @@ channel.addEventListener('css-update', event => {
     link.href = url.href;
   }
 });
+channel.addEventListener('js-update', async event => {
+  const data = JSON.parse(event.data);
+  const hotApp = globalThis.__VUNDEKA_HMR_APP__;
+  if (!hotApp || typeof hotApp.update !== 'function') {
+    location.reload();
+    return;
+  }
+  try {
+    await hotApp.update(data.version);
+  } catch (error) {
+    console.error('Vundeka HMR update failed; reloading the page.', error);
+    location.reload();
+  }
+});
 channel.addEventListener('build-error', event => {
   const data = JSON.parse(event.data);
   showError(data.message || 'Build failed. Check the terminal for details.');
@@ -41,6 +55,27 @@ channel.addEventListener('build-ok', clearError);
 channel.addEventListener('error', () => {
   if (channel.readyState === EventSource.CLOSED) showError('The development server connection was closed.');
 });
+`;
+
+const HMR_BOOTSTRAP = `const applicationUrl = new URL('/app.js', import.meta.url);
+const initialUrl = new URL(applicationUrl);
+initialUrl.searchParams.set('__vundeka', '1');
+const initialModule = await import(initialUrl.href);
+
+globalThis.__VUNDEKA_HMR_APP__ = {
+  current: initialModule,
+  async update(version) {
+    const previous = this.current;
+    if (!previous || typeof previous.__paxiDispose !== 'function') {
+      location.reload();
+      return;
+    }
+    previous.__paxiDispose();
+    const updateUrl = new URL(applicationUrl);
+    updateUrl.searchParams.set('__vundeka', String(version));
+    this.current = await import(updateUrl.href);
+  }
+};
 `;
 
 const CONTENT_TYPES = new Map([
@@ -151,10 +186,19 @@ function sendEvent(clients, event, data) {
 }
 
 function injectClient(html) {
-  const script = '<script type="module" src="/__vundeka/client.js"></script>';
+  const appScript = /<script\\b[^>]*\\bsrc\\s*=\\s*(["'])(?:\\.\\/)?app\\.js(?:[?#][^"']*)?\\1[^>]*>\\s*<\\/script>/i;
+  const bootstrapTag = '<script type="module" src="/__vundeka/bootstrap.js"></script>';
+  const clientTag = '<script type="module" src="/__vundeka/client.js"></script>';
+
+  if (appScript.test(html)) html = html.replace(appScript, bootstrapTag);
+  else if (!html.includes('/__vundeka/bootstrap.js')) {
+    if (/<\\/body>/i.test(html)) html = html.replace(/<\\/body>/i, bootstrapTag + '\\n</body>');
+    else html += '\\n' + bootstrapTag;
+  }
+
   if (html.includes('/__vundeka/client.js')) return html;
-  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, script + '\n</body>');
-  return html + '\n' + script;
+  if (/<\\/body>/i.test(html)) return html.replace(/<\\/body>/i, clientTag + '\\n</body>');
+  return html + '\\n' + clientTag;
 }
 
 /**
@@ -215,11 +259,24 @@ export async function startDevServer({
 
     version += 1;
     sendEvent(clients, 'build-ok', { version });
-    const cssOnly = changedPaths.length > 0 &&
-      changedPaths.every(path => extname(path).toLowerCase() === '.css') &&
-      Boolean(result.bundle?.stylesheet);
-    if (cssOnly) sendEvent(clients, 'css-update', { version });
-    else sendEvent(clients, 'reload', { version });
+    const cssChanges = changedPaths.filter(path => extname(path).toLowerCase() === '.css');
+    const nonCssChanges = changedPaths.filter(path => extname(path).toLowerCase() !== '.css');
+    const moduleOnlyChanges = nonCssChanges.length > 0 && nonCssChanges.every(path => {
+      const fileName = path.split('/').pop();
+      return ['.vdk', '.paxi', '.js', '.mjs', '.json'].includes(extname(path).toLowerCase()) ||
+        ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'].includes(fileName);
+    });
+
+    if (cssChanges.length && result.bundle?.stylesheet) {
+      sendEvent(clients, 'css-update', { version });
+    }
+    if (!nonCssChanges.length) {
+      if (!cssChanges.length || !result.bundle?.stylesheet) sendEvent(clients, 'reload', { version });
+    } else if (moduleOnlyChanges && result.runtimeTarget === 'frontend') {
+      sendEvent(clients, 'js-update', { version });
+    } else {
+      sendEvent(clients, 'reload', { version });
+    }
     process.stdout.write(`[vundeka] built ${result.entry} (${version})\n`);
   }
 
@@ -288,6 +345,15 @@ export async function startDevServer({
           'X-Content-Type-Options': 'nosniff'
         });
         response.end(method === 'HEAD' ? undefined : HMR_CLIENT);
+        return;
+      }
+      if (requestUrl.pathname === '/__vundeka/bootstrap.js') {
+        response.writeHead(200, {
+          'Content-Type': 'text/javascript; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        response.end(method === 'HEAD' ? undefined : HMR_BOOTSTRAP);
         return;
       }
 
