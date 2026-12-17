@@ -223,11 +223,11 @@ class Parser {
     if (this.match('identifier', 'null')) return null;
     if (this.is('identifier')) {
       const token = this.take();
-      let value = { type: 'IdentifierReference', name: token.value, line: token.line, column: token.column };
+      let value = { type: 'IdentifierReference', name: token.value, line: token.line, column: token.column, startOffset: token.startOffset, endOffset: token.endOffset };
       while (true) {
         if (this.match('.')) {
           const property = this.expect('identifier', undefined, 'Expected a property name after .');
-          value = { type: 'MemberExpression', object: value, property: property.value, line: token.line, column: token.column };
+          value = { type: 'MemberExpression', object: value, property: property.value, line: token.line, column: token.column, startOffset: token.startOffset, endOffset: property.endOffset };
           continue;
         }
         if (this.match('(')) {
@@ -237,7 +237,7 @@ class Parser {
             if (!this.match(',')) break;
           }
           this.expect(')', undefined, 'Expected ) after function arguments');
-          value = { type: 'CallExpression', callee: value, args, line: token.line, column: token.column };
+          value = { type: 'CallExpression', callee: value, args, line: token.line, column: token.column, startOffset: token.startOffset, endOffset: this.tokens[this.current - 1]?.endOffset ?? token.endOffset };
           continue;
         }
         break;
