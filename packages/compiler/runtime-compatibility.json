@@ -4,7 +4,7 @@
   "targets": {
     "frontend": {
       "package": "@vundeka/frontend",
-      "version": "0.10.1-alpha.6",
+      "version": "0.10.1-alpha.7",
       "manifest": "frontend/package.json",
       "entry": "src/index.js",
       "stylesheet": "src/ui.css",

@@ -163,6 +163,59 @@ test("DOM renderer preserves focus and text selection by stable element ID", () 
   handle.dispose();
 });
 
+
+
+test("hydrate attaches Vundeka events and updates existing server markup in place", () => {
+  const { documentRef, createNode } = createFakeDocument();
+  const root = createNode();
+  const serverButton = createNode();
+  serverButton.nodeName = "BUTTON";
+  serverButton.setAttribute("id", "server-action");
+  serverButton.appendChild(documentRef.createTextNode("Server count: 2"));
+  root.appendChild(serverButton);
+
+  let clicks = 0;
+  const view = createDOMRenderer({ document: documentRef }).hydrate({
+    root,
+    props: { count: 2 },
+    component: ({ count }) => h("button", {
+      id: "server-action",
+      type: "button",
+      onClick: () => { clicks += 1; }
+    }, "Server count: " + count)
+  });
+
+  assert.equal(view.wasHydrated, true);
+  assert.equal(view.element, serverButton);
+  assert.equal(root.children[0], serverButton);
+  assert.equal(serverButton._events.get("click").size, 1);
+  [...serverButton._events.get("click")][0]({ type: "click", currentTarget: serverButton });
+  assert.equal(clicks, 1);
+
+  view.update({ count: 3 });
+  assert.equal(view.element, serverButton);
+  assert.equal(serverButton.textContent, "Server count: 3");
+  view.dispose();
+});
+
+test("hydrate safely replaces incompatible server markup", () => {
+  const { documentRef, createNode } = createFakeDocument();
+  const root = createNode();
+  const serverSection = createNode();
+  serverSection.nodeName = "SECTION";
+  root.appendChild(serverSection);
+
+  const view = createDOMRenderer({ document: documentRef }).hydrate({
+    root,
+    component: () => h("button", { id: "replacement" }, "Client view")
+  });
+  assert.equal(view.wasHydrated, false);
+  assert.notEqual(view.element, serverSection);
+  assert.equal(root.children[0], view.element);
+  assert.equal(view.element.textContent, "Client view");
+  view.dispose();
+});
+
 test("dispose removes only the renderer-owned element", () => {
   const { documentRef, createNode } = createFakeDocument();
   const root = createNode();

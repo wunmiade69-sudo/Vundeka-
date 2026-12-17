@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createAsyncComponent, createContext, ErrorBoundary, h,
+  renderToStaticMarkup, renderToString, useContext, useEffect, useMemo, useState
+} from '../src/index.js';
+
+test('SSR escapes content and attributes, serializes safe styles and omits handlers', () => {
+  const markup = renderToString(h('button', {
+    id: 'save',
+    className: 'primary',
+    title: 'A "quoted" title',
+    disabled: true,
+    onClick() { throw new Error('must not execute'); },
+    style: { backgroundColor: '#123456', marginTop: 4 }
+  }, '<Save & continue>'));
+  assert.match(markup, /^<button/);
+  assert.match(markup, /id="save"/);
+  assert.match(markup, /class="primary"/);
+  assert.match(markup, /title="A &quot;quoted&quot; title"/);
+  assert.match(markup, /disabled=""/);
+  assert.match(markup, /style="background-color:#123456;margin-top:4"/);
+  assert.match(markup, /&lt;Save &amp; continue&gt;/);
+  assert.doesNotMatch(markup, /onClick|must not execute/);
+});
+
+test('SSR renders function components with state and context without running effects', () => {
+  const Theme = createContext('light');
+  let effects = 0;
+
+  function ThemeLabel() {
+    const theme = useContext(Theme);
+    const label = useMemo(() => theme.toUpperCase(), [theme]);
+    const [count] = useState(3);
+    useEffect(() => {
+      effects += 1;
+    }, []);
+    return h('p', { className: theme }, label + ':' + count);
+  }
+
+  const markup = renderToString(h(Theme.Provider, { value: 'dark' }, h(ThemeLabel, {})));
+  assert.match(markup, /class="dark"/);
+  assert.match(markup, /DARK:3/);
+  assert.equal(effects, 0);
+});
+
+test('SSR renders fragments, stable keys and async loading fallbacks', () => {
+  let loaderCalls = 0;
+  const LazyPanel = createAsyncComponent(async () => {
+    loaderCalls += 1;
+    return { default: () => h('strong', {}, 'Loaded') };
+  }, { loading: h('p', {}, 'Loading report') });
+
+  const markup = renderToString(h('section', {},
+    h('span', { key: 'stable' }, 'Keyed'),
+    h(LazyPanel, {})
+  ));
+  assert.match(markup, /<span data-vdk-key="stable">Keyed<\/span>/);
+  assert.match(markup, /<p>Loading report<\/p>/);
+  assert.equal(loaderCalls, 0);
+});
+
+test('SSR error boundaries render fallbacks for descendant render failures', () => {
+  function BrokenPanel() {
+    throw new Error('panel unavailable');
+  }
+  const markup = renderToString(h(ErrorBoundary, {
+    fallback: ({ error }) => h('p', { role: 'alert' }, error.message)
+  }, h(BrokenPanel, {})));
+  assert.match(markup, /<p role="alert">panel unavailable<\/p>/);
+});
+
+test('SSR blocks unsafe URL schemes, raw HTML injection and unsafe CSS values', () => {
+  assert.throws(
+    () => renderToString(h('a', { href: 'javascript:alert(1)' }, 'open')),
+    /blocked href URL scheme/
+  );
+  assert.throws(
+    () => renderToString(h('div', { dangerouslySetInnerHTML: { __html: '<script>' } })),
+    /raw HTML injection/
+  );
+  assert.throws(
+    () => renderToString(h('div', { style: { backgroundImage: 'url(javascript:alert(1))' } })),
+    /unsafe CSS value/
+  );
+});
+
+test('SSR rejects raw DOM nodes, raw-text elements and children on void elements', () => {
+  assert.throws(() => renderToString(h('div', {}, { nodeType: 1 })), /caller-owned DOM nodes/);
+  assert.throws(() => renderToString(h('script', {}, 'alert(1)')), /raw-text element/);
+  assert.throws(() => renderToString(h('img', {}, 'not allowed')), /void element/);
+});
+
+test('renderToStaticMarkup is the same deterministic server renderer', () => {
+  const tree = h('main', {}, h('h1', {}, 'Vundeka'));
+  assert.equal(renderToStaticMarkup(tree), renderToString(tree));
+});

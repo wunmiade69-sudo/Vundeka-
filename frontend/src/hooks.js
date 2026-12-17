@@ -244,8 +244,9 @@ export function createComponentRuntime(options = {}) {
     return output;
   }
 
-  function commit() {
+  function commit(options = {}) {
     if (!pass) throw new Error("No component render is in progress");
+    const runEffects = options?.runEffects !== false;
     const completed = pass;
     pass = null;
 
@@ -262,6 +263,7 @@ export function createComponentRuntime(options = {}) {
       instance.mounted = true;
     }
     instances = completed.nextInstances;
+    if (!runEffects) return;
 
     for (const instance of instances.values()) {
       for (const slot of instance.hooks) {
