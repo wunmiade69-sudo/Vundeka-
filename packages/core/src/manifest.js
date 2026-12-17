@@ -47,6 +47,33 @@ export function validateManifest(value) {
       }
     }
 
+    if (value.resourceLimits != null) {
+      const limits = value.resourceLimits;
+      const allowed = {
+        maxSourceBytes: 16_777_216,
+        maxProjectSourceBytes: 134_217_728,
+        maxProjectModules: 4096,
+        maxDependencyDepth: 256
+      };
+      if (!limits || typeof limits !== 'object' || Array.isArray(limits)) {
+        errors.push('resourceLimits must be an object containing positive integer compiler resource limits');
+      } else {
+        for (const [name, value] of Object.entries(limits)) {
+          if (!Object.hasOwn(allowed, name)) {
+            errors.push(`resourceLimits.${name} is not a supported project resource limit`);
+          } else if (!Number.isSafeInteger(value) || value < 1 || value > allowed[name]) {
+            errors.push(`resourceLimits.${name} must be an integer between 1 and ${allowed[name]}`);
+          }
+        }
+        const maxSourceBytes = limits.maxSourceBytes ?? 1_048_576;
+        const maxProjectSourceBytes = limits.maxProjectSourceBytes ?? 10_485_760;
+        if (Number.isSafeInteger(maxSourceBytes) && Number.isSafeInteger(maxProjectSourceBytes) &&
+            maxProjectSourceBytes < maxSourceBytes) {
+          errors.push('resourceLimits.maxProjectSourceBytes must be greater than or equal to resourceLimits.maxSourceBytes');
+        }
+      }
+    }
+
     if (value.publicEnv != null) {
       if (!value.publicEnv || typeof value.publicEnv !== 'object' || Array.isArray(value.publicEnv)) {
         errors.push('publicEnv must be an object mapping public names to environment variable names');
