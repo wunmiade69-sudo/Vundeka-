@@ -324,9 +324,12 @@ class Parser {
   parseState() {
     const token = this.expect('identifier', 'state');
     const name = this.identifier('Expected a state variable name');
-    this.expect('=', undefined, 'Expected = after state variable name');
+    const annotation = this.match(':')
+      ? this.identifier('Expected a state type after :')
+      : null;
+    this.expect('=', undefined, 'Expected = after state name or type annotation');
     const initial = this.parseValue();
-    return { type: 'StateDeclaration', name, initial, line: token.line, column: token.column };
+    return { type: 'StateDeclaration', name, annotation, initial, line: token.line, column: token.column };
   }
 
   parsePage() {
