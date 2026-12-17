@@ -56,7 +56,7 @@ app Broken { page Home { text("unfinished") } }`;
   assert.equal(item.code, 'PAXI1002');
   assert.equal(item.diagnosticCode, 'VDKC0002');
   assert.equal(item.diagnostic.code, 'VDKC0002');
-  assert.equal(item.file, undefined);
+  assert.equal(item.file, 'src/parser-error.vdk');
   assert.equal(item.diagnostic.source.name, 'src/parser-error.vdk');
   assert.ok(item.diagnostic.range.start <= source.length);
   assert.ok(item.diagnostic.range.end <= source.length);
