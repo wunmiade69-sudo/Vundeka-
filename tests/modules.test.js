@@ -167,9 +167,9 @@ test('CLI reads the vundeka.json entry when check is run without a source argume
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Vundeka check passed: src\/main.vdk/);
 
-  const build = spawnSync(process.execPath, [cli, 'build', '--out', 'dist/main.js'], { cwd: root, encoding: 'utf8' });
+  const build = spawnSync(process.execPath, [cli, 'build', '--out', 'dist'], { cwd: root, encoding: 'utf8' });
   assert.equal(build.status, 0, build.stderr);
-  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/main.js')], { encoding: 'utf8' });
+  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/src/main.js')], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
 });
 
@@ -393,18 +393,18 @@ const apiUrl = getPublicEnv("API_BASE_URL")
 app ConfigDemo { page Home { text(apiUrl) } }`);
   await write(root, '.env.production', 'VUNDEKA_API_BASE_URL=https://api.example.test\nSUPABASE_PUBLISHABLE_KEY=sb_publishable_example\nDATABASE_PASSWORD=never-emit-this\n');
   const cli = resolve(dirname(new URL(import.meta.url).pathname), '../packages/cli/index.mjs');
-  const build = spawnSync(process.execPath, [cli, 'build', '--out', 'dist/main.js', '--vundeka-env-file', '.env.production'], { cwd: root, encoding: 'utf8' });
+  const build = spawnSync(process.execPath, [cli, 'build', '--out', 'dist', '--vundeka-env-file', '.env.production'], { cwd: root, encoding: 'utf8' });
   assert.equal(build.status, 0, build.stderr);
   assert.match(build.stdout, /allow-listed public config value/);
   const { readFile } = await import('node:fs/promises');
-  const output = await readFile(join(root, 'dist/main.js'), 'utf8');
-  const config = await readFile(join(root, 'dist/vundeka.config.js'), 'utf8');
+  const output = await readFile(join(root, 'dist/src/main.js'), 'utf8');
+  const config = await readFile(join(root, 'dist/src/vundeka.config.js'), 'utf8');
   assert.match(output, /import "\.\/vundeka\.config\.js"/);
-  assert.match(output, /from "\/packages\/config\/index\.js"/);
+  assert.match(output, /from "\.\.\/packages\/config\/index\.js"/);
   assert.match(config, /https:\/\/api\.example\.test/);
   assert.match(config, /sb_publishable_example/);
   assert.doesNotMatch(config, /never-emit-this|DATABASE_PASSWORD/);
-  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/main.js')], { encoding: 'utf8' });
+  const syntax = spawnSync(process.execPath, ['--check', join(root, 'dist/src/main.js')], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
 });
 

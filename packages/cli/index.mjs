@@ -163,6 +163,9 @@ async function main() {
       process.exitCode = 1;
       return;
     }
+    if (result.publicConfigCount) {
+      console.log(`Emitted ${result.publicConfigCount} allow-listed public config value(s) -> ${result.outputDir}/src/vundeka.config.js`);
+    }
     console.log(`Built ${input} -> ${result.outputDir} (${result.files} files, ${result.runtimeTarget} runtime, compiler ${result.compilerVersion}).`);
     return;
   }

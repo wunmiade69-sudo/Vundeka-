@@ -327,7 +327,8 @@ export async function buildProject({ cwd = process.cwd(), input, outputDir = 'di
       runtimeTarget,
       files: generatedFiles.length,
       compilerVersion: compatibility.compilerVersion,
-      runtime: compatibility.runtime
+      runtime: compatibility.runtime,
+      publicConfigCount: Object.keys(publicEnv).length
     };
   } catch (error) {
     await rm(stageRoot, { recursive: true, force: true });
