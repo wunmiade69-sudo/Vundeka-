@@ -6,6 +6,7 @@ on:
       - main
       - milestone/vundeka-0.10.1.7-compiler-source-restoration
       - milestone/vundeka-0.10.1.8-diagnostics-integration
+      - milestone/vundeka-0.10.1.9-compiler-recovery
     paths:
       - "packages/**"
       - "examples/**"
