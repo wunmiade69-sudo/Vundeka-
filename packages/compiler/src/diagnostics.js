@@ -22,20 +22,20 @@ export const CompilerDiagnosticCode = Object.freeze({
 const DUPLICATE_CODES = new Set([
   "PAXI1004", "PAXI2003", "PAXI2004", "PAXI2026", "PAXI2045",
   "PAXI2061", "PAXI2062", "PAXI2080", "PAXI2082", "PAXI2085",
-  "PAXI3007", "PAXI3008", "PAXI3010"
+  "PAXI3007", "PAXI3008", "PAXI3010", "PAXI3012"
 ]);
 const COMPONENT_CODES = new Set([
-  "PAXI2001", "PAXI2005", "PAXI2007", "PAXI2008", "PAXI2060",
-  "PAXI2065", "PAXI2066", "PAXI2067"
+  "PAXI2001", "PAXI2005", "PAXI2007", "PAXI2008", "PAXI2014",
+  "PAXI2052", "PAXI2053", "PAXI2060", "PAXI2065", "PAXI2066", "PAXI2067"
 ]);
 const CONTROL_FLOW_CODES = new Set([
-  "PAXI2002", "PAXI2014", "PAXI2015", "PAXI2016", "PAXI2039",
-  "PAXI2040", "PAXI2046", "PAXI2048", "PAXI2052", "PAXI2053",
+  "PAXI2002", "PAXI2015", "PAXI2039",
+  "PAXI2040", "PAXI2046", "PAXI2048",
   "PAXI2054", "PAXI2055", "PAXI2056", "PAXI2057", "PAXI2058",
   "PAXI2063", "PAXI2064", "PAXI2069", "PAXI2070"
 ]);
 const TYPE_CODES = new Set([
-  "PAXI2013", "PAXI2018", "PAXI2019", "PAXI2020", "PAXI2021",
+  "PAXI2013", "PAXI2016", "PAXI2018", "PAXI2019", "PAXI2020", "PAXI2021",
   "PAXI2022", "PAXI2023", "PAXI2024", "PAXI2031", "PAXI2033",
   "PAXI2034", "PAXI2035", "PAXI2036", "PAXI2037", "PAXI2038",
   "PAXI2041", "PAXI2047", "PAXI2049", "PAXI2050", "PAXI2051",
@@ -47,9 +47,10 @@ export function mapLegacyDiagnosticCode(legacyCode) {
   if (code === "PAXI1001") return CompilerDiagnosticCode.UNEXPECTED_TOKEN;
   if (code === "PAXI1002" || code === "PAXI1010") return CompilerDiagnosticCode.EXPECTED_TOKEN;
   if (code === "PAXI1003") return CompilerDiagnosticCode.INVALID_EXPRESSION;
-  if (code === "PAXI2028") return CompilerDiagnosticCode.UNKNOWN_IDENTIFIER;
+  if (code === "PAXI2028" || code === "PAXI2086") return CompilerDiagnosticCode.UNKNOWN_IDENTIFIER;
   if (DUPLICATE_CODES.has(code)) return CompilerDiagnosticCode.DUPLICATE_DECLARATION;
-  if (code === "PAXI3011") return CompilerDiagnosticCode.MISSING_EXPORT;
+  if (code === "PAXI3011" || code === "PAXI2088") return CompilerDiagnosticCode.MISSING_EXPORT;
+  if (code === "PAXI3013" || code === "PAXI3016") return CompilerDiagnosticCode.INVALID_EXPRESSION;
   if (code.startsWith("PAXI30")) return CompilerDiagnosticCode.UNRESOLVED_MODULE;
   if (code.startsWith("PAXI9")) return CompilerDiagnosticCode.INTERNAL_COMPILER_ERROR;
   if (COMPONENT_CODES.has(code)) return CompilerDiagnosticCode.INVALID_COMPONENT;
