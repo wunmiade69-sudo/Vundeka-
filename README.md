@@ -2,6 +2,10 @@
 
 Vundeka is an independent programming-language and frontend ecosystem prototype. The active milestone is 0.10.0-alpha.1: compiled .vdk applications now target the source-first frontend runtime by default, while .paxi compatibility is preserved. The repository also keeps a reproducible historical compiler source chain and independent registry infrastructure.
 
+## Compiler source milestone — 0.10.1-alpha.9
+
+The compiler source track adds recoverable parser diagnostics while keeping the legacy `parse()` and `parseModule()` APIs fail-fast. The new `parseWithDiagnostics()` and `parseModuleWithDiagnostics()` APIs report multiple syntax errors, retain later valid top-level declarations, and allow semantic analysis to continue on the recovered AST. Compilation remains unsuccessful and emits no code whenever syntax errors were recovered. See the [Compiler Recovery milestone notes](docs/COMPILER-RECOVERY-0.10.1-alpha.9.md).
+
 ## Current source version
 
 **Vundeka 0.8.5-alpha.1**
