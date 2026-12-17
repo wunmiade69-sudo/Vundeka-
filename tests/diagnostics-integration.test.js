@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compile } from '../packages/compiler/index.js';
+import { compileProject } from '../packages/compiler/node.js';
+
+const cli = resolve(dirname(fileURLToPath(import.meta.url)), '../packages/cli/index.mjs');
+
+async function project(t) {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-diagnostics-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'src/components'), { recursive: true });
+  return root;
+}
+
+async function write(root, file, content) {
+  const target = join(root, file);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, content);
+  return target;
+}
+
+const validImport = 'import UI from "vundeka/ui"';
+
+test('lexer errors include a stable VDKC code, legacy code and exact source span', () => {
+  const source = `${validImport}
+app Broken { page Home { text("before") @ } }`;
+  const result = compile(source, { fileName: 'src/main.vdk' });
+  assert.equal(result.success, false);
+
+  const item = result.diagnostics[0];
+  assert.equal(item.code, 'PAXI1001');
+  assert.equal(item.legacyCode, 'PAXI1001');
+  assert.equal(item.diagnosticCode, 'VDKC0001');
+  assert.equal(item.diagnostic.code, 'VDKC0001');
+  assert.equal(item.diagnostic.source.name, 'src/main.vdk');
+  assert.equal(source.slice(item.diagnostic.range.start, item.diagnostic.range.end), '@');
+  assert.deepEqual(item.diagnostic.location.start, {
+    offset: source.indexOf('@'),
+    line: 2,
+    column: source.split('\n')[1].indexOf('@') + 1
+  });
+});
+
+test('parser errors use the expected-token diagnostic and preserve legacy syntax codes', () => {
+  const source = `${validImport}
+app Broken { page Home { text("unfinished") } }`;
+  const result = compile(source, { fileName: 'src/parser-error.vdk' });
+  assert.equal(result.success, false);
+
+  const item = result.diagnostics[0];
+  assert.equal(item.code, 'PAXI1002');
+  assert.equal(item.diagnosticCode, 'VDKC0002');
+  assert.equal(item.diagnostic.code, 'VDKC0002');
+  assert.equal(item.file, undefined);
+  assert.equal(item.diagnostic.source.name, 'src/parser-error.vdk');
+  assert.ok(item.diagnostic.range.start <= source.length);
+  assert.ok(item.diagnostic.range.end <= source.length);
+});
+
+test('semantic unknown-identifier diagnostics point at the unknown identifier', () => {
+  const source = `${validImport}
+app Broken { page Home { text(customerNmae) } }`;
+  const result = compile(source, { fileName: 'src/semantic-error.vdk' });
+  assert.equal(result.success, false);
+
+  const item = result.diagnostics.find(diagnostic => diagnostic.legacyCode === 'PAXI2028');
+  assert.ok(item, JSON.stringify(result.diagnostics));
+  assert.equal(item.code, 'PAXI2028');
+  assert.equal(item.diagnosticCode, 'VDKC0004');
+  assert.equal(item.diagnostic.code, 'VDKC0004');
+  assert.equal(item.file, 'src/semantic-error.vdk');
+  assert.equal(source.slice(item.diagnostic.range.start, item.diagnostic.range.end), 'customerNmae');
+  assert.equal(item.diagnostic.location.start.line, 2);
+});
+
+test('duplicate declaration diagnostics map to VDKC0005', () => {
+  const source = `${validImport}
+app Duplicate {
+  state count = 0
+  state count = 1
+  page Home { text("duplicate state") }
+}`;
+  const result = compile(source, { fileName: 'src/duplicate.vdk' });
+  const item = result.diagnostics.find(diagnostic => diagnostic.legacyCode === 'PAXI2026');
+  assert.ok(item, JSON.stringify(result.diagnostics));
+  assert.equal(item.diagnosticCode, 'VDKC0005');
+  assert.equal(item.diagnostic.code, 'VDKC0005');
+  assert.equal(item.diagnostic.source.name, 'src/duplicate.vdk');
+});
+
+test('module resolution and missing export failures use dedicated stable diagnostic codes', async t => {
+  const root = await project(t);
+  const missingModule = await write(root, 'src/main.vdk', `${validImport}
+import { Card } from "./components/missing.vdk"
+app MissingModule { page Home { text("missing") } }
+`);
+  const missingModuleResult = await compileProject(missingModule, { rootDir: root });
+  const unresolved = missingModuleResult.diagnostics[0];
+  assert.equal(unresolved.code, 'PAXI3005');
+  assert.equal(unresolved.diagnosticCode, 'VDKC0006');
+  assert.equal(unresolved.diagnostic.code, 'VDKC0006');
+  assert.equal(unresolved.file, 'src/main.vdk');
+  assert.equal(unresolved.diagnostic.source.name, 'src/main.vdk');
+
+  await write(root, 'src/components/private.vdk', 'component Card() { card { text("private") } }');
+  const missingExport = await write(root, 'src/missing-export.vdk', `${validImport}
+import { Card } from "./components/private.vdk"
+app MissingExport { page Home { text("missing export") } }
+`);
+  const missingExportResult = await compileProject(missingExport, { rootDir: root });
+  const missing = missingExportResult.diagnostics[0];
+  assert.equal(missing.code, 'PAXI3011');
+  assert.equal(missing.diagnosticCode, 'VDKC0007');
+  assert.equal(missing.diagnostic.code, 'VDKC0007');
+  assert.equal(missing.file, 'src/missing-export.vdk');
+  assert.equal(missing.diagnostic.source.name, 'src/missing-export.vdk');
+});
+
+test('CLI renders stable VDKC codes, source excerpts, carets and legacy codes', async t => {
+  const root = await project(t);
+  await write(root, 'src/main.vdk', `${validImport}
+app Broken { page Home { text(missingValue) } }
+`);
+  const result = spawnSync(process.execPath, [cli, 'check', 'src/main.vdk'], {
+    cwd: root,
+    encoding: 'utf8'
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /error\[VDKC0004\]/);
+  assert.match(result.stderr, /src\/main\.vdk:2:/);
+  assert.match(result.stderr, /text\(missingValue\)/);
+  assert.match(result.stderr, /\^/);
+  assert.match(result.stderr, /legacy code: PAXI2028/);
+});
