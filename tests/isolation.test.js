@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runNodeWorker } from '../packages/cli/isolate.js';
 
 async function workerFile(t, source) {
@@ -54,4 +55,26 @@ test('invalid worker limits are rejected before process creation', async t => {
     runNodeWorker({ workerPath, timeoutMs: 999_999 }),
     /timeoutMs must be an integer between 1 and 300000/
   );
+});
+test('timeout terminates descendants in the build worker process group', async t => {
+  const directory = await mkdtemp(resolve(tmpdir(), 'vundeka-worker-group-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workerPath = resolve(directory, 'worker.mjs');
+  const markerPath = resolve(directory, 'child-survived.txt');
+  const markerUrl = pathToFileURL(markerPath).href;
+  await writeFile(workerPath, `
+    import { spawn } from 'node:child_process';
+    const marker = ${JSON.stringify(markerUrl)};
+    spawn(process.execPath, ['--input-type=module', '-e',
+      \`setTimeout(async () => { const fs = await import('node:fs/promises'); await fs.writeFile(new URL(\${JSON.stringify(marker)}, import.meta.url), 'survived'); }, 900); setInterval(() => {}, 1000);\`
+    ], { stdio: 'ignore' });
+    setInterval(() => {}, 1000);
+  `);
+
+  await assert.rejects(
+    runNodeWorker({ workerPath, timeoutMs: 250, memoryMb: 256, maxOutputBytes: 2048 }),
+    /wall-clock limit and was terminated/
+  );
+  await new Promise(resolvePromise => setTimeout(resolvePromise, 1100));
+  await assert.rejects(stat(markerPath), { code: 'ENOENT' });
 });
