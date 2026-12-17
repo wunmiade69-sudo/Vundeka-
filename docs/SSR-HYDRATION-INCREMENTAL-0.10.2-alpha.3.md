@@ -1,4 +1,4 @@
-# Vundeka 0.10.2-alpha.3 — SSR, Hydration and Incremental Parsing
+# Vundeka 0.10.2-alpha.4 — SSR, Hydration and Incremental Parsing
 
 ## Server rendering
 The synchronous `renderToString(vnode)` API remains the HTML renderer. It escapes text and attributes, omits event handlers, avoids running effects and rejects unsafe URL/CSS/raw-HTML inputs. HTTP request handling, routing, streaming and server data loading remain responsibilities of the host server.
@@ -40,3 +40,10 @@ Hydration now reports text, attribute, missing-child, unexpected-child and node-
 ### Whole-program cache behavior
 
 The compiler cache stores only successful generated output and diagnostics, never a mutable AST. Cache entries are bounded to 32 MiB, project-local, content-addressed, versioned and atomically written. A cache miss always runs the normal compiler and remains authoritative. Cache corruption, stale ABI, unsupported serialization or oversized entries fall back to a normal compile. `incremental.programCacheHits` and `incremental.programCacheMisses` expose this stage separately from parser-cache counters. Module-level analysis and code-generation reuse remains the next incremental compiler stage.
+
+
+## Dependency-aware incremental compilation and per-module code generation
+
+Each resolved local Vundeka module now has a content-addressed generated-declaration artifact. Its fingerprint includes linked declarations, compiler ABI and code-generation options, plus recursively computed fingerprints for local dependencies. A changed module invalidates its own artifact and its transitive dependants; unrelated module artifacts remain reusable. The entry application and page table remain project-level output. Semantic analysis and linking still run against the complete current graph on a whole-program cache miss.
+
+Artifacts are project-local, bounded, validated and atomically written. Corrupt or stale entries fall back to normal generation. `incremental.moduleCodegenHits` and `incremental.moduleCodegenMisses` expose reuse. Regression tests verify dependency invalidation and exact equality with a cache-free clean build. HMR remains application-entry replacement, not component-level replacement.
