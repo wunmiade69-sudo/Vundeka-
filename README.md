@@ -10,6 +10,10 @@ The compiler source track adds recoverable parser diagnostics while keeping the 
 
 Fine-grained recovery now continues inside nested component child lists and malformed event handlers instead of discarding their enclosing UI tree. The new tolerant `tokenizeWithDiagnostics()` API recovers from unsupported characters and malformed Unicode escapes while the existing `tokenize()`, `parse()` and `parseModule()` APIs remain fail-fast. Compiler diagnostics can include targeted keyword and delimiter suggestions. See the [Fine-Grained Compiler Recovery notes](docs/FINE-GRAINED-COMPILER-RECOVERY-0.10.1-alpha.10.md).
 
+## Compiler source milestone — 0.10.1-alpha.11
+
+Compiler recovery now supports a shared, configurable diagnostic budget. The tolerant lexer and parser default to 100 diagnostics, accept limits from 1 to 10,000, and emit `VDKC0011` when additional diagnostics are suppressed. Lexical and syntax errors share the same budget, recovered ASTs and semantic analysis remain available, and legacy fail-fast APIs are unchanged. See the [Diagnostic Budget milestone notes](docs/DIAGNOSTIC-BUDGETS-0.10.1-alpha.11.md).
+
 ## Current source version
 
 **Vundeka 0.8.5-alpha.1**

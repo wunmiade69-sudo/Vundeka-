@@ -330,3 +330,61 @@ test('parser suggestions identify common keyword typos and missing delimiters', 
   const delimiter = compile(delimiterSource);
   assert.ok(delimiter.diagnostics.some(item => item.help?.includes('Add the missing')));
 });
+
+
+test('tolerant lexer enforces a configurable diagnostic budget and signals truncation', () => {
+  const result = tokenizeWithDiagnostics('@ @ @ @', { maxDiagnostics: 2 });
+
+  assert.equal(result.diagnostics.length, 2);
+  assert.equal(result.diagnosticsTruncated, true);
+  assert.equal(result.tokens.at(-1).type, 'eof');
+  assert.throws(() => tokenizeWithDiagnostics('@', { maxDiagnostics: 0 }), /maxDiagnostics/);
+  assert.throws(() => tokenizeWithDiagnostics('@', { maxDiagnostics: 10001 }), /maxDiagnostics/);
+});
+
+test('parser shares one diagnostic budget across lexical and syntax recovery', () => {
+  const source = `@@
+${validImport}
+app BoundedDiagnostics {
+  page Broken { text(, "syntax error") }
+  page Good { text("still recovered") }
+}`;
+  const parsed = parseWithDiagnostics(source, { fileName: 'src/bounded.vdk', maxDiagnostics: 2 });
+
+  assert.equal(parsed.success, false);
+  assert.deepEqual(parsed.ast.app.pages.map(page => page.name), ['Broken', 'Good']);
+  assert.equal(parsed.diagnostics.filter(item => item.severity === 'error').length, 2);
+  const summary = parsed.diagnostics.filter(item => item.diagnosticCode === 'VDKC0011');
+  assert.equal(summary.length, 1);
+  assert.equal(summary[0].severity, 'warning');
+  assert.match(summary[0].message, /maxDiagnostics \(2\)/);
+  assert.equal(parsed.diagnostics.length, 3);
+});
+
+test('project compilation forwards the diagnostic budget to the entry source', async t => {
+  const root = await project(t);
+  await write(root, 'src/main.vdk', `@
+${validImport}
+app ProjectBudget {
+  page Broken { text(, "syntax error") }
+  page Good { text("retained") }
+}`);
+  const entry = join(root, 'src/main.vdk');
+  const result = await compileProject(entry, { rootDir: root, maxDiagnostics: 1 });
+
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.deepEqual(result.ast.app.pages.map(page => page.name), ['Broken', 'Good']);
+  assert.equal(result.diagnostics.filter(item => item.severity === 'error').length, 1);
+  assert.equal(result.diagnostics.filter(item => item.diagnosticCode === 'VDKC0011').length, 1);
+});
+
+test('diagnostic budgets do not add a truncation warning when all errors fit', () => {
+  const source = `${validImport}
+app WithinBudget { page Home { text(, "one error") } }`;
+  const parsed = parseWithDiagnostics(source, { maxDiagnostics: 2 });
+
+  assert.equal(parsed.success, false);
+  assert.equal(parsed.diagnostics.filter(item => item.severity === 'error').length, 1);
+  assert.equal(parsed.diagnostics.some(item => item.diagnosticCode === 'VDKC0011'), false);
+});

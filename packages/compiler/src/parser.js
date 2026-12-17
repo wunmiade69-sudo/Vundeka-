@@ -1,7 +1,72 @@
 import { tokenize, tokenizeWithDiagnostics, VundekaSyntaxError } from './lexer.js';
-import { normalizeCompilerError } from './diagnostics.js';
+import { CompilerDiagnosticCode, createCompilerDiagnostic, normalizeCompilerError } from './diagnostics.js';
 
 const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
+const DEFAULT_MAX_DIAGNOSTICS = 100;
+const MAX_DIAGNOSTICS_LIMIT = 10000;
+
+function resolveDiagnosticLimit(options = {}) {
+  const limit = options?.maxDiagnostics ?? DEFAULT_MAX_DIAGNOSTICS;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DIAGNOSTICS_LIMIT) {
+    throw new RangeError(`maxDiagnostics must be an integer between 1 and ${MAX_DIAGNOSTICS_LIMIT}`);
+  }
+  return limit;
+}
+
+function finalizeRecoveryResult(parser, ast, error, maxDiagnostics, source, options = {}) {
+  const diagnostics = [...(parser?.diagnostics || [])];
+  let truncated = parser?.diagnosticsTruncated === true;
+
+  if (error) {
+    if (diagnostics.length < maxDiagnostics) {
+      diagnostics.push(normalizeCompilerError(error, {
+        file: options?.fileName || options?.sourceName,
+        sourceText: source
+      }));
+    } else {
+      truncated = true;
+    }
+  }
+
+  if (truncated) {
+    diagnostics.push(createCompilerDiagnostic({
+      code: CompilerDiagnosticCode.DIAGNOSTIC_LIMIT_REACHED,
+      severity: 'warning',
+      message: `Additional diagnostics were suppressed after reaching maxDiagnostics (${maxDiagnostics}). Increase this option to see more compiler errors.`
+    }));
+  }
+
+  return {
+    ast,
+    diagnostics,
+    success: !diagnostics.some(item => item.severity === 'error')
+  };
+}
+
+function parseWithRecovery(source, options = {}, allowModule = false) {
+  const maxDiagnostics = resolveDiagnosticLimit(options);
+  let parser = null;
+
+  try {
+    const lexed = tokenizeWithDiagnostics(source, { maxDiagnostics });
+    const fileName = options?.fileName || options?.sourceName || null;
+    const lexicalDiagnostics = lexed.diagnostics.map(item => normalizeCompilerError(item, {
+      file: fileName,
+      sourceText: source
+    }));
+    parser = new Parser(lexed.tokens, source, {
+      recover: true,
+      fileName,
+      maxDiagnostics,
+      diagnostics: lexicalDiagnostics,
+      diagnosticsTruncated: lexed.diagnosticsTruncated
+    });
+    const ast = parser.parseProgram({ allowModule });
+    return finalizeRecoveryResult(parser, ast, null, maxDiagnostics, source, options);
+  } catch (error) {
+    return finalizeRecoveryResult(parser, null, error, maxDiagnostics, source, options);
+  }
+}
 
 function editDistance(left, right) {
   const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
@@ -28,7 +93,9 @@ class Parser {
     this.current = 0;
     this.recover = options.recover === true;
     this.fileName = options.fileName || options.sourceName || null;
-    this.diagnostics = [];
+    this.maxDiagnostics = resolveDiagnosticLimit(options);
+    this.diagnostics = Array.isArray(options.diagnostics) ? [...options.diagnostics] : [];
+    this.diagnosticsTruncated = options.diagnosticsTruncated === true;
   }
   syntaxError(message, token, code, details = {}) {
     const error = new VundekaSyntaxError(message, token, code, this.source);
@@ -64,6 +131,10 @@ class Parser {
   identifier(message) { return this.expect('identifier', undefined, message || 'Expected an identifier').value; }
 
   recordRecovery(error) {
+    if (this.diagnostics.length >= this.maxDiagnostics) {
+      this.diagnosticsTruncated = true;
+      return;
+    }
     this.diagnostics.push(normalizeCompilerError(error, {
       file: this.fileName,
       sourceText: this.source
@@ -467,51 +538,13 @@ export function parse(source) { return new Parser(tokenize(source), source).pars
 export function parseModule(source) { return new Parser(tokenize(source), source).parseProgram({ allowModule: true }); }
 
 /**
- * Parse as much valid top-level source as possible and collect syntax
- * diagnostics. The legacy parse() API intentionally remains fail-fast.
+ * Parse as much valid source as possible while collecting a bounded set of
+ * diagnostics. Legacy parse() and parseModule() remain fail-fast.
  */
 export function parseWithDiagnostics(source, options = {}) {
-  let parser;
-  try {
-    const lexed = tokenizeWithDiagnostics(source);
-    parser = new Parser(lexed.tokens, source, {
-      recover: true,
-      fileName: options.fileName || options.sourceName
-    });
-    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
-      file: options.fileName || options.sourceName,
-      sourceText: source
-    })));
-    const ast = parser.parseProgram();
-    return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
-  } catch (error) {
-    const diagnostics = [...(parser?.diagnostics || []), normalizeCompilerError(error, {
-      file: options.fileName || options.sourceName,
-      sourceText: source
-    })];
-    return { ast: null, diagnostics, success: false };
-  }
+  return parseWithRecovery(source, options, false);
 }
 
 export function parseModuleWithDiagnostics(source, options = {}) {
-  let parser;
-  try {
-    const lexed = tokenizeWithDiagnostics(source);
-    parser = new Parser(lexed.tokens, source, {
-      recover: true,
-      fileName: options.fileName || options.sourceName
-    });
-    parser.diagnostics.push(...lexed.diagnostics.map(item => normalizeCompilerError(item, {
-      file: options.fileName || options.sourceName,
-      sourceText: source
-    })));
-    const ast = parser.parseProgram({ allowModule: true });
-    return { ast, diagnostics: parser.diagnostics, success: parser.diagnostics.length === 0 };
-  } catch (error) {
-    const diagnostics = [...(parser?.diagnostics || []), normalizeCompilerError(error, {
-      file: options.fileName || options.sourceName,
-      sourceText: source
-    })];
-    return { ast: null, diagnostics, success: false };
-  }
+  return parseWithRecovery(source, options, true);
 }

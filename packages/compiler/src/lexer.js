@@ -29,10 +29,23 @@ export class VundekaSyntaxError extends Error {
   }
 }
 
-function tokenizeInternal(source, recover) {
+const DEFAULT_MAX_DIAGNOSTICS = 100;
+const MAX_DIAGNOSTICS_LIMIT = 10000;
+
+function resolveDiagnosticLimit(options = {}) {
+  const limit = options?.maxDiagnostics ?? DEFAULT_MAX_DIAGNOSTICS;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DIAGNOSTICS_LIMIT) {
+    throw new RangeError(`maxDiagnostics must be an integer between 1 and ${MAX_DIAGNOSTICS_LIMIT}`);
+  }
+  return limit;
+}
+
+function tokenizeInternal(source, recover, options = {}) {
   if (typeof source !== 'string') throw new TypeError('Vundeka source must be a string');
+  const maxDiagnostics = recover ? resolveDiagnosticLimit(options) : DEFAULT_MAX_DIAGNOSTICS;
   const tokens = [];
   const diagnostics = [];
+  let diagnosticsTruncated = false;
   let index = 0;
   let line = 1;
   let column = 1;
@@ -46,6 +59,10 @@ function tokenizeInternal(source, recover) {
   const push = (type, value, startLine, startColumn, startOffset) =>
     tokens.push({ type, value, line: startLine, column: startColumn, startOffset, endOffset: index });
   const report = (message, token) => {
+    if (recover && diagnostics.length >= maxDiagnostics) {
+      diagnosticsTruncated = true;
+      return;
+    }
     const error = new VundekaSyntaxError(message, token, 'PAXI1001', source);
     if (!recover) throw error;
     diagnostics.push(createCompilerDiagnostic({
@@ -155,7 +172,7 @@ function tokenizeInternal(source, recover) {
   }
 
   tokens.push({ type: 'eof', value: '', line, column, startOffset: index, endOffset: index });
-  return { tokens, diagnostics };
+  return { tokens, diagnostics, diagnosticsTruncated };
 }
 
 /** Strict tokenizer retained for callers that rely on fail-fast behavior. */
@@ -168,8 +185,8 @@ export function tokenize(source) {
  * malformed escapes are diagnosed and skipped/replaced so later tokens can
  * still be parsed. Unterminated comments/strings are reported at end of input.
  */
-export function tokenizeWithDiagnostics(source) {
-  return tokenizeInternal(source, true);
+export function tokenizeWithDiagnostics(source, options = {}) {
+  return tokenizeInternal(source, true, options);
 }
 
 // Compatibility export for projects created with the earlier PAXI prototype.
