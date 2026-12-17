@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { compileProject } from '../compiler/node.js';
 import { formatCompilerDiagnostic } from '../compiler/index.js';
 import { validateManifest } from '../core/src/manifest.js';
-import { createPublicConfigModule, isUnsafePublicEnvName, readProjectEnvFile } from '../config/env-file.js';
+import { buildProject } from './build.js';
 import { addLocalPackage, createVundekaPackage, installPackages, listPackages, removePackage, verifyPackages } from '../manager/index.js';
 
 const [command, ...args] = process.argv.slice(2);
@@ -19,8 +19,8 @@ Commands:
   list                                          List locked direct and transitive packages
   verify                                        Verify installed package integrity against the lockfile
   check [file.vdk|file.paxi]                    Validate source and package imports
-  build [file.vdk|file.paxi] [--out path]       Compile the project module graph
-        [--vundeka-env-file path]               Load allow-listed public build values
+  build [file.vdk|file.paxi] [--out directory]  Create a static-host-ready production build
+        [--vundeka-env-file path]                Load allow-listed public build values
 
 The alpha package manager installs only local file: Vundeka source packages.
 It does not download npm packages, run lifecycle scripts, or execute package code.
@@ -143,31 +143,30 @@ async function main() {
       if (!manifest) throw new Error(`Usage: vundeka ${command} <file.vdk|file.paxi>${command === 'build' ? ' [--out path] [--vundeka-env-file path]' : ''} (or provide vundeka.json with an entry)`);
       input = manifest.entry;
     }
-    const sourcePath = resolve(cwd, input);
-    const result = await compileProject(sourcePath, { rootDir: cwd });
-    if (!result.success) { printDiagnostics(result.diagnostics, input); process.exitCode = 1; return; }
-    if (command === 'check') { console.log(`Vundeka check passed: ${input}`); return; }
-
-    const output = resolve(options.output || input.replace(/\.(?:vdk|paxi)$/i, '.js'));
-    await mkdir(dirname(output), { recursive: true });
-    let code = result.code;
-    const publicEnv = manifest?.publicEnv || {};
-    if (Object.keys(publicEnv).length) {
-      const envFile = options.envFile ? await readProjectEnvFile(cwd, options.envFile) : Object.create(null);
-      const environment = Object.create(null);
-      for (const variable of new Set(Object.values(publicEnv))) {
-        if (isUnsafePublicEnvName(variable)) throw new Error(`Refusing to expose secret-looking environment variable ${variable}`);
-        environment[variable] = typeof process.env[variable] === 'string' ? process.env[variable] : envFile[variable];
-      }
-      const configPath = resolve(dirname(output), 'vundeka.config.js');
-      await writeFile(configPath, createPublicConfigModule(publicEnv, environment));
-      code = `import "./vundeka.config.js";\n${code}`;
-      console.log(`Emitted ${Object.keys(publicEnv).length} allow-listed public config value(s) -> ${configPath}`);
-    } else if (options.envFile) {
-      throw new Error('--vundeka-env-file was supplied but vundeka.json has no publicEnv allow-list');
+    if (command === 'check') {
+      const sourcePath = resolve(cwd, input);
+      const result = await compileProject(sourcePath, { rootDir: cwd });
+      if (!result.success) { printDiagnostics(result.diagnostics, input); process.exitCode = 1; return; }
+      console.log(`Vundeka check passed: ${input}`);
+      return;
     }
-    await writeFile(output, code);
-    console.log(`Compiled ${input} -> ${output}`);
+
+    const result = await buildProject({
+      cwd,
+      input,
+      outputDir: options.output || 'dist',
+      envFile: options.envFile,
+      manifest
+    });
+    if (!result.success) {
+      printDiagnostics(result.diagnostics, input);
+      process.exitCode = 1;
+      return;
+    }
+    if (result.publicConfigCount) {
+      console.log(`Emitted ${result.publicConfigCount} allow-listed public config value(s) -> ${result.outputDir}/src/vundeka.config.js`);
+    }
+    console.log(`Built ${input} -> ${result.outputDir} (${result.files} files, ${result.runtimeTarget} runtime, compiler ${result.compilerVersion}).`);
     return;
   }
 

@@ -1,4 +1,4 @@
-# Vundeka Frontend Runtime — 0.10.0-alpha.1
+# Vundeka Frontend Runtime — 0.10.1-alpha.6
 
 This directory is the source-first frontend runtime track. It remains separate from the historical compressed compiler source chain and the registry infrastructure package.
 
@@ -57,7 +57,7 @@ Vundeka does not force one component renderer on every application. The reactive
 
 A compatible renderer adapter must provide `mount({ component, root, props, state })` and return `{ update(nextProps), dispose() }`. Updates may be asynchronous; Vundeka serializes overlapping updates and applies the latest queued props. `setProps()` merges ordinary props, while state-bound props remain authoritative. Selector subscriptions are installed before asynchronous mounting and are released on disposal or mount failure.
 
-This is an integration boundary, not a built-in virtual DOM or a claim that the historical `packages/ui` renderer has gained a diffing engine. Existing UI renderers opt into incremental updates through this adapter.
+This adapter is separate from the source-first runtime's built-in `createDOMRenderer()`, which provides virtual-node reconciliation and keyed updates. It does not retrofit a diffing engine into the historical `packages/ui` renderer.
 
 ## Typed component-to-state bindings — 0.10.1-alpha.1
 

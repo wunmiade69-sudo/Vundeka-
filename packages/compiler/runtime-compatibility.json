@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "compilerVersion": "0.10.1-alpha.13",
+  "targets": {
+    "frontend": {
+      "package": "@vundeka/frontend",
+      "version": "0.10.1-alpha.6",
+      "manifest": "frontend/package.json",
+      "entry": "src/index.js",
+      "stylesheet": "src/ui.css",
+      "track": "source-first browser runtime"
+    },
+    "legacy": {
+      "package": "@vundeka/ui",
+      "version": "source-managed",
+      "track": "legacy compatibility runtime"
+    }
+  }
+}

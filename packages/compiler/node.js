@@ -16,10 +16,10 @@ const COMPONENT_NAME = /^[A-Z][A-Za-z0-9_]*$/;
 const VALUE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const STD_SUBMODULES = new Set(['string', 'number', 'array', 'object', 'json', 'result', 'date']);
 const CURATED_MODULES = new Map([
-  ['@vundeka/auth', { runtime: '/packages/auth/index.js', exports: { createMemorySessionStore: [0, 1, 'sessionStore'], createAuthClient: [1, 2, 'authClient'] } }],
-  ['@vundeka/data', { runtime: '/packages/data/index.js', exports: { createDataClient: [1, 1, 'dataClient'] } }],
-  ['@vundeka/supabase', { runtime: '/packages/supabase/index.js', exports: { createSupabaseAdapter: [1, 1, 'dataAdapter'], createSupabaseAuthProvider: [1, 1, 'authProvider'] } }],
-  ['@vundeka/config', { runtime: '/packages/config/index.js', exports: { getPublicConfig: [0, 0, 'publicConfig'], getPublicEnv: [1, 1], hasPublicEnv: [1, 1], getAuthProvider: [0, 0, 'authProvider'], getDataAdapter: [0, 0, 'dataAdapter'] } }]
+  ['@vundeka/auth', { runtimePath: 'auth/index.js', exports: { createMemorySessionStore: [0, 1, 'sessionStore'], createAuthClient: [1, 2, 'authClient'] } }],
+  ['@vundeka/data', { runtimePath: 'data/index.js', exports: { createDataClient: [1, 1, 'dataClient'] } }],
+  ['@vundeka/supabase', { runtimePath: 'supabase/index.js', exports: { createSupabaseAdapter: [1, 1, 'dataAdapter'], createSupabaseAuthProvider: [1, 1, 'authProvider'] } }],
+  ['@vundeka/config', { runtimePath: 'config/index.js', exports: { getPublicConfig: [0, 0, 'publicConfig'], getPublicEnv: [1, 1], hasPublicEnv: [1, 1], getAuthProvider: [0, 0, 'authProvider'], getDataAdapter: [0, 0, 'dataAdapter'] } }]
 ]);
 const STD_MIN_ARGS = {
   string: { isBlank: 1, capitalize: 1, truncate: 2, slugify: 1, kebabCase: 1, camelCase: 1, padStart: 2, padEnd: 2 },
@@ -111,19 +111,20 @@ function diagnostic(error) {
   });
 }
 
-async function resolveStandardModule(specifier, declaration, runtimeBase) {
+async function resolveStandardModule(specifier, declaration, runtimeBase, packageRuntimeBase = '/packages') {
   const curated = CURATED_MODULES.get(specifier);
   if (curated) {
+    const curatedRuntime = String(packageRuntimeBase).replace(/\/$/, '') + '/' + curated.runtimePath;
     const exports = new Map();
     for (const [name, [minArgs, maxArgs, returns]] of Object.entries(curated.exports)) {
-      exports.set(name, { type: 'function', symbol: name, imported: name, runtimeSource: curated.runtime, minArgs, maxArgs, ...(returns ? { returns } : {}) });
+      exports.set(name, { type: 'function', symbol: name, imported: name, runtimeSource: curatedRuntime, minArgs, maxArgs, ...(returns ? { returns } : {}) });
     }
     return { exports };
   }
   if (specifier === '@vundeka/std') {
     const exports = new Map();
     for (const submodule of STD_SUBMODULES) {
-      const child = await resolveStandardModule(`@vundeka/std/${submodule}`, declaration, runtimeBase);
+      const child = await resolveStandardModule(`@vundeka/std/${submodule}`, declaration, runtimeBase, packageRuntimeBase);
       exports.set(submodule, {
         type: 'namespace', symbol: submodule, imported: submodule,
         runtimeSource: `${runtimeBase}/index.js`, members: child.exports
@@ -277,6 +278,7 @@ export async function compileProject(entryFile, options = {}) {
     const externalImports = [];
     const valueBindings = new Map();
     const stdRuntime = options.compiler?.stdRuntimeImport || '/packages/std';
+    const curatedRuntimeBase = options.compiler?.curatedRuntimeBase || '/packages';
 
     async function resolveSource(importerFile, declaration) {
       const specifier = declaration.source;
@@ -383,7 +385,7 @@ export async function compileProject(entryFile, options = {}) {
         }
         let dependency;
         if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
-          dependency = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''));
+          dependency = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''));
         } else {
           const dependencyFile = parseVundekaPackageSpecifier(declaration.source)
             ? await resolvePackageSource(file, declaration)
@@ -458,7 +460,7 @@ export async function compileProject(entryFile, options = {}) {
       const isCurated = CURATED_MODULES.has(declaration.source);
       const isVundekaPackage = Boolean(parseVundekaPackageSpecifier(declaration.source));
       const imported = (isStd || isCurated)
-        ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''))
+        ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''))
         : await loadModule(await (isVundekaPackage ? resolvePackageSource(rootFile, declaration) : resolveSource(rootFile, declaration)));
       for (const specifier of declaration.specifiers) {
         const exported = imported.exports.get(specifier.imported);

@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active milestone is 0.10.0-alpha.1: compiled .vdk applications now target the source-first frontend runtime by default, while .paxi compatibility is preserved. The repository also keeps a reproducible historical compiler source chain and independent registry infrastructure.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.13: the CLI now emits a static-host-ready ES module distribution with local runtime packaging and compiler/runtime compatibility checks. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Compiler source milestone — 0.10.1-alpha.9
 
@@ -18,11 +18,16 @@ Compiler recovery now supports a shared, configurable diagnostic budget. The tol
 
 The Node project compiler now supports a project-wide diagnostic budget through `compileProject(entry, { maxProjectDiagnostics })`. The default is 500 diagnostics, configurable from 1 to 50,000. The aggregate includes diagnostics from the entry file, all imported local modules and semantic analysis. When reports exceed the limit, the compiler emits one `VDKC0012` summary warning, retains valid recovered declarations, and never emits code for a project with errors. The existing `maxDiagnostics` option remains a per-source-file limit. See the [Project Diagnostic Budget milestone notes](docs/PROJECT-DIAGNOSTIC-BUDGET-0.10.1-alpha.12.md).
 
-## Current source version
 
-**Vundeka 0.8.5-alpha.1**
+## Compiler source milestone — 0.10.1-alpha.13
 
-The repository stores a reproducible source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5.
+The production CLI build now writes a static-host-ready ESM directory instead of a lone generated JavaScript file. It resolves and packages referenced Vundeka runtime modules, includes the frontend stylesheet, preserves project HTML, copies `public/` assets, and verifies the compiler/runtime compatibility matrix before publishing output. Builds stage their files before replacing a Vundeka-owned output directory. This is a modular ESM distribution, not a minified single-file bundle. See the [Production Build and Runtime Packaging notes](docs/PRODUCTION-BUILD-0.10.1-alpha.13.md).
+
+## Historical compressed compiler source chain
+
+**Archived baseline: Vundeka 0.8.5-alpha.1**
+
+The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.1-alpha.13.
 
 The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
 
