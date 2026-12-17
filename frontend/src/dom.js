@@ -101,31 +101,63 @@ function replaceNode(parent, current, desired) {
   throw new TypeError("DOM parent must support child replacement");
 }
 
-function patchNode(parent, current, desired, pendingDisposals, hydrating = false) {
+function patchNode(parent, current, desired, pendingDisposals, hydrating = false, mismatchReporter = null, path = "$root") {
   if (!compatible(current, desired)) {
+    if (hydrating) mismatchReporter?.({
+      reason: "node-type-mismatch",
+      path,
+      expectedNodeName: desired?.nodeName ?? null,
+      actualNodeName: current?.nodeName ?? null,
+      expectedNodeType: desired?.nodeType ?? null,
+      actualNodeType: current?.nodeType ?? null
+    });
     pendingDisposals.push(current);
     return replaceNode(parent, current, desired);
   }
 
   if (current.nodeType === 3 || current.nodeType === 8) {
-    if (current.nodeValue !== desired.nodeValue) current.nodeValue = desired.nodeValue;
+    if (current.nodeValue !== desired.nodeValue) {
+      if (hydrating) mismatchReporter?.({
+        reason: "text-mismatch",
+        path,
+        expectedText: desired.nodeValue ?? "",
+        actualText: current.nodeValue ?? ""
+      });
+      current.nodeValue = desired.nodeValue;
+    }
     return current;
   }
   if (current.nodeType !== 1) return current;
 
+  if (hydrating && mismatchReporter) {
+    const existingAttributes = new Map(Array.from(current.attributes || [], item => [item.name, item.value]));
+    const desiredAttributes = new Map(Array.from(desired.attributes || [], item => [item.name, item.value]));
+    const names = new Set([...existingAttributes.keys(), ...desiredAttributes.keys()]);
+    for (const name of names) {
+      const actualValue = existingAttributes.has(name) ? existingAttributes.get(name) : null;
+      const expectedValue = desiredAttributes.has(name) ? desiredAttributes.get(name) : null;
+      if (actualValue !== expectedValue) mismatchReporter({
+        reason: "attribute-mismatch",
+        path,
+        attribute: name,
+        expectedValue,
+        actualValue
+      });
+    }
+  }
   syncAttributes(current, desired);
   syncDOMEvents(current, desired);
   const key = nodeKey(desired);
   if (key === null) delete current.__vdkKey;
   else current.__vdkKey = key;
 
-  patchChildren(current, childNodes(desired), pendingDisposals, hydrating);
+  patchChildren(current, childNodes(desired), pendingDisposals, hydrating, mismatchReporter, path);
   syncProperties(current, desired, hydrating);
   return current;
 }
 
 /** Reconcile siblings by stable key; unkeyed children match in order by node type. */
-function patchChildren(parent, desiredChildren, pendingDisposals, hydrating = false) {
+function patchChildren(parent, desiredChildren, pendingDisposals, hydrating = false, mismatchReporter = null, path = "$root") {
   const previousChildren = childNodes(parent);
   validateUniqueKeys(previousChildren, "existing DOM children");
   validateUniqueKeys(desiredChildren, "new DOM children");
@@ -142,7 +174,8 @@ function patchChildren(parent, desiredChildren, pendingDisposals, hydrating = fa
   const nextChildren = [];
   let unkeyedCursor = 0;
 
-  for (const desired of desiredChildren) {
+  for (let index = 0; index < desiredChildren.length; index += 1) {
+    const desired = desiredChildren[index];
     const key = nodeKey(desired);
     let candidate = null;
 
@@ -159,14 +192,38 @@ function patchChildren(parent, desiredChildren, pendingDisposals, hydrating = fa
       }
     }
 
+    const childPath = path + "/" + (key === null ? "i:" + index : "k:" + key);
+    if (!candidate && hydrating) {
+      mismatchReporter?.({
+        reason: "missing-child",
+        path: childPath,
+        expectedNodeName: desired.nodeName ?? null,
+        expectedNodeType: desired.nodeType ?? null,
+        key
+      });
+    }
+
     let next;
     if (candidate) {
       used.add(candidate);
-      next = patchNode(parent, candidate, desired, pendingDisposals, hydrating);
+      next = patchNode(parent, candidate, desired, pendingDisposals, hydrating, mismatchReporter, childPath);
     } else {
       next = desired;
     }
     nextChildren.push(next);
+  }
+
+  if (hydrating && mismatchReporter) {
+    previousChildren.forEach((previous, index) => {
+      if (used.has(previous)) return;
+      mismatchReporter({
+        reason: "unexpected-child",
+        path: path + "/actual:" + index,
+        actualNodeName: previous.nodeName ?? null,
+        actualNodeType: previous.nodeType ?? null,
+        key: nodeKey(previous)
+      });
+    });
   }
 
   for (let index = 0; index < nextChildren.length; index += 1) {
@@ -591,6 +648,22 @@ export function createDOMRenderer(options = {}) {
       let wasHydrated = false;
       let hydrationStatus = shouldHydrate ? "pending" : "not-requested";
       let hydrationMismatch = null;
+      const hydrationMismatches = [];
+      let omittedHydrationMismatches = 0;
+
+      function recordHydrationMismatch(info) {
+        if (hydrationMismatches.length < 100) {
+          hydrationMismatches.push(Object.freeze(info));
+        } else {
+          omittedHydrationMismatches += 1;
+        }
+      }
+
+      function notifyHydrationMismatch(info) {
+        hydrationMismatch = Object.freeze(info);
+        try { onHydrationMismatch(hydrationMismatch); }
+        catch (error) { reportRenderError(error, "hydration-mismatch-callback"); }
+      }
 
       function reportRenderError(error, phase = "render") {
         try { onError(error, { phase, component }); } catch {}
@@ -700,6 +773,7 @@ export function createDOMRenderer(options = {}) {
         const focus = captureFocus(documentRef, root);
         const snapshot = captureDOMTransaction(root, renderState.rawNodes);
         const pendingDisposals = [];
+        let hydrationReport = null;
 
         try {
           nextElement = materializeRawNodes(nextElement, renderState.rawNodePlaceholders);
@@ -707,15 +781,29 @@ export function createDOMRenderer(options = {}) {
           if (initial) {
             const existing = childNodes(root);
             if (shouldHydrate && existing.length === 1 && compatible(existing[0], nextElement)) {
-              nextElement = patchNode(root, existing[0], nextElement, pendingDisposals, true);
+              hydrationMismatches.length = 0;
+              omittedHydrationMismatches = 0;
+              nextElement = patchNode(root, existing[0], nextElement, pendingDisposals, true, recordHydrationMismatch, "$root");
               wasHydrated = true;
-              hydrationStatus = "hydrated";
+              if (hydrationMismatches.length || omittedHydrationMismatches) {
+                hydrationStatus = "recovered";
+                hydrationReport = {
+                  reason: "nested-mismatch",
+                  mismatches: Object.freeze([...hydrationMismatches]),
+                  ...(omittedHydrationMismatches ? { omittedCount: omittedHydrationMismatches } : {})
+                };
+              } else {
+                hydrationStatus = "hydrated";
+              }
             } else {
               if (shouldHydrate) {
                 const reason = existing.length === 0 ? "empty-root" : existing.length > 1 ? "multiple-root-nodes" : "root-node-mismatch";
-                hydrationMismatch = Object.freeze({ reason, expectedNodeName: nextElement.nodeName || null, actualNodeNames: Object.freeze(existing.map(node => node.nodeName || null)) });
                 hydrationStatus = "recovered";
-                try { onHydrationMismatch(hydrationMismatch); } catch (error) { reportRenderError(error, "hydration-mismatch-callback"); }
+                hydrationReport = {
+                  reason,
+                  expectedNodeName: nextElement.nodeName || null,
+                  actualNodeNames: Object.freeze(existing.map(node => node.nodeName || null))
+                };
               } else hydrationStatus = "mounted";
               pendingDisposals.push(...existing);
               root.replaceChildren(nextElement);
@@ -740,6 +828,7 @@ export function createDOMRenderer(options = {}) {
           // Release listeners only after the transaction is irrevocably committed.
           for (const removed of new Set(pendingDisposals)) disposeDOMEvents(removed);
           restoreFocus(root, focus);
+          if (hydrationReport) notifyHydrationMismatch(hydrationReport);
         } catch (error) {
           runtime.abort();
           currentElement = previousElement;

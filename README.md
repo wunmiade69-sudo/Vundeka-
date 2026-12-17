@@ -455,7 +455,7 @@ See [the compiler diagnostics integration contract](docs/COMPILER-DIAGNOSTICS-IN
 
 ## 0.10.2-alpha.3 — SSR, hydration and incremental compilation
 
-The frontend runtime adds bounded, HTML-safe hydration-data transfer and explicit hydration mismatch/recovery status. Build workers persist content-verified parser cache entries between isolated workers; changed modules are reparsed and unrelated Vundeka source files are skipped by the dev server. Linking, semantic analysis and final application generation still run for the active graph. This is incremental parsing, not per-module code generation. HMR remains application-entry replacement rather than component-level hot replacement. See [SSR, Hydration and Incremental Parsing](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.3.md).
+The frontend runtime provides synchronous and async server rendering, bounded HTML-safe hydration-data transfer, and recoverable DOM hydration with nested mismatch diagnostics. Build workers persist content-verified parser cache entries between isolated workers; changed modules are reparsed and unrelated Vundeka source files are skipped by the dev server. Linking, semantic analysis and final application generation still run for the active graph. This remains incremental parsing, not per-module code generation. HMR remains application-entry replacement rather than component-level hot replacement. See [SSR, Hydration and Incremental Parsing](docs/SSR-HYDRATION-INCREMENTAL-0.10.2-alpha.3.md).
 
 ## 0.10.2-alpha.2 — Dependency-aware WebSocket HMR
 

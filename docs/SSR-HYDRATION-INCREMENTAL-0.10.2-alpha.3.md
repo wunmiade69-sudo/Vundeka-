@@ -28,3 +28,10 @@ HMR remains dependency-graph-aware and WebSocket-based, with state-aware applica
 
 ## Remaining work
 Streaming SSR, route/data-loader integration, automatic application-store rehydration, per-module code generation/linking, a persistent compiler daemon and component-level HMR remain outstanding.
+
+
+## Async SSR and hydration consistency
+
+`renderToStringAsync(vnode, options?)` awaits components created with `createAsyncComponent()`. Loaders receive `{ signal, props, attempt, resourceKey }`. A component's `timeoutMs` overrides the SSR-wide `asyncTimeoutMs` (default 15 seconds; use `0` to disable the SSR-wide timeout). Configured component error fallbacks are rendered on failure; otherwise the error propagates to the nearest `ErrorBoundary`. SSR does not execute effects. Async child traversal is sequential to preserve deterministic hook identity and error-boundary rollback. `renderToString()` remains synchronous and renders the loading fallback without invoking a lazy loader. Arbitrary async component functions are rejected; use `createAsyncComponent()` for explicit loading and cancellation semantics.
+
+Hydration now reports text, attribute, missing-child, unexpected-child and node-type mismatches below a compatible root. The renderer repairs these differences transactionally and reports a bounded immutable mismatch summary through `onHydrationMismatch`. `wasHydrated` remains true when the compatible root node was reused, while `hydrationStatus` becomes `recovered` when any nested mismatch required repair. The callback runs only after the DOM/runtime commit succeeds.

@@ -170,7 +170,20 @@ export function createAsyncComponent(loader, options = {}) {
 
   Object.defineProperties(AsyncComponent, {
     displayName: { value: options.name ?? "AsyncComponent" },
-    [ASYNC_COMPONENT]: { value: true }
+    [ASYNC_COMPONENT]: {
+      value: Object.freeze({
+        loader,
+        options,
+        hasErrorFallback: options.error !== undefined,
+        renderErrorFallback(payload) {
+          return fallbackValue(options.error, payload, h("div", {
+            role: "alert",
+            "aria-live": "assertive",
+            className: "vdk-async-error"
+          }, "This section could not be loaded."), "Async component error fallback");
+        }
+      })
+    }
   });
   return AsyncComponent;
 }
@@ -201,5 +214,12 @@ export function renderBoundaryFallback(fallback, payload, documentRef) {
 }
 
 export function isAsyncComponent(component) {
-  return typeof component === "function" && component[ASYNC_COMPONENT] === true;
+  return Boolean(getAsyncComponentDefinition(component));
+}
+
+/** Internal server-rendering metadata for a lazy component. */
+export function getAsyncComponentDefinition(component) {
+  if (typeof component !== "function") return null;
+  const definition = component[ASYNC_COMPONENT];
+  return definition && typeof definition.loader === "function" ? definition : null;
 }

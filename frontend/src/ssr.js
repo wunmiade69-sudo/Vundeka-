@@ -1,6 +1,6 @@
 import { Fragment, isRawNode, isVNode, text } from './vdom.js';
 import { createComponentRuntime, getContextProvider } from './hooks.js';
-import { isAsyncComponent, isErrorBoundary, renderBoundaryFallback } from './async-components.js';
+import { getAsyncComponentDefinition, isErrorBoundary, renderBoundaryFallback } from './async-components.js';
 
 const BOOLEAN_ATTRIBUTES = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
@@ -133,15 +133,94 @@ function childIdentity(path, child, index) {
   return path + '/' + segment;
 }
 
-/** Render a Vundeka VNode tree to an escaped HTML string without running effects. */
-export function renderToString(tree, options = {}) {
+function isPromiseLike(value) {
+  return value !== null && value !== undefined && typeof value.then === 'function';
+}
+
+function asyncComponentProps(vnode) {
+  return {
+    ...vnode.props,
+    children: vnode.children.length === 0 ? undefined :
+      vnode.children.length === 1 ? vnode.children[0] : vnode.children
+  };
+}
+
+async function resolveServerAsyncComponent(definition, props, defaultTimeoutMs, resourceKey) {
+  const options = definition.options || {};
+  if (isPromiseLike(resourceKey)) {
+    throw new TypeError('Async component loadKey must return a synchronous value');
+  }
+  const timeoutMs = options.timeoutMs > 0 ? options.timeoutMs : defaultTimeoutMs;
+  const controller = new AbortController();
+  let timer = null;
+  try {
+    const loading = Promise.resolve().then(() => definition.loader({
+      signal: controller.signal,
+      props,
+      attempt: 0,
+      resourceKey
+    }));
+    const loaded = timeoutMs > 0
+      ? await Promise.race([
+          loading,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              controller.abort();
+              reject(new Error('Async component loading timed out after ' + timeoutMs + 'ms'));
+            }, timeoutMs);
+          })
+        ])
+      : await loading;
+    const component = typeof loaded === 'function'
+      ? loaded
+      : loaded?.default ?? loaded?.component;
+    if (typeof component !== 'function') {
+      throw new TypeError('Async component loader must resolve to a function component or default export');
+    }
+    return component;
+  } catch (error) {
+    controller.abort();
+    throw error;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Shared VNode-to-HTML renderer. Async traversal is deliberately sequential:
+ * component hook frames and error-boundary checkpoints must remain deterministic.
+ */
+function renderToStringInternal(tree, options = {}, asyncMode = false) {
   if (!isVNode(tree)) tree = text(tree);
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('SSR options must be an object');
   }
   const onError = typeof options.onError === 'function' ? options.onError : () => {};
+  const asyncTimeoutMs = options.asyncTimeoutMs ?? 15000;
+  if (!Number.isInteger(asyncTimeoutMs) || asyncTimeoutMs < 0 || asyncTimeoutMs > 600000) {
+    throw new RangeError('SSR asyncTimeoutMs must be an integer between 0 and 600000');
+  }
   const runtime = createComponentRuntime({ schedule() {}, onError });
-  let output;
+
+  function renderChildren(children, contexts, path, depth) {
+    if (!asyncMode) {
+      return children.map((child, index) =>
+        renderNode(child, contexts, childIdentity(path, child, index), depth + 1)
+      ).join('');
+    }
+    return (async () => {
+      let output = '';
+      for (let index = 0; index < children.length; index += 1) {
+        output += await renderNode(
+          children[index],
+          contexts,
+          childIdentity(path, children[index], index),
+          depth + 1
+        );
+      }
+      return output;
+    })();
+  }
 
   function renderNode(vnode, contexts, path, depth = 0) {
     if (!isVNode(vnode)) throw new TypeError('SSR expected a Vundeka virtual node');
@@ -152,11 +231,7 @@ export function renderToString(tree, options = {}) {
 
     if (isErrorBoundary(vnode.type)) {
       const checkpoint = runtime.checkpoint();
-      try {
-        return vnode.children.map((child, index) =>
-          renderNode(child, contexts, childIdentity(path, child, index), depth + 1)
-        ).join('');
-      } catch (error) {
+      const renderFallback = error => {
         runtime.rollback(checkpoint);
         try { onError(error, { phase: 'ssr-boundary', path }); } catch {}
         const fallback = renderBoundaryFallback(vnode.props.fallback, {
@@ -165,40 +240,84 @@ export function renderToString(tree, options = {}) {
           resetKey: vnode.props.resetKey
         }, null);
         return renderNode(fallback, contexts, path + '/fallback', depth + 1);
+      };
+      try {
+        const output = renderChildren(vnode.children, contexts, path, depth);
+        return isPromiseLike(output) ? output.catch(renderFallback) : output;
+      } catch (error) {
+        return renderFallback(error);
       }
     }
 
     if (vnode.type === Fragment) {
-      const children = vnode.children.map((child, index) =>
-        renderNode(child, contexts, childIdentity(path, child, index), depth + 1)
-      ).join('');
-      const key = vnode.key === null ? '' : ' data-vdk-key="' + escapeAttribute(vnode.key) + '"';
-      return '<vdk-fragment style="display:contents"' + key + '>' + children + '</vdk-fragment>';
+      const children = renderChildren(vnode.children, contexts, path, depth);
+      const wrap = value => {
+        const key = vnode.key === null ? '' : ' data-vdk-key="' + escapeAttribute(vnode.key) + '"';
+        return '<vdk-fragment style="display:contents"' + key + '>' + value + '</vdk-fragment>';
+      };
+      return isPromiseLike(children) ? children.then(wrap) : wrap(children);
     }
 
     if (typeof vnode.type === 'function') {
+      const componentProps = asyncComponentProps(vnode);
+      const asyncDefinition = getAsyncComponentDefinition(vnode.type);
+      if (asyncMode && asyncDefinition) {
+        const componentOptions = asyncDefinition.options || {};
+        const resourceKey = typeof componentOptions.loadKey === 'function'
+          ? componentOptions.loadKey(componentProps)
+          : undefined;
+        return resolveServerAsyncComponent(
+          asyncDefinition, componentProps, asyncTimeoutMs, resourceKey
+        ).then(
+          component => {
+            const result = runtime.renderComponent(component, componentProps, path + '/async', contexts);
+            if (!isVNode(result)) {
+              throw new TypeError('SSR async components must resolve to Vundeka virtual nodes');
+            }
+            return renderNode(result, contexts, path + '/async-output', depth + 1);
+          },
+          error => {
+            if (!asyncDefinition.hasErrorFallback) throw error;
+            return renderNode(
+              asyncDefinition.renderErrorFallback({
+                error,
+                retry() { return false; },
+                props: componentProps,
+                attempt: 0,
+                resourceKey
+              }),
+              contexts,
+              path + '/async-error',
+              depth + 1
+            );
+          }
+        );
+      }
+
       const provider = getContextProvider(vnode.type);
       if (provider) {
         const nested = new Map(contexts);
         nested.set(provider.id, vnode.props.value);
-        const children = vnode.children.map((child, index) =>
-          renderNode(child, nested, childIdentity(path, child, index), depth + 1)
-        ).join('');
-        const key = vnode.key === null ? '' : ' data-vdk-key="' + escapeAttribute(vnode.key) + '"';
-        return '<vdk-fragment style="display:contents"' + key + '>' + children + '</vdk-fragment>';
+        const children = renderChildren(vnode.children, nested, path, depth);
+        const wrap = value => {
+          const key = vnode.key === null ? '' : ' data-vdk-key="' + escapeAttribute(vnode.key) + '"';
+          return '<vdk-fragment style="display:contents"' + key + '>' + value + '</vdk-fragment>';
+        };
+        return isPromiseLike(children) ? children.then(wrap) : wrap(children);
       }
 
-      const componentProps = {
-        ...vnode.props,
-        children: vnode.children.length === 0 ? undefined :
-          vnode.children.length === 1 ? vnode.children[0] : vnode.children
-      };
       const result = runtime.renderComponent(vnode.type, componentProps, path, contexts);
+      if (isPromiseLike(result)) {
+        throw new TypeError('Async components must use createAsyncComponent() during server rendering');
+      }
       if (!isVNode(result)) {
         throw new TypeError('SSR components must return Vundeka virtual nodes, not browser DOM nodes');
       }
       const html = renderNode(result, contexts, path + '/output', depth + 1);
-      return vnode.key === null ? html : '<vdk-fragment data-vdk-key="' + escapeAttribute(vnode.key) + '">' + html + '</vdk-fragment>';
+      const wrap = value => vnode.key === null
+        ? value
+        : '<vdk-fragment data-vdk-key="' + escapeAttribute(vnode.key) + '">' + value + '</vdk-fragment>';
+      return isPromiseLike(html) ? html.then(wrap) : wrap(html);
     }
 
     if (typeof vnode.type !== 'string' || !/^[a-z][a-z0-9:-]*$/i.test(vnode.type)) {
@@ -213,22 +332,53 @@ export function renderToString(tree, options = {}) {
       if (vnode.children.length) throw new TypeError('SSR void element ' + tag + ' cannot have children');
       return '<' + tag + attributes + '>';
     }
-    const children = vnode.children.map((child, index) =>
-      renderNode(child, contexts, childIdentity(path, child, index), depth + 1)
-    ).join('');
-    return '<' + tag + attributes + '>' + children + '</' + tag + '>';
+    const children = renderChildren(vnode.children, contexts, path, depth);
+    const wrap = value => '<' + tag + attributes + '>' + value + '</' + tag + '>';
+    return isPromiseLike(children) ? children.then(wrap) : wrap(children);
   }
 
   try {
     runtime.begin();
-    output = renderNode(tree, new Map(), '$root');
-    runtime.commit({ runEffects: false });
-    return output;
+    const output = renderNode(tree, new Map(), '$root');
+    if (!asyncMode) {
+      if (isPromiseLike(output)) {
+        throw new TypeError('renderToString() cannot resolve asynchronous components; use renderToStringAsync()');
+      }
+      runtime.commit({ runEffects: false });
+      runtime.dispose();
+      return output;
+    }
+    return Promise.resolve(output)
+      .then(markup => {
+        runtime.commit({ runEffects: false });
+        return markup;
+      })
+      .catch(error => {
+        runtime.abort();
+        throw error;
+      })
+      .finally(() => runtime.dispose());
   } catch (error) {
     runtime.abort();
-    throw error;
-  } finally {
     runtime.dispose();
+    throw error;
+  }
+}
+
+/** Render a Vundeka VNode tree synchronously without running effects. */
+export function renderToString(tree, options = {}) {
+  return renderToStringInternal(tree, options, false);
+}
+
+/**
+ * Render a Vundeka VNode tree asynchronously, awaiting createAsyncComponent()
+ * loaders. Effects are never executed and async child traversal is deterministic.
+ */
+export function renderToStringAsync(tree, options = {}) {
+  try {
+    return Promise.resolve(renderToStringInternal(tree, options, true));
+  } catch (error) {
+    return Promise.reject(error);
   }
 }
 

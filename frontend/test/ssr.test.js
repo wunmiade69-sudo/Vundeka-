@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createAsyncComponent, createContext, ErrorBoundary, h,
-  renderToStaticMarkup, renderToString, useContext, useEffect, useMemo, useState
+  renderToStaticMarkup, renderToString, renderToStringAsync, useContext, useEffect, useMemo, useState
 } from '../src/index.js';
 
 test('SSR escapes content and attributes, serializes safe styles and omits handlers', () => {
@@ -113,4 +113,71 @@ test('hydration data rejects lossy JSON values and prototype-sensitive keys',asy
  assert.throws(()=>serializeHydrationData(circular),/circular references/);
  assert.throws(()=>deserializeHydrationData('{"__proto__":{"polluted":true}}'),/forbidden key/);
  assert.throws(()=>deserializeHydrationData('{broken'),/not valid JSON/);
+});
+
+
+test('async SSR resolves lazy components with props and suppresses effects', async () => {
+  let effects = 0;
+  let received;
+  const LazyPanel = createAsyncComponent(async context => {
+    received = context;
+    return { default: function LoadedPanel({ label }) {
+      useEffect(() => { effects += 1; }, []);
+      return h('strong', {}, label);
+    } };
+  }, { timeoutMs: 1000 });
+
+  const markup = await renderToStringAsync(h('main', {}, h(LazyPanel, { label: 'Server ready' })));
+  assert.equal(markup, '<main><strong>Server ready</strong></main>');
+  assert.equal(received.props.label, 'Server ready');
+  assert.equal(received.attempt, 0);
+  assert.ok(received.signal instanceof AbortSignal);
+  assert.equal(effects, 0);
+});
+
+test('async SSR renders a configured lazy-component error fallback', async () => {
+  const LazyPanel = createAsyncComponent(async () => {
+    throw new Error('service unavailable');
+  }, {
+    error: ({ error }) => h('p', { role: 'alert' }, error.message)
+  });
+
+  const markup = await renderToStringAsync(h('section', {}, h(LazyPanel, {})));
+  assert.equal(markup, '<section><p role="alert">service unavailable</p></section>');
+});
+
+test('async SSR timeout aborts the loader and renders its configured error fallback', async () => {
+  let receivedSignal;
+  const LazyPanel = createAsyncComponent(({ signal }) => {
+    receivedSignal = signal;
+    return new Promise(() => {});
+  }, {
+    timeoutMs: 10,
+    error: ({ error }) => h('p', {}, error.message)
+  });
+
+  const markup = await renderToStringAsync(h(LazyPanel, {}), { asyncTimeoutMs: 100 });
+  assert.match(markup, /timed out after 10ms/);
+  assert.equal(receivedSignal.aborted, true);
+});
+
+test('sync SSR keeps lazy loading fallback without invoking the loader', () => {
+  let calls = 0;
+  const LazyPanel = createAsyncComponent(async () => { calls += 1; return () => h('b', {}, 'Loaded'); });
+  assert.match(renderToString(h(LazyPanel, {})), /Loading/);
+  assert.equal(calls, 0);
+});
+
+test('async SSR allows an ErrorBoundary to handle a lazy loader failure', async () => {
+  const LazyPanel = createAsyncComponent(async () => {
+    throw new Error('lazy failure');
+  });
+  const markup = await renderToStringAsync(h(ErrorBoundary, {
+    fallback: ({ error }) => h('strong', {}, 'Boundary: ' + error.message)
+  }, h(LazyPanel, {})));
+  assert.match(markup, /Boundary: lazy failure/);
+});
+
+test('async SSR rejects invalid timeout options', async () => {
+  await assert.rejects(renderToStringAsync(h('p', {}, 'x'), { asyncTimeoutMs: -1 }), /asyncTimeoutMs/);
 });

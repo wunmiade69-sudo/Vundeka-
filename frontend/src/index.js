@@ -39,6 +39,6 @@ export {
 export { createCompilerRuntime } from "./compiler.js";
 
 export {
-  renderToString, renderToStaticMarkup,
+  renderToString, renderToStringAsync, renderToStaticMarkup,
   serializeHydrationData, deserializeHydrationData, renderHydrationScript
 } from "./ssr.js";

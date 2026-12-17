@@ -516,3 +516,62 @@ test('hydration reports incompatible server root markup and recovers through cli
  assert.deepEqual(mismatch.actualNodeNames,['ASIDE']);assert.equal(view.hydrationStatus,'recovered');assert.equal(view.wasHydrated,false);
  assert.equal(root.children[0],view.element);assert.equal(serverNode.parentNode,null);view.dispose();
 });
+
+
+test('hydration reports text and attribute mismatches while retaining the compatible root', () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement('div');
+  const serverMain = documentRef.createElement('main');
+  serverMain.setAttribute('data-mode', 'server');
+  serverMain.appendChild(documentRef.createTextNode('Server output'));
+  root.appendChild(serverMain);
+  const reports = [];
+
+  const view = createDOMRenderer({
+    document: documentRef,
+    onHydrationMismatch(info) { reports.push(info); }
+  }).hydrate({
+    root,
+    component: () => h('main', { 'data-mode': 'client' }, 'Client output')
+  });
+
+  assert.equal(view.wasHydrated, true);
+  assert.equal(view.hydrationStatus, 'recovered');
+  assert.equal(view.element, serverMain);
+  assert.equal(serverMain.textContent, 'Client output');
+  assert.equal(serverMain.getAttribute('data-mode'), 'client');
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0], view.hydrationMismatch);
+  assert.equal(reports[0].reason, 'nested-mismatch');
+  assert.deepEqual(reports[0].mismatches.map(item => item.reason).sort(), [
+    'attribute-mismatch',
+    'text-mismatch'
+  ]);
+});
+
+test('hydration reports missing and unexpected nested nodes before repairing them', () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement('div');
+  const serverMain = documentRef.createElement('main');
+  const oldChild = documentRef.createElement('span');
+  oldChild.textContent = 'old';
+  serverMain.appendChild(oldChild);
+  root.appendChild(serverMain);
+  let report;
+
+  const view = createDOMRenderer({
+    document: documentRef,
+    onHydrationMismatch(info) { report = info; }
+  }).hydrate({
+    root,
+    component: () => h('main', {}, h('button', {}, 'new'))
+  });
+
+  assert.equal(view.hydrationStatus, 'recovered');
+  assert.equal(view.element, serverMain);
+  assert.equal(serverMain.children[0].nodeName, 'BUTTON');
+  assert.equal(oldChild.parentNode, null);
+  assert.ok(report.mismatches.some(item => item.reason === 'missing-child'));
+  assert.ok(report.mismatches.some(item => item.reason === 'unexpected-child'));
+  view.dispose();
+});
