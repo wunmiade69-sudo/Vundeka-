@@ -185,7 +185,7 @@ test('compiler resolves declared npm default and named JavaScript imports', asyn
   const root = await project(t);
   await write(root, 'package.json', JSON.stringify({
     name: 'npm-import-demo',
-    dependencies: { 'tiny-format': '1.0.0' }
+    dependencies: { 'tiny-format': '1.0.0', '@demo/math': '1.0.0' }
   }));
   await write(root, 'node_modules/tiny-format/package.json', JSON.stringify({
     name: 'tiny-format',
@@ -195,15 +195,24 @@ test('compiler resolves declared npm default and named JavaScript imports', asyn
   }));
   await write(root, 'node_modules/tiny-format/index.js',
     'const tools = { formatMoney(value) { return String(value); } };\\nexport default tools;\\nexport function formatCurrency(value) { return String(value); }');
+  await write(root, 'node_modules/@demo/math/package.json', JSON.stringify({
+    name: '@demo/math',
+    version: '1.0.0',
+    type: 'module',
+    exports: './index.js'
+  }));
+  await write(root, 'node_modules/@demo/math/index.js', 'export function double(value) { return value * 2; }');
   const entry = await write(root, 'src/main.vdk', `import UI from "vundeka/ui"
-import formatMoney, { formatCurrency as formatAmount } from "tiny-format"
-app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) } }`);
+import formatMoney, { formatCurrency as formatAmount } from "tiny-format"\\nimport { double } from "@demo/math"
+app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmount(34)) text(double(5)) } }`);
   const result = await compileProject(entry, { rootDir: root });
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /import VdkRootformatMoney from "tiny-format"/);
   assert.match(result.code, /import \\{ formatCurrency as VdkRootformatAmount \\} from "tiny-format"/);
   assert.match(result.code, /VdkRootformatMoney\\.formatMoney\\(12\\)/);
   assert.match(result.code, /VdkRootformatAmount\\(34\\)/);
+  assert.match(result.code, /from "@demo\\/math"/);
+  assert.match(result.code, /VdkRootdouble\\(5\\)/);
 });
 
 test('compiler rejects Node built-ins in browser-targeted npm imports', async t => {

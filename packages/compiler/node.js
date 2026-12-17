@@ -6,7 +6,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { builtinModules } from 'node:module';
 import { attachSourceContext, compileProgram, createCompilerDiagnostic, CompilerDiagnosticCode, normalizeCompilerError, parseWithDiagnostics, parseModuleWithDiagnostics } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
@@ -276,20 +276,6 @@ export async function compileProject(entryFile, options = {}) {
           'PAXI3020'
         );
       }
-      let resolved;
-      try {
-        resolved = import.meta.resolve(declaration.source, pathToFileURL(importerFile).href);
-      } catch (error) {
-        throw new ModuleResolutionError(
-          `npm dependency ${JSON.stringify(declaration.source)} is declared but cannot be resolved from ${relative(rootDir, importerFile)}. Run npm install and verify the package export path. ${error.message}`,
-          declaration,
-          'PAXI3020'
-        );
-      }
-      if (!resolved.startsWith('file:')) {
-        throw new ModuleResolutionError(`npm dependency ${JSON.stringify(declaration.source)} did not resolve to a local package file and cannot be bundled for the browser.`, declaration, 'PAXI3021');
-      }
-
       const exports = new Map();
       for (const item of declaration.specifiers || []) {
         if (/^[A-Z]/.test(item.local)) {
@@ -461,11 +447,18 @@ export async function compileProject(entryFile, options = {}) {
           throw new ModuleResolutionError('Imports must name at least one export.', declaration, 'PAXI3009');
         }
         let dependency;
-        const isNpm = declaration.source !== '@vundeka/std' && !declaration.source.startsWith('@vundeka/std/') && !CURATED_MODULES.has(declaration.source) && Boolean(getNpmPackageName(declaration.source)) && !isDeclaredVundekaPackage(declaration.source, file);
+        const isStd = declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/');
+        const isCurated = CURATED_MODULES.has(declaration.source);
+        const hasVundekaSpecifier = Boolean(parseVundekaPackageSpecifier(declaration.source));
+        const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, file);
+        const npmName = getNpmPackageName(declaration.source);
+        const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
+        const isVundekaPackage = !isStd && !isCurated && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+        const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
         if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
           throw new ModuleResolutionError('Vundeka source modules require named imports; default imports are supported for declared npm dependencies only.', declaration, 'PAXI3009');
         }
-        if (declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/') || CURATED_MODULES.has(declaration.source)) {
+        if (isStd || isCurated) {
           dependency = await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''));
         } else {
           dependency = isNpm ? resolveNpmImport(file, declaration) : null;
@@ -542,11 +535,15 @@ export async function compileProject(entryFile, options = {}) {
       }
       const isStd = declaration.source === '@vundeka/std' || declaration.source.startsWith('@vundeka/std/');
       const isCurated = CURATED_MODULES.has(declaration.source);
-      const isNpm = !isStd && !isCurated && Boolean(getNpmPackageName(declaration.source)) && !isDeclaredVundekaPackage(declaration.source, rootFile);
+      const hasVundekaSpecifier = Boolean(parseVundekaPackageSpecifier(declaration.source));
+      const declaredVundeka = hasVundekaSpecifier && isDeclaredVundekaPackage(declaration.source, rootFile);
+      const npmName = getNpmPackageName(declaration.source);
+      const declaredNpm = typeof npmName === 'string' && npmDependencyNames.has(npmName);
+      const isVundekaPackage = !isStd && !isCurated && hasVundekaSpecifier && (declaredVundeka || !declaredNpm);
+      const isNpm = !isStd && !isCurated && !isVundekaPackage && Boolean(npmName);
       if (declaration.specifiers.some(item => item.imported === 'default') && !isNpm) {
         throw new ModuleResolutionError('Default imports are supported for declared npm dependencies only; Vundeka source modules use named imports.', declaration, 'PAXI3009');
       }
-      const isVundekaPackage = Boolean(parseVundekaPackageSpecifier(declaration.source));
       const imported = (isStd || isCurated)
         ? await resolveStandardModule(declaration.source, declaration, String(stdRuntime).replace(/\/$/, ''), String(curatedRuntimeBase).replace(/\/$/, ''))
         : isNpm

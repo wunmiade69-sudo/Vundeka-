@@ -10,6 +10,7 @@ const sampleSource = [
   'import { formatCurrency, clamp } from "@vundeka/std/number"',
   'import { slugify } from "@vundeka/std/string"',
   'import formatMoney from "tiny-format"',
+  'import { double } from "@demo/math"',
   '',
   'app ProductionBuildDemo {',
   '  state price = 125000',
@@ -18,7 +19,8 @@ const sampleSource = [
   '      heading("Production build", level: 1)',
   '      text(formatCurrency(clamp(price, 0, 1000000), "NGN"))',
   '      text(slugify("Build with Vundeka"))',
-  '      text(formatMoney(price))',
+  '      text(formatMoney(price))
+      text(double(price))',
   '    }',
   '  }',
   '}',
@@ -39,7 +41,7 @@ async function createProject() {
     name: 'build-demo',
     private: true,
     type: 'module',
-    dependencies: { 'tiny-format': '1.0.0' }
+    dependencies: { 'tiny-format': '1.0.0', '@demo/math': '1.0.0' }
   }, null, 2) + '\n');
   await writeFile(resolve(cwd, 'node_modules/tiny-format/package.json'), JSON.stringify({
     name: 'tiny-format',
@@ -55,6 +57,14 @@ async function createProject() {
     '.tiny-theme { color: #123456; }\n');
   await writeFile(resolve(cwd, 'node_modules/tiny-format/mark.svg'),
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0h2v2H0z"/></svg>\n');
+  await mkdir(resolve(cwd, 'node_modules/@demo/math'), { recursive: true });
+  await writeFile(resolve(cwd, 'node_modules/@demo/math/package.json'), JSON.stringify({
+    name: '@demo/math',
+    version: '1.0.0',
+    type: 'module',
+    exports: './index.js'
+  }, null, 2) + '\n');
+  await writeFile(resolve(cwd, 'node_modules/@demo/math/index.js'), 'export function double(value) { return Number(value) * 2; }\n');
   await writeFile(resolve(cwd, 'src/main.vdk'), sampleSource);
   return cwd;
 }
@@ -85,6 +95,7 @@ test('production build emits a minified single-file ESM bundle and processed CSS
     assert.match(html, /\.\/app\.js/);
     assert.match(html, /\.\/app\.css/);
     assert.match(code, /NGN /);
+    assert.match(code, /double/);
     assert.doesNotMatch(code, /from\s*["'](?:tiny-format|@vundeka\/frontend|\.\.\/packages\/)/);
     assert.doesNotMatch(code, /function formatMoney\s*\(/);
     assert.match(css, /\.vdk-button/);

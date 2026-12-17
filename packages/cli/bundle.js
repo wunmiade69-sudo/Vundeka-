@@ -27,7 +27,6 @@ export async function bundleApplication({
     bundle = await rollup({
       input: entryFile,
       treeshake: {
-        moduleSideEffects: 'no-external',
         propertyReadSideEffects: true
       },
       plugins: [
