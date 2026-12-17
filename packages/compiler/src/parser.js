@@ -301,7 +301,7 @@ class Parser {
     const name = this.identifier('Expected a function name');
     this.expect('(', undefined, 'Expected ( after function name');
     const params = [];
-    const paramTypes = {};
+    const paramTypes = Object.create(null);
     while (!this.is(')') && !this.is('eof')) {
       const param = this.identifier('Expected a function parameter name');
       params.push(param);
