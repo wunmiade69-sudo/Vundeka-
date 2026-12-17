@@ -301,16 +301,22 @@ class Parser {
     const name = this.identifier('Expected a function name');
     this.expect('(', undefined, 'Expected ( after function name');
     const params = [];
+    const paramTypes = {};
     while (!this.is(')') && !this.is('eof')) {
-      params.push(this.identifier('Expected a function parameter name'));
+      const param = this.identifier('Expected a function parameter name');
+      params.push(param);
+      if (this.match(':')) paramTypes[param] = this.identifier('Expected a parameter type after :');
       if (!this.match(',')) break;
     }
     this.expect(')', undefined, 'Expected ) after function parameters');
+    const returnType = this.match(':')
+      ? this.identifier('Expected a return type after :')
+      : null;
     this.expect('{', undefined, 'Expected { before function body');
     this.expect('identifier', 'return', 'Function bodies must contain one return expression in this release');
     const value = this.parseValue();
     this.expect('}', undefined, 'Expected } after function return expression');
-    return { type: 'FunctionDeclaration', name, params, value, exported, line: token.line, column: token.column };
+    return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, exported, line: token.line, column: token.column };
   }
 
   parseConstantDeclaration(exported = false) {
