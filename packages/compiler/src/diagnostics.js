@@ -34,6 +34,12 @@ const CONTROL_FLOW_CODES = new Set([
   "PAXI2054", "PAXI2055", "PAXI2056", "PAXI2057", "PAXI2058",
   "PAXI2063", "PAXI2064", "PAXI2069", "PAXI2070"
 ]);
+const AST_NODE_TYPES = new Set([
+  "Program", "Module", "App", "ImportDeclaration", "ComponentDeclaration",
+  "FunctionDeclaration", "ConstantDeclaration", "StateDeclaration", "Page",
+  "Component", "If", "Each", "EventHandler", "IdentifierReference",
+  "MemberExpression", "CallExpression", "ObjectLiteral"
+]);
 const TYPE_CODES = new Set([
   "PAXI2013", "PAXI2016", "PAXI2018", "PAXI2019", "PAXI2020", "PAXI2021",
   "PAXI2022", "PAXI2023", "PAXI2024", "PAXI2031", "PAXI2033",
@@ -104,7 +110,7 @@ export function attachSourceContext(root, { name = "<source>", text: sourceText 
       for (const item of value) visit(item);
       return;
     }
-    if (typeof value.type === "string") {
+    if (AST_NODE_TYPES.has(value.type)) {
       value.sourceText = sourceText;
       value.sourceFile = name;
     }
