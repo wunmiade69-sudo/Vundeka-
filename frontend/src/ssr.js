@@ -301,6 +301,6 @@ export function deserializeHydrationData(serialized) {
 
 /** Render an application/json data block for client bootstrap. */
 export function renderHydrationScript(value,id='__vundeka_hydration') {
-  if (typeof id!=='string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id)) throw new TypeError('Hydration script id must be a valid HTML id.');
+  if (typeof id!=='string' || !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(id)) throw new TypeError('Hydration script id must be a valid HTML id.');
   return '<script type="application/json" id="'+id+'">'+serializeHydrationData(value)+'</script>';
 }

@@ -429,9 +429,9 @@ export async function startDevServer({
   const clients = new Set();
 
   async function performBuild(changedPaths) {
-    const graphEntries = new Set([...Object.keys(moduleGraph), entryPath]);
+    const activeGraphPaths = new Set([...Object.keys(moduleGraph), entryPath]);
     const sourceOnlyChanges = changedPaths.length > 0 && changedPaths.every(path => ['.vdk', '.paxi'].includes(extname(path).toLowerCase()));
-    if (sourceOnlyChanges && changedPaths.every(path => !graphEntries.has(path))) return;
+    if (sourceOnlyChanges && changedPaths.every(path => !activeGraphPaths.has(path))) return;
     const result = await runIsolatedBuild({
       cwd: projectRoot,
       input,

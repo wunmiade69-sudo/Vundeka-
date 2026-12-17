@@ -39,7 +39,9 @@ test('incremental cache invalidates when parser options change',async t=>{
 });
 test('incremental cache refuses paths outside project root',async t=>{
  const {root,entry}=await createProject(t);
- await assert.rejects(compileProject(entry,{rootDir:root,cacheDirectory:resolve(root,'..','outside-cache')}),/must be inside the project root/);
+ const result=await compileProject(entry,{rootDir:root,cacheDirectory:resolve(root,'..','outside-cache')});
+ assert.equal(result.success,false);
+ assert.match(result.diagnostics.map(item=>item.message).join(' '),/must be inside the project root/);
 });
 test('corrupt cache entries are reparsed safely',async t=>{
  const {root,entry}=await createProject(t),options={rootDir:root,cacheDirectory:'.vundeka/cache/compiler'};
