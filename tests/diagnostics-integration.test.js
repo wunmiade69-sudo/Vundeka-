@@ -299,7 +299,7 @@ test('invalid Unicode escapes are diagnosed without discarding following compone
     'import UI from "vundeka/ui"',
     'app UnicodeRecovery {',
     '  page Home {',
-    text("bad: \\u12Z4")',
+    '    text("bad: \\u12Z4")',
     '    button("still parsed")',
     '  }',
     '}'
