@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, stat, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runNodeWorker } from '../packages/cli/isolate.js';
+import { runIsolatedBuild, runNodeWorker } from '../packages/cli/isolate.js';
 
 async function workerFile(t, source) {
   const directory = await mkdtemp(resolve(tmpdir(), 'vundeka-isolation-test-'));
@@ -77,4 +77,40 @@ test('timeout terminates descendants in the build worker process group', async t
   );
   await new Promise(resolvePromise => setTimeout(resolvePromise, 1100));
   await assert.rejects(stat(markerPath), { code: 'ENOENT' });
+});
+test('production build completes through the bounded worker process', async t => {
+  const cwd = await mkdtemp(resolve(tmpdir(), 'vundeka-isolated-build-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(resolve(cwd, 'src'), { recursive: true });
+  const manifest = {
+    name: 'isolated-build-demo',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.paxi'
+  };
+  await writeFile(resolve(cwd, 'vundeka.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await writeFile(resolve(cwd, 'src/main.paxi'), [
+    'import UI from "paxi/ui"',
+    'app IsolatedBuildDemo {',
+    '  page Home {',
+    '    text("Built by an isolated Vundeka worker")',
+    '  }',
+    '}',
+    ''
+  ].join('\n'));
+
+  const result = await runIsolatedBuild({ cwd, input: manifest.entry, manifest });
+  assert.equal(result.success, true);
+  assert.equal(result.bundle.singleFile, true);
+  assert.equal(result.bundle.minified, true);
+  const bundle = await readFile(resolve(cwd, 'dist/app.js'), 'utf8');
+  assert.match(bundle, /Built by an isolated Vundeka worker/);
+});
+
+test('sandbox mode rejects an untrusted worker path instead of running it unsandboxed', async t => {
+  const workerPath = await workerFile(t, 'process.stdout.write("must not run")');
+  await assert.rejects(
+    runNodeWorker({ workerPath, sandbox: true }),
+    /OS sandboxing with bubblewrap is available only on Linux|Sandbox mode is restricted to the trusted Vundeka build worker/
+  );
 });
