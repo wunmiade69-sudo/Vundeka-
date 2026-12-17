@@ -73,6 +73,7 @@ test('dev server serves the built app and injects the HMR client', async t => {
   assert.match(clientSource, /js-update/);
 
   const bootstrap = await fetch(server.url + '/__vundeka/bootstrap.js');
+  assert.doesNotMatch(html, /src=["']\.\/app\.js["']/);
   assert.equal(bootstrap.status, 200);
   const bootstrapSource = await bootstrap.text();
   assert.match(bootstrapSource, /__paxiDispose/);
