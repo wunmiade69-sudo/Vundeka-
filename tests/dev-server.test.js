@@ -48,7 +48,7 @@ async function nextSseEvent(reader, eventName, timeoutMs = 10_000) {
     }
     if (result.done) throw new Error('HMR event stream closed unexpectedly');
     buffer += decoder.decode(result.value, { stream: true });
-    if (buffer.includes(`event: ${eventName}\\n`)) return buffer;
+    if (buffer.includes(`event: ${eventName}\n`)) return buffer;
   }
   throw new Error('Timed out waiting for HMR event');
 }
