@@ -78,17 +78,17 @@ async function createGraphProject(t) {
     '  page Home { Panel() }',
     '}',
     ''
-  ].join('\\n'));
+  ].join('\n'));
   await mkdir(resolve(project.cwd, 'src/components'), { recursive: true });
   await writeFile(resolve(project.cwd, 'src/components/panel.vdk'), [
     'import { Label } from "./label.vdk"',
     'export component Panel() { card { Label() } }',
     ''
-  ].join('\\n'));
+  ].join('\n'));
   await writeFile(resolve(project.cwd, 'src/components/label.vdk'), [
     'export component Label() { text("Graph label v1") }',
     ''
-  ].join('\\n'));
+  ].join('\n'));
   return project;
 }
 
@@ -108,7 +108,7 @@ test('dev server serves the built app and injects the HMR client', async t => {
   assert.equal(client.status, 200);
   const clientSource = await client.text();
   assert.match(clientSource, /new WebSocket/);
-  assert.match(clientSource, /__vundeka\\/ws/);
+  assert.match(clientSource, /__vundeka\/ws/);
   assert.match(clientSource, /js-update/);
 
   const bootstrap = await fetch(server.url + '/__vundeka/bootstrap.js');
@@ -135,7 +135,7 @@ test('frontend dependency changes send WebSocket HMR updates with transitive inv
   socket = await connectWebSocket(server.url.replace(/^http:/, 'ws:') + '/__vundeka/ws');
   const updatePromise = nextWebSocketMessage(socket, message => message.type === 'js-update');
 
-  await writeFile(resolve(cwd, 'src/components/label.vdk'), 'export component Label() { text("Graph label v2") }\\n');
+  await writeFile(resolve(cwd, 'src/components/label.vdk'), 'export component Label() { text("Graph label v2") }\n');
   const update = await updatePromise;
   assert.equal(update.type, 'js-update');
   assert.ok(update.data.changedModules.includes('src/components/label.vdk'));
