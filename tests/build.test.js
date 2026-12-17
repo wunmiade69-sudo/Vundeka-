@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile, readdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { buildProject, validateRuntimeCompatibility } from '../packages/cli/build.js';
@@ -195,4 +195,23 @@ test('runtime compatibility validation rejects mismatched compiler metadata', as
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+test('build refuses symlinked output parent directories', async t => {
+  const cwd = await createProject();
+  const external = await mkdtemp(resolve(tmpdir(), 'vundeka-external-output-'));
+  t.after(async () => {
+    await rm(cwd, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
+  });
+  await symlink(external, resolve(cwd, '.vundeka'));
+  await assert.rejects(
+    buildProject({
+      cwd,
+      input: 'src/main.vdk',
+      outputDir: '.vundeka/dev-dist',
+      manifest: await manifestAt(cwd)
+    }),
+    /Build output parent directories must be regular project directories/
+  );
+  assert.deepEqual(await readdir(external), []);
 });
