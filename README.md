@@ -6,6 +6,10 @@ Vundeka is an independent programming-language and frontend ecosystem prototype.
 
 The compiler source track adds recoverable parser diagnostics while keeping the legacy `parse()` and `parseModule()` APIs fail-fast. The new `parseWithDiagnostics()` and `parseModuleWithDiagnostics()` APIs report multiple syntax errors, retain later valid top-level declarations, and allow semantic analysis to continue on the recovered AST. Compilation remains unsuccessful and emits no code whenever syntax errors were recovered. See the [Compiler Recovery milestone notes](docs/COMPILER-RECOVERY-0.10.1-alpha.9.md).
 
+## Compiler source milestone — 0.10.1-alpha.10
+
+Fine-grained recovery now continues inside nested component child lists and malformed event handlers instead of discarding their enclosing UI tree. The new tolerant `tokenizeWithDiagnostics()` API recovers from unsupported characters and malformed Unicode escapes while the existing `tokenize()`, `parse()` and `parseModule()` APIs remain fail-fast. Compiler diagnostics can include targeted keyword and delimiter suggestions. See the [Fine-Grained Compiler Recovery notes](docs/FINE-GRAINED-COMPILER-RECOVERY-0.10.1-alpha.10.md).
+
 ## Current source version
 
 **Vundeka 0.8.5-alpha.1**
