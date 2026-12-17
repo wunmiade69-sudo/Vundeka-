@@ -60,6 +60,22 @@ export function analyze(program) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(state.name) || JS_RESERVED.has(state.name) || state.name.startsWith('__vdk') || state.name.startsWith('__paxi')) add('State names must be valid non-reserved identifiers and cannot use reserved compiler prefixes', state, 'PAXI2025');
     if (states.has(state.name)) add(`Duplicate state variable "${state.name}"`, state, 'PAXI2026');
     if (!isLiteral(state.initial)) add('State initial values must be literals, arrays or object records containing literal values', state, 'PAXI2027');
+    const primitiveTypes = new Set(['string', 'number', 'boolean']);
+    const inferredType = state.initial === null
+      ? 'null'
+      : Array.isArray(state.initial)
+        ? 'array'
+        : isObjectLiteral(state.initial)
+          ? 'object'
+          : typeof state.initial;
+    if (state.annotation) {
+      if (!primitiveTypes.has(state.annotation)) {
+        add(`Unknown state type "${state.annotation}". Supported explicit types in this release are string, number and boolean.`, state, 'VDKC0008');
+      } else if (state.annotation !== inferredType) {
+        add(`State "${state.name}" is annotated as ${state.annotation}, but its initial value has type ${inferredType}.`, state, 'VDKC0008');
+      }
+    }
+    state.inferredType = state.annotation || inferredType;
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();
