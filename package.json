@@ -1,6 +1,6 @@
 {
   "name": "vundeka-compiler-source",
-  "version": "0.10.2-alpha.3",
+  "version": "0.10.2-alpha.4",
   "private": true,
   "type": "module",
   "description": "Directly editable Vundeka compiler, project compiler and CLI source.",
