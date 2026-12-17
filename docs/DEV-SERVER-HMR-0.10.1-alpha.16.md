@@ -19,14 +19,16 @@ Every initial and subsequent build runs through the bounded build worker. The op
 
 The HTML response is served with a small Vundeka client that connects to `/__vundeka/events` using Server-Sent Events. The server polls the project tree, ignoring `.git`, `node_modules`, generated output, build directories and coverage. It watches at most 20,000 source/config/style/static files and does not follow symbolic links.
 
-Changes are debounced by the polling/build cycle:
+Changes are detected by the bounded polling/build cycle:
 
-- CSS-only changes rebuild the output and replace stylesheet URLs in the current document without navigating away.
-- Vundeka source, JavaScript, HTML, dependency-manifest, lockfile or asset changes rebuild and trigger a full page reload.
+- CSS changes rebuild the output and replace stylesheet URLs in the current document without navigating away.
+- For frontend-targeted `.vdk` applications, Vundeka source and JavaScript module changes rebuild the bundle and emit a `js-update` event. The bootstrap imports a versioned app entry module, disposes the previous frontend renderer instance, and mounts the new module without a full-page navigation.
+- Declared app-level `state` values are stored under `globalThis.__VUNDEKA_HMR_STATES__`, keyed by the Vundeka app name. Existing values survive replacement; newly declared state fields are initialized from their source defaults. Component-local hook state is recreated when the prior renderer is disposed.
+- Legacy `.paxi` applications do not use the frontend app-entry disposal contract and therefore use a full reload. HTML, static assets, dependency manifests, lockfiles and other non-module changes also use a full reload.
 - Failed builds leave the last successful output available and display a development error overlay. A successful rebuild clears the overlay.
 - Changes that arrive during a build are queued and rebuilt after the current build completes.
 
-This is a conservative HMR baseline. CSS updates are hot-applied. JavaScript changes currently use a full page reload; component state is not preserved across JavaScript rebuilds, and this release does not expose a general `import.meta.hot` accept/dispose API.
+This is an app-entry HMR contract, not a general-purpose module graph HMR runtime. It does not expose `import.meta.hot`, component-level accept/dispose callbacks or preserved component-local hook state. The frontend app entry is re-imported with a versioned URL after the previous app renderer is disposed.
 
 ## Server boundary
 
