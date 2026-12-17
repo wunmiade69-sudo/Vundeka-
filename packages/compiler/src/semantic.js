@@ -92,7 +92,12 @@ export function analyze(program) {
       if (!isValidDeclaredType(state.annotation)) {
         add(`Unsupported state type "${describeDeclaredType(state.annotation)}". Object types may contain string, number, boolean and nested object properties.`, state, 'VDKC0008');
       } else if (!matchesDeclaredType(state.annotation, state.initial)) {
-        add(`State "${state.name}" has an initial value that does not match declared type ${describeDeclaredType(state.annotation)}.`, state, 'VDKC0008');
+        if (typeof state.annotation === 'string') {
+          const actual = state.initial === null ? 'null' : Array.isArray(state.initial) ? 'array' : isObjectLiteral(state.initial) ? 'object' : typeof state.initial;
+          add(`State "${state.name}" is annotated as ${state.annotation}, but its initial value has type ${actual}.`, state, 'VDKC0008');
+        } else {
+          add(`State "${state.name}" has an initial value that does not match declared type ${describeDeclaredType(state.annotation)}.`, state, 'VDKC0008');
+        }
       }
     }
     state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : inferredType;

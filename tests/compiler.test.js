@@ -506,7 +506,7 @@ app TypedRecords {
   page Home("/") { text(profile.account.plan) }
 }`);
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
-  assert.match(valid.code, /"profile": \\{ "name": "Amina"/);
+  assert.match(valid.code, /"profile": \{ "name": "Amina"/);
 
   const missing = compile(`import UI from "vundeka/ui"
 app MissingField {
