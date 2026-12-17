@@ -211,7 +211,7 @@ app NpmImportDemo { page Home { text(formatMoney.formatMoney(12)) text(formatAmo
   assert.match(result.code, /import \\{ formatCurrency as VdkRootformatAmount \\} from "tiny-format"/);
   assert.match(result.code, /VdkRootformatMoney\\.formatMoney\\(12\\)/);
   assert.match(result.code, /VdkRootformatAmount\\(34\\)/);
-  assert.match(result.code, /from "@demo\\/math"/);
+  assert.match(result.code, /from "@demo\/math"/);
   assert.match(result.code, /VdkRootdouble\\(5\\)/);
 });
 

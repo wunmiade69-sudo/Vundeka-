@@ -19,8 +19,8 @@ const sampleSource = [
   '      heading("Production build", level: 1)',
   '      text(formatCurrency(clamp(price, 0, 1000000), "NGN"))',
   '      text(slugify("Build with Vundeka"))',
-  '      text(formatMoney(price))
-      text(double(price))',
+  '      text(formatMoney(price))',
+  '      text(double(price))',
   '    }',
   '  }',
   '}',
