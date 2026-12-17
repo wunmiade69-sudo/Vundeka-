@@ -247,7 +247,7 @@ test('invalid event handler recovery keeps later children of the same component'
     '  state count = 0',
     '  page Home {',
     '    button("Outer") {',
-    '      onClick { set(count, ) }',
+    '      onClick { set(count, , 1) }',
     '      text("This child must survive")',
     '    }',
     '  }',
