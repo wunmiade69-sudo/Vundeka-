@@ -177,7 +177,8 @@ export async function runNodeWorker({
         cwd: childCwd,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true
+        windowsHide: true,
+        detached: process.platform !== 'win32'
       });
 
       let stdout = '';
@@ -199,6 +200,17 @@ export async function runNodeWorker({
         if (settled) return;
         if (reason === 'timeout') timedOut = true;
         if (reason === 'overflow') overflow = true;
+        if (process.platform !== 'win32' && child.pid) {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+            return;
+          } catch (error) {
+            if (error.code !== 'ESRCH') {
+              child.kill('SIGKILL');
+              return;
+            }
+          }
+        }
         child.kill('SIGKILL');
       };
 
