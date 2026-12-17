@@ -146,7 +146,7 @@ function tokenizeInternal(source, recover) {
       continue;
     }
     report(
-      \`Unexpected character \${JSON.stringify(char)}\`,
+      'Unexpected character ' + JSON.stringify(char),
       { line, column, startOffset, endOffset: index + 1 }
     );
     // Recovery mode discards just the unsupported character and resumes
