@@ -48,7 +48,7 @@ app Broken { page Home { text("before") @ } }`;
 
 test('parser errors use the expected-token diagnostic and preserve legacy syntax codes', () => {
   const source = `${validImport}
-app Broken { page Home { text("unfinished") } }`;
+app Broken { page Home { text("unfinished") }`;
   const result = compile(source, { fileName: 'src/parser-error.vdk' });
   assert.equal(result.success, false);
 
