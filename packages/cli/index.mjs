@@ -4,7 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { compileProject } from '../compiler/node.js';
 import { formatCompilerDiagnostic } from '../compiler/index.js';
 import { validateManifest } from '../core/src/manifest.js';
-import { buildProject } from './build.js';
+import { runIsolatedBuild } from './isolate.js';
+import { startDevServer } from './dev-server.js';
 import { addLocalPackage, createVundekaPackage, installPackages, listPackages, removePackage, verifyPackages } from '../manager/index.js';
 
 const [command, ...args] = process.argv.slice(2);
@@ -20,7 +21,9 @@ Commands:
   verify                                        Verify installed package integrity against the lockfile
   check [file.vdk|file.paxi]                    Validate source and package imports
   build [file.vdk|file.paxi] [--out directory]  Create a minified single-entry production bundle
-        [--vundeka-env-file path]                Load allow-listed public build values
+        [--vundeka-env-file path] [--sandbox]     Isolate the build with Linux bubblewrap
+  dev [file.vdk|file.paxi] [--port number]        Start the loopback development server with HMR
+       [--host 127.0.0.1] [--sandbox]              Enable CSS hot updates and safe JS reloads
 
 The Vundeka source package manager installs only local file: Vundeka packages.
 Declare browser-compatible JavaScript dependencies in package.json and install them with npm before building.
@@ -38,9 +41,24 @@ function parseOptions(values, commandName) {
   let input = null;
   let output = null;
   let envFile = null;
+  let sandbox = false;
+  let port = null;
+  let host = null;
+  let pollIntervalMs = null;
   for (let index = 0; index < values.length; index += 1) {
     const value = values[index];
-    if (value === '--out') {
+    if (value === '--sandbox') {
+      sandbox = true;
+    } else if (value === '--port' || value === '--poll-interval') {
+      if (!values[index + 1] || values[index + 1].startsWith('--')) throw new Error(`${value} requires a number`);
+      const number = Number(values[++index]);
+      if (!Number.isSafeInteger(number)) throw new Error(`${value} must be an integer`);
+      if (value === '--port') port = number;
+      else pollIntervalMs = number;
+    } else if (value === '--host') {
+      if (!values[index + 1] || values[index + 1].startsWith('--')) throw new Error('--host requires a hostname');
+      host = values[++index];
+    } else if (value === '--out') {
       if (!values[index + 1] || values[index + 1].startsWith('--')) throw new Error('--out requires a path');
       output = values[++index];
     } else if (value === '--vundeka-env-file') {
@@ -51,8 +69,16 @@ function parseOptions(values, commandName) {
     } else if (!input) input = value;
     else throw new Error(`Unexpected argument: ${value}`);
   }
-  if (commandName === 'check' && (output || envFile)) throw new Error('check does not accept --out or --vundeka-env-file');
-  return { input, output, envFile };
+  if (commandName === 'check' && (output || envFile || sandbox || port !== null || host || pollIntervalMs !== null)) {
+    throw new Error('check does not accept build or dev server options');
+  }
+  if (commandName === 'build' && (port !== null || host || pollIntervalMs !== null)) {
+    throw new Error('build does not accept dev server options');
+  }
+  if (commandName === 'dev' && (output || envFile)) {
+    throw new Error('dev does not accept --out or --vundeka-env-file');
+  }
+  return { input, output, envFile, sandbox, port, host, pollIntervalMs };
 }
 
 async function loadManifest(cwd) {
@@ -135,6 +161,30 @@ async function main() {
     return;
   }
 
+  if (command === 'dev') {
+    const options = parseOptions(args, 'dev');
+    const manifest = await loadManifest(cwd);
+    const input = options.input || manifest?.entry;
+    if (!input) throw new Error('Usage: vundeka dev [file.vdk|file.paxi] (or provide vundeka.json with an entry)');
+    const server = await startDevServer({
+      cwd,
+      input,
+      manifest,
+      host: options.host || '127.0.0.1',
+      port: options.port ?? 5173,
+      pollIntervalMs: options.pollIntervalMs ?? 500,
+      sandbox: options.sandbox
+    });
+    console.log(`Vundeka dev server running at ${server.url}`);
+    const shutdown = async () => {
+      await server.close();
+      process.exitCode = 0;
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    return;
+  }
+
   if (command === 'check' || command === 'build') {
     const options = parseOptions(args, command);
     const manifest = await loadManifest(cwd);
@@ -151,12 +201,13 @@ async function main() {
       return;
     }
 
-    const result = await buildProject({
+    const result = await runIsolatedBuild({
       cwd,
       input,
       outputDir: options.output || 'dist',
       envFile: options.envFile,
-      manifest
+      manifest,
+      sandbox: options.sandbox
     });
     if (!result.success) {
       printDiagnostics(result.diagnostics, input);
