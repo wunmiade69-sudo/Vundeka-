@@ -7,7 +7,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileProgram, parse, parseModule } from './index.js';
+import { attachSourceContext, compileProgram, normalizeCompilerError, parse, parseModule } from './index.js';
 import { parseVundekaPackageSpecifier, resolveInstalledPackage, validateDependencyMap } from '../manager/index.js';
 
 const BUILTIN_MODULES = new Set(['vundeka/ui', 'paxi/ui', 'vundeka/http', 'paxi/http']);
@@ -42,6 +42,9 @@ class ModuleResolutionError extends Error {
     this.line = node?.line ?? 1;
     this.column = node?.column ?? 1;
     this.node = node;
+    this.sourceText = node?.sourceText || null;
+    this.startOffset = node?.startOffset;
+    this.endOffset = node?.endOffset;
   }
 }
 
@@ -102,14 +105,10 @@ function mapNodes(nodes, symbols, locals = new Set()) {
 }
 
 function diagnostic(error) {
-  return {
-    severity: 'error',
-    code: error.code || 'PAXI3000',
-    message: error.message,
-    line: error.line || 1,
-    column: error.column || 1,
-    ...(error.file ? { file: error.file } : error instanceof ModuleResolutionError && error.node?.sourceFile ? { file: error.node.sourceFile } : {})
-  };
+  return normalizeCompilerError(error, {
+    file: error.file || error.node?.sourceFile,
+    sourceText: error.sourceText || error.node?.sourceText
+  });
 }
 
 async function resolveStandardModule(specifier, declaration, runtimeBase) {
@@ -205,7 +204,11 @@ export async function compileProject(entryFile, options = {}) {
     }
 
     const source = await readFile(rootFile, 'utf8');
-    const program = parse(source);
+    const rootSourceName = relative(rootDir, rootFile).split(sep).join('/');
+    const program = attachSourceContext(parse(source), {
+      name: rootSourceName,
+      text: source
+    });
     const moduleCache = new Map();
     const active = [rootFile];
     const allModuleComponents = [];
@@ -265,7 +268,11 @@ export async function compileProject(entryFile, options = {}) {
       let moduleAst;
       const relativeFile = relative(rootDir, file).split(sep).join('/');
       try {
-        moduleAst = parseModule(await readFile(file, 'utf8'));
+        const moduleSource = await readFile(file, 'utf8');
+        moduleAst = attachSourceContext(parseModule(moduleSource), {
+          name: relativeFile,
+          text: moduleSource
+        });
         for (const declaration of moduleAst.imports) declaration.sourceFile = relativeFile;
         annotateSource(moduleAst.components, relativeFile);
         for (const declaration of [...moduleAst.functions, ...moduleAst.constants]) declaration.sourceFile = relativeFile;
