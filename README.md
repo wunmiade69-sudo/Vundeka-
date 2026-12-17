@@ -2,6 +2,10 @@
 
 Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.1-alpha.16: the CLI now emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
+## Compiler source milestone — 0.10.3-alpha.1
+
+The compiler now supports explicit `string`, `number` and `boolean` annotations on application state, validates each annotation against its initializer, and records inferred state types for unannotated declarations. Existing untyped programs remain compatible and annotations are erased from generated JavaScript. This is the first type-system foundation—not yet a complete static type system: function signatures, component props, unions, structural object types and cross-module type declarations remain future work. See [Static Type System Foundation](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.1.md).
+
 ## Compiler source milestone — 0.10.1-alpha.9
 
 The compiler source track adds recoverable parser diagnostics while keeping the legacy `parse()` and `parseModule()` APIs fail-fast. The new `parseWithDiagnostics()` and `parseModuleWithDiagnostics()` APIs report multiple syntax errors, retain later valid top-level declarations, and allow semantic analysis to continue on the recovered AST. Compilation remains unsuccessful and emits no code whenever syntax errors were recovered. See the [Compiler Recovery milestone notes](docs/COMPILER-RECOVERY-0.10.1-alpha.9.md).
