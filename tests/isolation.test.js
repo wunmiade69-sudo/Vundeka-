@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, stat, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runIsolatedBuild, runNodeWorker } from '../packages/cli/isolate.js';
+import { getKernelResourceSupport, runIsolatedBuild, runNodeWorker } from '../packages/cli/isolate.js';
 
 async function workerFile(t, source) {
   const directory = await mkdtemp(resolve(tmpdir(), 'vundeka-isolation-test-'));
@@ -113,4 +113,100 @@ test('sandbox mode rejects an untrusted worker path instead of running it unsand
     runNodeWorker({ workerPath, sandbox: true }),
     /OS sandboxing with bubblewrap is available only on Linux|Sandbox mode is restricted to the trusted Vundeka build worker/
   );
+});
+
+
+test('Linux build workers receive kernel-enforced process resource limits when prlimit is available', async t => {
+  const support = await getKernelResourceSupport();
+  if (!support.available) t.skip('Linux prlimit is not available on this runner.');
+
+  const workerPath = await workerFile(t, `
+    import { readFileSync } from 'node:fs';
+    process.stdout.write(readFileSync('/proc/self/limits', 'utf8'));
+  `);
+  const result = await runNodeWorker({
+    workerPath,
+    timeoutMs: 5000,
+    memoryMb: 256,
+    maxOutputBytes: 8192,
+    kernelLimitsMode: 'required',
+    kernelResourceLimits: {
+      cpuTimeSeconds: 3,
+      maxAddressSpaceMb: 2048,
+      maxFileSizeMb: 8,
+      maxOpenFiles: 64
+    }
+  });
+
+  assert.equal(result.resourceControls.kernelLimitsApplied, true);
+  assert.equal(result.resourceControls.limiter, 'prlimit');
+  assert.equal(result.resourceControls.mode, 'kernel-enforced');
+  assert.match(result.stdout, /Max cpu time\\s+3\\s+4\\s+seconds/);
+  assert.match(result.stdout, /Max address space\\s+2147483648\\s+2147483648\\s+bytes/);
+  assert.match(result.stdout, /Max file size\\s+8388608\\s+8388608\\s+bytes/);
+  assert.match(result.stdout, /Max open files\\s+64\\s+64\\s+files/);
+  assert.match(result.stdout, /Max core file size\\s+0\\s+0\\s+bytes/);
+});
+
+test('kernel CPU-time ceilings terminate CPU-bound workers before the wall-clock timeout', async t => {
+  const support = await getKernelResourceSupport();
+  if (!support.available) t.skip('Linux prlimit is not available on this runner.');
+
+  const workerPath = await workerFile(t, 'while (true) {}');
+  await assert.rejects(
+    runNodeWorker({
+      workerPath,
+      timeoutMs: 10_000,
+      memoryMb: 256,
+      maxOutputBytes: 2048,
+      kernelLimitsMode: 'required',
+      kernelResourceLimits: {
+        cpuTimeSeconds: 1,
+        maxAddressSpaceMb: 2048,
+        maxFileSizeMb: 8,
+        maxOpenFiles: 64
+      }
+    }),
+    /SIGXCPU|SIGKILL/
+  );
+});
+
+test('kernel resource limit configuration rejects invalid values and modes', async t => {
+  const workerPath = await workerFile(t, 'process.stdout.write("must not run")');
+  await assert.rejects(
+    runNodeWorker({ workerPath, kernelLimitsMode: 'eventually' }),
+    /kernelLimitsMode must be auto, required or off/
+  );
+  await assert.rejects(
+    runNodeWorker({
+      workerPath,
+      kernelLimitsMode: 'required',
+      kernelResourceLimits: { maxOpenFiles: 1 }
+    }),
+    /maxOpenFiles must be an integer between 32 and 4096/
+  );
+  await assert.rejects(
+    runNodeWorker({
+      workerPath,
+      kernelLimitsMode: 'required',
+      memoryMb: 512,
+      kernelResourceLimits: { maxAddressSpaceMb: 512 }
+    }),
+    /maxAddressSpaceMb must be at least memoryMb \\+ 256/
+  );
+});
+
+test('runtime-only mode is explicit when kernel limits are disabled', async t => {
+  const workerPath = await workerFile(t, 'process.stdout.write("ok")');
+  const result = await runNodeWorker({
+    workerPath,
+    timeoutMs: 5000,
+    memoryMb: 256,
+    maxOutputBytes: 2048,
+    kernelLimitsMode: 'off'
+  });
+  assert.equal(result.stdout, 'ok');
+  assert.equal(result.resourceControls.kernelLimitsApplied, false);
+  assert.equal(result.resourceControls.mode, 'runtime-only');
+  assert.equal(result.resourceControls.reason, 'disabled');
 });
