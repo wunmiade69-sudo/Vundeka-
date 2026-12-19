@@ -143,7 +143,7 @@ export function analyze(program) {
         }
       }
     }
-    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : typeof inferredType === 'string' ? inferredType : 'object';
+    state.inferredType = state.annotation || inferredType;
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();
@@ -245,14 +245,14 @@ export function analyze(program) {
   const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
     if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
     if (value === null) return 'null';
-    if (Array.isArray(value)) return 'array';
+    if (Array.isArray(value)) return inferLiteralType(value, depth);
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
         const inferred = inferTypeDescriptor(item, localTypes, depth + 1);
         if (inferred) properties[key] = inferred;
       }
-      return { kind: 'object', properties };
+      return { kind: 'object', properties, optionalProperties: [] };
     }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
     if (isReference(value)) {
