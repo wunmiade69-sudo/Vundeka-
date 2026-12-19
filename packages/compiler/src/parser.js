@@ -333,7 +333,7 @@ class Parser {
 
   parseTypeAnnotation(depth = 0) {
     const parsePrimary = () => {
-      if (depth >= MAX_TYPE_ANNOTATION_DEPTH && this.is('{')) {
+      if (depth >= MAX_TYPE_ANNOTATION_DEPTH && (this.is('{') || this.is('('))) {
         throw this.syntaxError(
           `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
           this.peek(),
@@ -380,7 +380,7 @@ class Parser {
           'PAXI1002'
         );
       }
-      types.push(this.parseTypeAnnotation(depth));
+      types.push(parsePrimary());
     } while (this.match('|'));
     return { kind: 'union', types };
   }
