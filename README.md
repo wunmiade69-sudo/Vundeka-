@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.5: structural object annotations are validated on application state, custom-component props, and function parameters/returns, including nested records and assignability checks. Type parsing has a bounded nesting depth, and the compiler reports structural type mismatches with stable diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.6: the compiler supports primitive and structural array annotations on application state, component props, and local function signatures. It validates every statically known array element and infers safe collection item types inside `each` blocks. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled `.vdk` applications target the source-first frontend runtime by default, while `.paxi` compatibility is preserved.
 
 ## Earlier compiler source milestone — 0.10.3-alpha.3
 
@@ -479,3 +479,8 @@ The static type system now supports structural object annotations on application
 ## Active compiler source milestone — 0.10.3-alpha.5
 
 Structural object types now apply consistently to application state, custom-component props, and function parameters and return values. The compiler checks nested required properties recursively, accepts additional properties under structural width-subtyping, validates typed values passed through nested custom components and local function calls, and verifies annotated function return expressions. Type annotations remain compile-time metadata and are erased from generated JavaScript. The parser rejects type annotations nested beyond 32 object levels with a source diagnostic instead of continuing recursive descent. Arrays, unions, nullable and optional properties, generics, and cross-module structural type declarations remain outside this milestone. See [Structural Signatures and Bounded Type Parsing](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.5.md).
+
+
+## Active compiler source milestone — 0.10.3-alpha.6
+
+Vundeka supports postfix array annotations such as `number[]`, `string[][]`, and `{ id: number, name: string }[]` across state declarations, custom-component props, and local function parameters and returns. The compiler checks each statically known element, including nested arrays and structural records. Empty array literals are assignable to a declared array type because no element contradicts the declaration. `each item in items` now infers an item's type from the collection; for arrays of object literals, only properties with compatible types across all elements are inferred as safely available. This is compile-time analysis: it does not add runtime validation for external API data. Union types, nullable and optional properties, generics, tuple types, and cross-module declared types remain future work.
