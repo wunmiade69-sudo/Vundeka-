@@ -332,27 +332,52 @@ class Parser {
   }
 
   parseTypeAnnotation(depth = 0) {
-    if (depth >= MAX_TYPE_ANNOTATION_DEPTH && this.is('{')) {
-      throw this.syntaxError(
-        `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
-        this.peek(),
-        'PAXI1002'
-      );
-    }
-    if (this.match('{')) {
-      const properties = Object.create(null);
-      while (!this.is('}') && !this.is('eof')) {
-        const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected a property name in object type');
-        const key = keyToken.value;
-        if (Object.hasOwn(properties, key)) throw this.syntaxError(`Duplicate property "${key}" in object type`, keyToken, 'PAXI1002');
-        this.expect(':', undefined, 'Expected : after object type property');
-        properties[key] = this.parseTypeAnnotation(depth + 1);
-        if (!this.match(',')) break;
+    const parsePrimary = () => {
+      if (depth >= MAX_TYPE_ANNOTATION_DEPTH && this.is('{')) {
+        throw this.syntaxError(
+          `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
+          this.peek(),
+          'PAXI1002'
+        );
       }
-      this.expect('}', undefined, 'Expected } after object type');
-      return { kind: 'object', properties };
-    }
-    return this.identifier('Expected a type name');
+      if (this.match('{')) {
+        const properties = Object.create(null);
+        const optionalProperties = [];
+        while (!this.is('}') && !this.is('eof')) {
+          const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected a property name in object type');
+          const key = keyToken.value;
+          if (Object.hasOwn(properties, key)) throw this.syntaxError(`Duplicate property "${key}" in object type`, keyToken, 'PAXI1002');
+          const optional = this.match('?');
+          this.expect(':', undefined, 'Expected : after object type property');
+          properties[key] = this.parseTypeAnnotation(depth + 1);
+          if (optional) optionalProperties.push(key);
+          if (!this.match(',')) break;
+        }
+        this.expect('}', undefined, 'Expected } after object type');
+        return { kind: 'object', properties, optionalProperties };
+      }
+      let type = this.identifier('Expected a type name');
+      while (this.match('[')) {
+        this.expect(']', undefined, 'Expected ] after array type suffix');
+        type = { kind: 'array', elementType: type };
+      }
+      return type;
+    };
+
+    const first = parsePrimary();
+    if (!this.match('|')) return first;
+    const types = [first];
+    do {
+      if (types.length >= MAX_TYPE_ANNOTATION_DEPTH) {
+        throw this.syntaxError(
+          `Type unions exceed the maximum supported member count (${MAX_TYPE_ANNOTATION_DEPTH})`,
+          this.peek(),
+          'PAXI1002'
+        );
+      }
+      types.push(this.parseTypeAnnotation(depth));
+    } while (this.match('|'));
+    return { kind: 'union', types };
   }
 
   parseState() {
