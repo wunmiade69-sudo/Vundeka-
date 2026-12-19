@@ -332,14 +332,15 @@ class Parser {
   }
 
   parseTypeAnnotation(depth = 0) {
-    if (depth >= MAX_TYPE_ANNOTATION_DEPTH && this.is('{')) {
-      throw this.syntaxError(
-        `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
-        this.peek(),
-        'PAXI1002'
-      );
-    }
-    if (this.match('{')) {
+    const nestingError = () => this.syntaxError(
+      `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
+      this.peek(),
+      'PAXI1002'
+    );
+    let type;
+    if (this.is('{')) {
+      if (depth >= MAX_TYPE_ANNOTATION_DEPTH) throw nestingError();
+      this.take();
       const properties = Object.create(null);
       while (!this.is('}') && !this.is('eof')) {
         const keyToken = this.is('string') ? this.take() : this.expect('identifier', undefined, 'Expected a property name in object type');
@@ -350,11 +351,20 @@ class Parser {
         if (!this.match(',')) break;
       }
       this.expect('}', undefined, 'Expected } after object type');
-      return { kind: 'object', properties };
+      type = { kind: 'object', properties };
+    } else {
+      type = this.identifier('Expected a type name');
     }
-    return this.identifier('Expected a type name');
+    let arrayDepth = 0;
+    while (this.is('[')) {
+      if (depth + arrayDepth >= MAX_TYPE_ANNOTATION_DEPTH) throw nestingError();
+      this.take();
+      this.expect(']', undefined, 'Expected ] after array type marker');
+      type = { kind: 'array', elementType: type };
+      arrayDepth += 1;
+    }
+    return type;
   }
-
   parseState() {
     const token = this.expect('identifier', 'state');
     const name = this.identifier('Expected a state variable name');
