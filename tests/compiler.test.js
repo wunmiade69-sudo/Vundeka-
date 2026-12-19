@@ -688,6 +688,16 @@ app RequiredProperty {
   assert.ok(required.diagnostics.some(item =>
     item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProfileCard" expects/.test(item.message)
   ));
+
+  const wrongOptional = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname?: string }) {
+  text(profile.name)
+}
+app WrongOptionalProperty {
+  page Home { ProfileCard({ name: "Amina", nickname: 42 }) }
+}`);
+  assert.equal(wrongOptional.success, false);
+  assert.ok(wrongOptional.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
 });
 
 test('Vundeka supports empty arrays for typed collections and nullable unions', () => {
