@@ -70,7 +70,7 @@ const getArrayElementType = type => {
   if (!isArrayType(type)) return null;
   if (Object.hasOwn(type, 'elementType')) return type.elementType;
   const elements = Array.isArray(type.elementTypes) ? type.elementTypes : [];
-  if (elements.length === 0) return null;
+  if (elements.length === 0) return 'unknown';
   const first = elements[0];
   if (elements.every(item => isTypeAssignable(first, item) && isTypeAssignable(item, first))) return first;
   if (elements.every(isObjectType)) {
@@ -83,7 +83,7 @@ const getArrayElementType = type => {
     }
     return { kind: 'object', properties };
   }
-  return null;
+  return 'unknown';
 };
 const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
 const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
