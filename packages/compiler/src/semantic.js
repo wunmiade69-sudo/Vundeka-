@@ -246,7 +246,12 @@ export function analyze(program) {
   const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
     if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
     if (value === null) return 'null';
-    if (Array.isArray(value)) return inferLiteralType(value, depth);
+    if (Array.isArray(value)) {
+      if (value.length === 0) return { kind: 'array', elementType: 'never' };
+      const elements = value.map(item => inferTypeDescriptor(item, localTypes, depth + 1));
+      if (elements.some(item => !item)) return null;
+      return { kind: 'array', elementType: unionType(elements) };
+    }
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
