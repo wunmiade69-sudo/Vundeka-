@@ -611,3 +611,12 @@ app BoundedTypes { page Home { text("x") } }`);
     item.message.includes('Type annotation nesting exceeds the maximum supported depth')
   ));
 });
+
+
+test('Vundeka accepts the documented maximum structural type depth', () => {
+  const nested = '{ value: '.repeat(32) + 'string' + ' }'.repeat(32);
+  const result = compile(`import UI from "vundeka/ui"
+component DeepRecord(value: ${nested}) { text("bounded") }
+app MaximumDepth { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
