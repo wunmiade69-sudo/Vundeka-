@@ -682,3 +682,17 @@ app InvalidEach {
   assert.equal(invalid.success, false);
   assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductCard" expects/.test(item.message)));
 });
+
+
+test('Vundeka infers collection items from typed array component props', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+component ProductList(products: { id: number, name: string }[]) {
+  each product in products key product.id { ProductCard(product) }
+}
+app TypedComponentCollection {
+  state products: { id: number, name: string }[] = [{ id: 1, name: "Starter" }]
+  page Home { ProductList(products) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
