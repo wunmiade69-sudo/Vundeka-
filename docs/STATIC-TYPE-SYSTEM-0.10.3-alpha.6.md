@@ -26,6 +26,11 @@ component ProductList(products: { id: number, name: string }[]) {
   }
 }
 
+app ProductCatalogue {
+  state products: { id: number, name: string }[] = [{ id: 1, name: "Starter" }]
+  page Home { ProductList(products) }
+}
+
 function keepIds(values: number[]): number[] {
   return values
 }
@@ -44,7 +49,7 @@ function keepIds(values: number[]): number[] {
 
 An `each item in items` block infers the item type from a known array state. For object arrays, the compiler makes properties available only when they exist with compatible types across all statically known elements. This avoids treating a property present on only one element, or with conflicting element types, as universally safe. A declared array type supplies its declared element type even when its initial array is empty.
 
-The `each` source remains a declared array state in this release. The language does not yet infer collection item types from arbitrary API responses or dynamic expressions.
+The `each` source must be either a declared array state or a component parameter with an explicit array type. The compiler does not yet infer collection item types from arbitrary API responses or dynamic expressions.
 
 ## Resource boundary
 
