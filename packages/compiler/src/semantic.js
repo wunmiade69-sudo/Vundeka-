@@ -427,13 +427,16 @@ export function analyze(program) {
     if (node.type === 'Each') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(node.itemName) || JS_RESERVED.has(node.itemName) || node.itemName.startsWith('__')) add('Collection item names must be valid non-reserved identifiers', node, 'PAXI2054');
       const sourceName = isReference(node.source) ? node.source.name : null;
-      if (!sourceName || !states.has(sourceName) || !Array.isArray(states.get(sourceName).initial)) add('each currently requires a declared array state, for example: each item in items { ... }', node, 'PAXI2055');
+      const sourceType = inferTypeDescriptor(node.source, localTypes);
+      const stateArraySource = sourceName && states.has(sourceName) && Array.isArray(states.get(sourceName).initial);
+      const typedLocalArraySource = sourceName && locals.has(sourceName) && isArrayType(sourceType);
+      if (!stateArraySource && !typedLocalArraySource) add('each requires a declared array state or a typed array component prop, for example: each item in items { ... }', node, 'PAXI2055');
       checkReferences(node.source, node, true, 'each collection', locals, localTypes);
       const nextLocals = new Set(locals);
       if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
       nextLocals.add(node.itemName);
       const nextLocalTypes = new Map(localTypes);
-      const collectionElementType = getArrayElementType(inferTypeDescriptor(node.source, localTypes));
+      const collectionElementType = getArrayElementType(sourceType);
       if (collectionElementType) nextLocalTypes.set(node.itemName, collectionElementType);
       if (node.key !== null && node.key !== undefined) {
         checkReferences(node.key, node, true, 'each key selector', nextLocals, nextLocalTypes);
