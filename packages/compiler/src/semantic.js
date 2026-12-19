@@ -71,6 +71,7 @@ const unionType = types => {
   for (const type of flattened) {
     if (!unique.some(existing => JSON.stringify(existing) === JSON.stringify(type))) unique.push(type);
   }
+  if (unique.length > MAX_UNION_MEMBERS) return null;
   return unique.length === 1 ? unique[0] : { kind: 'union', types: unique };
 };
 const inferLiteralType = (value, depth = 0) => {
