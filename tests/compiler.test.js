@@ -665,6 +665,17 @@ app InvalidUnion {
 }`);
   assert.equal(invalidUnion.success, false);
   assert.ok(invalidUnion.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const invalidFunctionArgument = compile(`import UI from "vundeka/ui"
+function echoNames(values: string[]): string[] {
+  return values
+}
+const names = echoNames([1, 2, 3])
+app InvalidArrayArgument { page Home { text("invalid") } }`);
+  assert.equal(invalidFunctionArgument.success, false);
+  assert.ok(invalidFunctionArgument.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Argument 1 expects/.test(item.message)
+  ));
 });
 
 test('Vundeka distinguishes optional and required structural properties', () => {
