@@ -687,6 +687,17 @@ app InvalidEach {
 });
 
 
+
+test('Vundeka treats object collection items with no shared fields as empty records', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app EmptyCommonRecord {
+  state records = [{ id: 1 }, { name: "no title" }]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "NeedsTitle" expects/.test(item.message)));
+});
 test('Vundeka infers collection items from typed array component props', () => {
   const result = compile(`import UI from "vundeka/ui"
 component ProductCard(product: { id: number, name: string }) { text(product.name) }
