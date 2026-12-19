@@ -620,3 +620,82 @@ component DeepRecord(value: ${nested}) { text("bounded") }
 app MaximumDepth { page Home { text("ok") } }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
+
+
+test('Vundeka validates typed arrays, union members and optional record properties', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+function echoValues(values: (string | number)[]): (string | number)[] {
+  return values
+}
+component ProfileCard(profile: { name: string, nickname?: string, tags: string[], id: string | number }) {
+  text(profile.name)
+}
+app CollectionAndUnionTypes {
+  state labels: string[] = ["alpha", "beta"]
+  state status: string | number = "active"
+  state profile: { name: string, nickname?: string, tags: string[], id: string | number } = {
+    name: "Amina",
+    tags: ["builder", "designer"],
+    id: 42
+  }
+  state mixed: (string | number)[] = ["one", 2, "three"]
+  page Home {
+    ProfileCard(profile)
+    text(echoValues(mixed))
+  }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.app.states.find(item => item.name === 'labels').inferredType.kind, 'array');
+  assert.equal(valid.ast.app.states.find(item => item.name === 'status').inferredType.kind, 'union');
+});
+
+test('Vundeka rejects invalid array elements and union values', () => {
+  const invalidArray = compile(`import UI from "vundeka/ui"
+app InvalidArray {
+  state scores: number[] = [1, "two", 3]
+  page Home { text("invalid") }
+}`);
+  assert.equal(invalidArray.success, false);
+  assert.ok(invalidArray.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const invalidUnion = compile(`import UI from "vundeka/ui"
+app InvalidUnion {
+  state status: string | number = true
+  page Home { text("invalid") }
+}`);
+  assert.equal(invalidUnion.success, false);
+  assert.ok(invalidUnion.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
+
+test('Vundeka distinguishes optional and required structural properties', () => {
+  const optional = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname?: string }) {
+  text(profile.name)
+}
+app OptionalProperty {
+  page Home { ProfileCard({ name: "Amina" }) }
+}`);
+  assert.equal(optional.success, true, JSON.stringify(optional.diagnostics));
+
+  const required = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname: string }) {
+  text(profile.name)
+}
+app RequiredProperty {
+  page Home { ProfileCard({ name: "Amina" }) }
+}`);
+  assert.equal(required.success, false);
+  assert.ok(required.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProfileCard" expects/.test(item.message)
+  ));
+});
+
+test('Vundeka supports empty arrays for typed collections and nullable unions', () => {
+  const result = compile(`import UI from "vundeka/ui"
+app EmptyAndNullable {
+  state names: string[] = []
+  state selected: string | null = null
+  page Home { text("ready") }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
