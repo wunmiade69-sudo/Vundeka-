@@ -357,7 +357,7 @@ class Parser {
         this.expect('}', undefined, 'Expected } after object type');
         type = { kind: 'object', properties, optionalProperties };
       } else if (this.match('(')) {
-        type = this.parseTypeAnnotation(depth);
+        type = this.parseTypeAnnotation(depth + 1);
         this.expect(')', undefined, 'Expected ) after grouped type annotation');
       } else {
         type = this.identifier('Expected a type name');
@@ -371,16 +371,18 @@ class Parser {
 
     const first = parsePrimary();
     if (!this.match('|')) return first;
-    const types = [first];
+    const types = first?.kind === 'union' ? [...first.types] : [first];
     do {
-      if (types.length >= MAX_TYPE_ANNOTATION_DEPTH) {
+      const next = parsePrimary();
+      const additions = next?.kind === 'union' ? next.types : [next];
+      if (types.length + additions.length > MAX_TYPE_ANNOTATION_DEPTH) {
         throw this.syntaxError(
           `Type unions exceed the maximum supported member count (${MAX_TYPE_ANNOTATION_DEPTH})`,
           this.peek(),
           'PAXI1002'
         );
       }
-      types.push(parsePrimary());
+      types.push(...additions);
     } while (this.match('|'));
     return { kind: 'union', types };
   }
