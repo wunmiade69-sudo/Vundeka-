@@ -544,11 +544,11 @@ component Dashboard(profile: { name: string, account: { plan: string, seats: num
   AccountCard(profile)
 }
 app StructuralProps {
-  state profile: { name: string, account: { plan: string, seats: number } } = {
+  state accountProfile: { name: string, account: { plan: string, seats: number } } = {
     name: "Amina",
     account: { plan: "Growth", seats: 5 }
   }
-  page Home { Dashboard(profile) }
+  page Home { Dashboard(accountProfile) }
 }`);
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
 
