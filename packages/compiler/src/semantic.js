@@ -81,7 +81,7 @@ const getArrayElementType = type => {
         properties[key] = propertyType;
       }
     }
-    if (Object.keys(properties).length > 0) return { kind: 'object', properties };
+    return { kind: 'object', properties };
   }
   return null;
 };
