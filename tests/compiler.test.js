@@ -699,3 +699,25 @@ app EmptyAndNullable {
 }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
+
+
+test('Vundeka bounds union annotations to 32 members', () => {
+  const allowed = Array.from({ length: 32 }, () => 'string').join(' | ');
+  const accepted = compile(`import UI from "vundeka/ui"
+app MaximumUnion {
+  state value: ${allowed} = "ok"
+  page Home { text("valid") }
+}`);
+  assert.equal(accepted.success, true, JSON.stringify(accepted.diagnostics));
+
+  const rejected = Array.from({ length: 33 }, () => 'string').join(' | ');
+  const result = compile(`import UI from "vundeka/ui"
+app ExcessiveUnion {
+  state value: ${rejected} = "ok"
+  page Home { text("invalid") }
+}`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item =>
+    item.message.includes('Type unions exceed the maximum supported member count')
+  ));
+});
