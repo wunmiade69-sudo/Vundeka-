@@ -476,7 +476,7 @@ This HMR release still refreshes the bundled app entry to apply code changes; it
 The static type system now supports structural object annotations on application state, including nested records. Required declared properties are checked recursively against object-literal initial values; additional properties are permitted using structural assignability. Supported property types are `string`, `number`, `boolean`, and nested object records. Existing primitive annotations and untyped state declarations remain compatible. Array element types, unions, nullable types, optional properties and cross-module structural declarations remain future work. See [Structural Object State Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.4.1.md).
 
 
-## Active compiler source milestone — 0.10.3-alpha.5
+## Earlier compiler source milestone — 0.10.3-alpha.5
 
 Structural object types now apply consistently to application state, custom-component props, and function parameters and return values. The compiler checks nested required properties recursively, accepts additional properties under structural width-subtyping, validates typed values passed through nested custom components and local function calls, and verifies annotated function return expressions. Type annotations remain compile-time metadata and are erased from generated JavaScript. The parser rejects type annotations nested beyond 32 object levels with a source diagnostic instead of continuing recursive descent. Arrays, unions, nullable and optional properties, generics, and cross-module structural type declarations remain outside this milestone. See [Structural Signatures and Bounded Type Parsing](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.5.md).
 
