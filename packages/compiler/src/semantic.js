@@ -19,29 +19,30 @@ const MAX_TYPE_ANNOTATION_DEPTH = 32;
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean']);
 const isObjectType = value => value !== null && typeof value === 'object' && value.kind === 'object';
 const isValidDeclaredType = (type, depth = 0) => {
-  if (depth > MAX_TYPE_ANNOTATION_DEPTH) return false;
   if (typeof type === 'string') return PRIMITIVE_TYPES.has(type);
-  if (!isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
   return Object.values(type.properties).every(property => isValidDeclaredType(property, depth + 1));
 };
-const describeDeclaredType = type => typeof type === 'string'
-  ? type
-  : isObjectType(type)
-    ? `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}: ${describeDeclaredType(value)}`).join(', ')} }`
-    : 'unknown';
-const isTypeAssignable = (expected, actual) => {
+const describeDeclaredType = (type, depth = 0) => {
+  if (depth > MAX_TYPE_ANNOTATION_DEPTH) return '…';
+  if (typeof type === 'string') return type;
+  if (!isObjectType(type)) return 'unknown';
+  return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
+};
+const isTypeAssignable = (expected, actual, depth = 0) => {
   if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
-  if (!isObjectType(expected) || !isObjectType(actual)) return false;
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(expected) || !isObjectType(actual)) return false;
   return Object.entries(expected.properties || {}).every(([key, type]) =>
-    Object.hasOwn(actual.properties || {}, key) && isTypeAssignable(type, actual.properties[key])
+    Object.hasOwn(actual.properties || {}, key) && isTypeAssignable(type, actual.properties[key], depth + 1)
   );
 };
-const inferLiteralType = value => {
+const inferLiteralType = (value, depth = 0) => {
+  if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   if (isObjectLiteral(value)) {
     const properties = Object.create(null);
-    for (const [key, item] of Object.entries(value.value || {})) properties[key] = inferLiteralType(item);
+    for (const [key, item] of Object.entries(value.value || {})) properties[key] = inferLiteralType(item, depth + 1);
     return { kind: 'object', properties };
   }
   return typeof value;
@@ -200,23 +201,6 @@ export function analyze(program) {
       return null;
     }
     if (isMember(expression.callee)) return memberSignature(expression.callee);
-    return null;
-  };
-  const inferValueType = (value, localTypes = new Map()) => {
-    if (value === null) return 'null';
-    if (Array.isArray(value)) return 'array';
-    if (isObjectLiteral(value)) return 'object';
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
-    if (isReference(value)) {
-      if (localTypes.has(value.name)) return localTypes.get(value.name);
-      const state = states.get(value.name);
-      if (state) return state.inferredType || null;
-      const constant = constantDefinitions.get(value.name);
-      if (constant) return inferValueType(constant.value, localTypes);
-      const fn = functionDefinitions.get(value.name);
-      return fn?.inferredReturnType || fn?.returnType || null;
-    }
-    if (isCall(value)) return callSignature(value)?.returns || null;
     return null;
   };
   const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
