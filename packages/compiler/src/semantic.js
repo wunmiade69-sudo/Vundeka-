@@ -428,24 +428,13 @@ export function analyze(program) {
       node.args.forEach((arg, index) => {
         checkReferences(arg, node, true, `${node.name} arguments`, locals, localTypes);
         const expected = customDefinition.paramTypes?.[customDefinition.params[index]] || null;
-        const actual = inferValueType(arg, localTypes);
-        if (expected && actual && expected !== actual) {
-          add(`Prop ${index + 1} of "${node.name}" expects ${expected}, received ${actual}.`, node, 'VDKC0008');
-        }
-      });
-      node.children.forEach(child => visit(child, locals, localTypes));
-      return;
-    }
-    const customComponent = componentDefinitions.get(node.name);
-    if (customComponent) {
-      const propTypes = customComponent.paramTypes || {};
-      customComponent.params.forEach((param, index) => {
-        const expected = propTypes[param];
-        const actual = inferTypeDescriptor(node.args[index], localTypes);
+        const actual = inferTypeDescriptor(arg, localTypes);
         if (expected && actual && isValidDeclaredType(expected) && !isTypeAssignable(expected, actual)) {
           add(`Prop ${index + 1} of "${node.name}" expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, node, 'VDKC0008');
         }
       });
+      node.children.forEach(child => visit(child, locals, localTypes));
+      return;
     }
     const allowed = OPTIONS[node.name] || new Set();
     for (const key of Object.keys(node.named)) if (!allowed.has(key)) add(`Unknown option "${key}" for component "${node.name}"`, node, 'PAXI2008');
