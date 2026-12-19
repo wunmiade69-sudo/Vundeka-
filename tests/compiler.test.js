@@ -627,6 +627,7 @@ test('Vundeka validates primitive and structural array state annotations', () =>
 app TypedCollections {
   state ids: number[] = [1, 2, 3]
   state matrix: number[][] = [[1, 2], [3, 4]]
+  state emptyIds: number[] = []
   state products: { id: number, name: string }[] = [
     { id: 1, name: "Starter" },
     { id: 2, name: "Growth" }
@@ -635,6 +636,8 @@ app TypedCollections {
 }`);
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
   assert.equal(valid.ast.app.states.find(state => state.name === 'ids').inferredType, 'array');
+  assert.equal(valid.ast.app.states.find(state => state.name === 'matrix').inferredType, 'array');
+  assert.equal(valid.ast.app.states.find(state => state.name === 'emptyIds').inferredType, 'array');
   assert.equal(valid.ast.app.states.find(state => state.name === 'products').inferredType, 'array');
 
   const wrongPrimitive = compile(`import UI from "vundeka/ui"
@@ -695,4 +698,19 @@ app TypedComponentCollection {
   page Home { ProductList(products) }
 }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('Vundeka bounds nested array type annotations', () => {
+  const tooDeep = 'number' + '[]'.repeat(33);
+  const rejected = compile(`import UI from "vundeka/ui"
+component TooDeep(values: ${tooDeep}) { text("safe") }
+app TooDeepArray { page Home { text("x") } }`);
+  assert.equal(rejected.success, false);
+  assert.ok(rejected.diagnostics.some(item => item.message.includes('Type annotation nesting exceeds the maximum supported depth')));
+
+  const maximum = 'number' + '[]'.repeat(32);
+  const accepted = compile(`import UI from "vundeka/ui"
+component MaximumDepth(values: ${maximum}) { text("bounded") }
+app MaximumArrayDepth { page Home { text("x") } }`);
+  assert.equal(accepted.success, true, JSON.stringify(accepted.diagnostics));
 });
