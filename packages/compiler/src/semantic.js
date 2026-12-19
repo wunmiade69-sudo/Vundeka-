@@ -31,8 +31,11 @@ const describeDeclaredType = (type, depth = 0) => {
   if (typeof type === 'string') return type;
   if (isArrayType(type)) {
     const elements = Array.isArray(type.elementTypes) ? type.elementTypes : [];
-    const element = type.elementType || (elements.length ? elements.map(item => describeDeclaredType(item, depth + 1)).filter((item, index, all) => all.indexOf(item) === index).join(' | ') : 'unknown');
-    return (typeof element === 'string' ? (type.elementType ? describeDeclaredType(type.elementType, depth + 1) : element) : describeDeclaredType(element, depth + 1)) + '[]';
+    const elementDescription = Object.hasOwn(type, 'elementType')
+      ? describeDeclaredType(type.elementType, depth + 1)
+      : (elements.length ? elements.map(item => describeDeclaredType(item, depth + 1)).filter((item, index, all) => all.indexOf(item) === index).join(' | ') : 'unknown');
+    const grouped = elementDescription.includes(' | ') ? '(' + elementDescription + ')' : elementDescription;
+    return grouped + '[]';
   }
   if (!isObjectType(type)) return 'unknown';
   return '{ ' + Object.entries(type.properties || {}).map(([key, value]) => key + ': ' + describeDeclaredType(value, depth + 1)).join(', ') + ' }';
