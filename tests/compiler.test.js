@@ -620,3 +620,64 @@ component DeepRecord(value: ${nested}) { text("bounded") }
 app MaximumDepth { page Home { text("ok") } }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
+
+
+test('Vundeka validates primitive and structural array state annotations', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+app TypedCollections {
+  state ids: number[] = [1, 2, 3]
+  state products: { id: number, name: string }[] = [
+    { id: 1, name: "Starter" },
+    { id: 2, name: "Growth" }
+  ]
+  page Home { text(ids) text(products) }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.app.states.find(state => state.name === 'ids').inferredType, 'array');
+  assert.equal(valid.ast.app.states.find(state => state.name === 'products').inferredType, 'array');
+
+  const wrongPrimitive = compile(`import UI from "vundeka/ui"
+app WrongPrimitiveArray { state ids: number[] = [1, "two"] page Home { text(ids) } }`);
+  assert.equal(wrongPrimitive.success, false);
+  assert.ok(wrongPrimitive.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /initial value does not match declared type number\[\]/.test(item.message)));
+
+  const wrongRecord = compile(`import UI from "vundeka/ui"
+app WrongRecordArray { state products: { id: number }[] = [{ id: "one" }] page Home { text(products) } }`);
+  assert.equal(wrongRecord.success, false);
+  assert.ok(wrongRecord.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
+
+test('Vundeka checks array function parameters and return annotations', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+function identity(values: number[]): number[] { return values }
+const ids = identity([1, 2, 3])
+app TypedArrayFunction { page Home { text(ids) } }`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.functions[0].inferredReturnType.kind, 'array');
+
+  const invalid = compile(`import UI from "vundeka/ui"
+function identity(values: number[]): number[] { return values }
+const ids = identity(["one", "two"])
+app InvalidArrayArgument { page Home { text(ids) } }`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Argument 1 expects number\[\], received string\[\]/.test(item.message)));
+});
+
+test('Vundeka infers collection item types for each blocks', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app TypedEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: "Growth" }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app InvalidEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: 3 }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductCard" expects/.test(item.message)));
+});
