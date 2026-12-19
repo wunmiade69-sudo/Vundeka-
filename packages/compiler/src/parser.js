@@ -340,6 +340,7 @@ class Parser {
           'PAXI1002'
         );
       }
+      let type;
       if (this.match('{')) {
         const properties = Object.create(null);
         const optionalProperties = [];
@@ -354,9 +355,13 @@ class Parser {
           if (!this.match(',')) break;
         }
         this.expect('}', undefined, 'Expected } after object type');
-        return { kind: 'object', properties, optionalProperties };
+        type = { kind: 'object', properties, optionalProperties };
+      } else if (this.match('(')) {
+        type = this.parseTypeAnnotation(depth);
+        this.expect(')', undefined, 'Expected ) after grouped type annotation');
+      } else {
+        type = this.identifier('Expected a type name');
       }
-      let type = this.identifier('Expected a type name');
       while (this.match('[')) {
         this.expect(']', undefined, 'Expected ] after array type suffix');
         type = { kind: 'array', elementType: type };
