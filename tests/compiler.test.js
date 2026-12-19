@@ -710,6 +710,7 @@ app UnknownCollectionItems {
   assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /received unknown/.test(item.message)));
 });
 
+test('Vundeka rejects typed component props with incompatible array element types', () => {
   const invalidProp = compile(`import UI from "vundeka/ui"
 component ProductList(products: number[]) { text("products") }
 app InvalidTypedArrayProp {
