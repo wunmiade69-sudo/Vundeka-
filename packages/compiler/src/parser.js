@@ -4,6 +4,7 @@ import { CompilerDiagnosticCode, createCompilerDiagnostic, normalizeCompilerErro
 const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
 const DEFAULT_MAX_DIAGNOSTICS = 100;
 const MAX_DIAGNOSTICS_LIMIT = 10000;
+const MAX_TYPE_ANNOTATION_DEPTH = 32;
 
 function resolveDiagnosticLimit(options = {}) {
   const limit = options?.maxDiagnostics ?? DEFAULT_MAX_DIAGNOSTICS;
@@ -290,7 +291,7 @@ class Parser {
     while (!this.is(')') && !this.is('eof')) {
       const param = this.identifier('Expected a component parameter name');
       params.push(param);
-      if (this.match(':')) paramTypes[param] = this.identifier('Expected a component parameter type after :');
+      if (this.match(':')) paramTypes[param] = this.parseTypeAnnotation();
       if (!this.match(',')) break;
     }
     this.expect(')', undefined, 'Expected ) after component parameters');
@@ -308,12 +309,12 @@ class Parser {
     while (!this.is(')') && !this.is('eof')) {
       const param = this.identifier('Expected a function parameter name');
       params.push(param);
-      if (this.match(':')) paramTypes[param] = this.identifier('Expected a parameter type after :');
+      if (this.match(':')) paramTypes[param] = this.parseTypeAnnotation();
       if (!this.match(',')) break;
     }
     this.expect(')', undefined, 'Expected ) after function parameters');
     const returnType = this.match(':')
-      ? this.identifier('Expected a return type after :')
+      ? this.parseTypeAnnotation()
       : null;
     this.expect('{', undefined, 'Expected { before function body');
     this.expect('identifier', 'return', 'Function bodies must contain one return expression in this release');
@@ -330,7 +331,14 @@ class Parser {
     return { type: 'ConstantDeclaration', name, value, exported, line: token.line, column: token.column };
   }
 
-  parseTypeAnnotation() {
+  parseTypeAnnotation(depth = 0) {
+    if (depth >= MAX_TYPE_ANNOTATION_DEPTH && this.is('{')) {
+      throw this.syntaxError(
+        `Type annotation nesting exceeds the maximum supported depth (${MAX_TYPE_ANNOTATION_DEPTH})`,
+        this.peek(),
+        'PAXI1002'
+      );
+    }
     if (this.match('{')) {
       const properties = Object.create(null);
       while (!this.is('}') && !this.is('eof')) {
@@ -338,7 +346,7 @@ class Parser {
         const key = keyToken.value;
         if (Object.hasOwn(properties, key)) throw this.syntaxError(`Duplicate property "${key}" in object type`, keyToken, 'PAXI1002');
         this.expect(':', undefined, 'Expected : after object type property');
-        properties[key] = this.parseTypeAnnotation();
+        properties[key] = this.parseTypeAnnotation(depth + 1);
         if (!this.match(',')) break;
       }
       this.expect('}', undefined, 'Expected } after object type');
