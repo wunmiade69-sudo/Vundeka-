@@ -18,20 +18,36 @@ const isLiteral = value => value === null || ['string', 'number', 'boolean'].inc
 const MAX_TYPE_ANNOTATION_DEPTH = 32;
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean']);
 const isObjectType = value => value !== null && typeof value === 'object' && value.kind === 'object';
+const isArrayType = value => value !== null && typeof value === 'object' && value.kind === 'array';
 const isValidDeclaredType = (type, depth = 0) => {
   if (typeof type === 'string') return PRIMITIVE_TYPES.has(type);
-  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
+  if (isArrayType(type)) return Object.hasOwn(type, 'elementType') && isValidDeclaredType(type.elementType, depth + 1);
+  if (!isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
   return Object.values(type.properties).every(property => isValidDeclaredType(property, depth + 1));
 };
 const describeDeclaredType = (type, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return '…';
   if (typeof type === 'string') return type;
+  if (isArrayType(type)) {
+    const elements = Array.isArray(type.elementTypes) ? type.elementTypes : [];
+    const element = type.elementType || (elements.length ? elements.map(item => describeDeclaredType(item, depth + 1)).filter((item, index, all) => all.indexOf(item) === index).join(' | ') : 'unknown');
+    return (typeof element === 'string' ? (type.elementType ? describeDeclaredType(type.elementType, depth + 1) : element) : describeDeclaredType(element, depth + 1)) + '[]';
+  }
   if (!isObjectType(type)) return 'unknown';
-  return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
+  return '{ ' + Object.entries(type.properties || {}).map(([key, value]) => key + ': ' + describeDeclaredType(value, depth + 1)).join(', ') + ' }';
 };
 const isTypeAssignable = (expected, actual, depth = 0) => {
   if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
-  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(expected) || !isObjectType(actual)) return false;
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
+  if (isArrayType(expected)) {
+    if (!isArrayType(actual)) return false;
+    const actualElements = Array.isArray(actual.elementTypes)
+      ? actual.elementTypes
+      : (Object.hasOwn(actual, 'elementType') && actual.elementType !== null ? [actual.elementType] : []);
+    return actualElements.every(element => isTypeAssignable(expected.elementType, element, depth + 1));
+  }
+  if (!isObjectType(expected) || !isObjectType(actual)) return false;
   return Object.entries(expected.properties || {}).every(([key, type]) =>
     Object.hasOwn(actual.properties || {}, key) && isTypeAssignable(type, actual.properties[key], depth + 1)
   );
@@ -39,13 +55,32 @@ const isTypeAssignable = (expected, actual, depth = 0) => {
 const inferLiteralType = (value, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
-  if (Array.isArray(value)) return 'array';
+  if (Array.isArray(value)) return { kind: 'array', elementTypes: value.map(item => inferLiteralType(item, depth + 1)).filter(Boolean) };
   if (isObjectLiteral(value)) {
     const properties = Object.create(null);
     for (const [key, item] of Object.entries(value.value || {})) properties[key] = inferLiteralType(item, depth + 1);
     return { kind: 'object', properties };
   }
   return typeof value;
+};
+const getArrayElementType = type => {
+  if (!isArrayType(type)) return null;
+  if (Object.hasOwn(type, 'elementType')) return type.elementType;
+  const elements = Array.isArray(type.elementTypes) ? type.elementTypes : [];
+  if (elements.length === 0) return null;
+  const first = elements[0];
+  if (elements.every(item => isTypeAssignable(first, item) && isTypeAssignable(item, first))) return first;
+  if (elements.every(isObjectType)) {
+    const properties = Object.create(null);
+    for (const [key, propertyType] of Object.entries(first.properties || {})) {
+      if (elements.every(item => Object.hasOwn(item.properties || {}, key) &&
+        isTypeAssignable(propertyType, item.properties[key]) && isTypeAssignable(item.properties[key], propertyType))) {
+        properties[key] = propertyType;
+      }
+    }
+    if (Object.keys(properties).length > 0) return { kind: 'object', properties };
+  }
+  return null;
 };
 const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
 const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
@@ -104,7 +139,9 @@ export function analyze(program) {
         }
       }
     }
-    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : typeof inferredType === 'string' ? inferredType : 'object';
+    state.inferredType = state.annotation
+      ? (isArrayType(state.annotation) ? 'array' : typeof state.annotation === 'string' ? state.annotation : 'object')
+      : (isArrayType(inferredType) ? 'array' : typeof inferredType === 'string' ? inferredType : 'object');
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();
@@ -206,7 +243,7 @@ export function analyze(program) {
   const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
     if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
     if (value === null) return 'null';
-    if (Array.isArray(value)) return 'array';
+    if (Array.isArray(value)) return { kind: 'array', elementTypes: value.map(item => inferTypeDescriptor(item, localTypes, depth + 1)).filter(Boolean) };
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
@@ -395,12 +432,15 @@ export function analyze(program) {
       const nextLocals = new Set(locals);
       if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
       nextLocals.add(node.itemName);
+      const nextLocalTypes = new Map(localTypes);
+      const collectionElementType = getArrayElementType(inferTypeDescriptor(node.source, localTypes));
+      if (collectionElementType) nextLocalTypes.set(node.itemName, collectionElementType);
       if (node.key !== null && node.key !== undefined) {
-        checkReferences(node.key, node, true, 'each key selector', nextLocals, localTypes);
+        checkReferences(node.key, node, true, 'each key selector', nextLocals, nextLocalTypes);
         if (!isMember(node.key) && !isReference(node.key)) add('each key must be a property or scalar reference, for example: key item.id', node, 'PAXI2069');
         if (node.children.length !== 1 || node.children[0]?.type !== 'Component') add('A keyed each block must render exactly one component root per item', node, 'PAXI2070');
       }
-      node.children.forEach(child => visit(child, nextLocals, localTypes));
+      node.children.forEach(child => visit(child, nextLocals, nextLocalTypes));
       return;
     }
     const customDefinition = componentDefinitions.get(node.name);
