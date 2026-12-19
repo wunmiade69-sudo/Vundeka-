@@ -698,6 +698,17 @@ app EmptyCommonRecord {
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "NeedsTitle" expects/.test(item.message)));
 });
+
+test('Vundeka rejects typed component use when collection item types are unknown', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app UnknownCollectionItems {
+  state records = [{ title: "valid" }, "not a record"]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /received unknown/.test(item.message)));
+});
 test('Vundeka infers collection items from typed array component props', () => {
   const result = compile(`import UI from "vundeka/ui"
 component ProductCard(product: { id: number, name: string }) { text(product.name) }
