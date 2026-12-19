@@ -626,6 +626,7 @@ test('Vundeka validates primitive and structural array state annotations', () =>
   const valid = compile(`import UI from "vundeka/ui"
 app TypedCollections {
   state ids: number[] = [1, 2, 3]
+  state matrix: number[][] = [[1, 2], [3, 4]]
   state products: { id: number, name: string }[] = [
     { id: 1, name: "Starter" },
     { id: 2, name: "Growth" }
