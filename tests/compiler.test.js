@@ -533,3 +533,90 @@ app ExtraFields {
 }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
+
+
+test('Vundeka validates structural custom-component props and nested prop forwarding', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component AccountCard(profile: { name: string, account: { plan: string, seats: number } }) {
+  text(profile.name)
+}
+component Dashboard(profile: { name: string, account: { plan: string, seats: number } }) {
+  AccountCard(profile)
+}
+app StructuralProps {
+  state accountProfile: { name: string, account: { plan: string, seats: number } } = {
+    name: "Amina",
+    account: { plan: "Growth", seats: 5 }
+  }
+  page Home { Dashboard(accountProfile) }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+component AccountCard(profile: { name: string, account: { plan: string, seats: number } }) {
+  text(profile.name)
+}
+app InvalidStructuralProp {
+  page Home {
+    AccountCard({ name: "Amina", account: { plan: "Growth", seats: "five" } })
+  }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Prop 1 of "AccountCard" expects/.test(item.message)
+  ));
+});
+
+test('Vundeka validates structural function arguments and return values', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+function echoProfile(value: { name: string, account: { plan: string } }): { name: string, account: { plan: string } } {
+  return value
+}
+const profile = echoProfile({ name: "Amina", account: { plan: "Growth" }, active: true })
+app StructuralFunctions {
+  page Home { text(profile.name) }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.functions[0].inferredReturnType.kind, 'object');
+
+  const invalidArgument = compile(`import UI from "vundeka/ui"
+function echoProfile(value: { name: string, account: { seats: number } }): { name: string, account: { seats: number } } {
+  return value
+}
+const profile = echoProfile({ name: "Amina", account: { seats: "five" } })
+app InvalidStructuralArgument { page Home { text("x") } }`);
+  assert.equal(invalidArgument.success, false);
+  assert.ok(invalidArgument.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Argument 1 expects/.test(item.message)
+  ));
+
+  const invalidReturn = compile(`import UI from "vundeka/ui"
+function broken(value: { name: string }): { name: string, active: boolean } {
+  return value
+}
+app InvalidStructuralReturn { page Home { text("x") } }`);
+  assert.equal(invalidReturn.success, false);
+  assert.ok(invalidReturn.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /declares return type/.test(item.message)
+  ));
+});
+
+test('Vundeka bounds nested type annotations before parser stack exhaustion', () => {
+  const nested = '{ value: '.repeat(40) + 'string' + ' }'.repeat(40);
+  const result = compile(`import UI from "vundeka/ui"
+component TooDeep(value: ${nested}) { text("safe") }
+app BoundedTypes { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item =>
+    item.message.includes('Type annotation nesting exceeds the maximum supported depth')
+  ));
+});
+
+
+test('Vundeka accepts the documented maximum structural type depth', () => {
+  const nested = '{ value: '.repeat(32) + 'string' + ' }'.repeat(32);
+  const result = compile(`import UI from "vundeka/ui"
+component DeepRecord(value: ${nested}) { text("bounded") }
+app MaximumDepth { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});

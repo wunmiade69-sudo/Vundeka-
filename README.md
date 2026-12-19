@@ -1,8 +1,8 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.3: the compiler now supports explicit primitive state annotations, typed function signatures, inferred state and function return types, typed custom-component props, nested prop forwarding, and type-mismatch diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.5: structural object annotations are validated on application state, custom-component props, and function parameters/returns, including nested records and assignability checks. Type parsing has a bounded nesting depth, and the compiler reports structural type mismatches with stable diagnostics. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
-## Compiler source milestone — 0.10.3-alpha.3
+## Earlier compiler source milestone — 0.10.3-alpha.3
 
 The compiler supports explicit `string`, `number` and `boolean` annotations on application state, function parameters/returns, and custom-component props. It validates known state initializers, local function call arguments, annotated return expressions, and custom-component prop arguments, including typed prop forwarding through nested components. Existing untyped declarations remain compatible and annotations are erased from generated JavaScript. This remains a partial static type system: structural object types, unions, generics, collection item inference, control-flow narrowing and cross-module type declarations are future work. See [Typed Component Props](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.3.md).
 
@@ -474,3 +474,8 @@ This HMR release still refreshes the bundled app entry to apply code changes; it
 ## Compiler source milestone — 0.10.3-alpha.4.1
 
 The static type system now supports structural object annotations on application state, including nested records. Required declared properties are checked recursively against object-literal initial values; additional properties are permitted using structural assignability. Supported property types are `string`, `number`, `boolean`, and nested object records. Existing primitive annotations and untyped state declarations remain compatible. Array element types, unions, nullable types, optional properties and cross-module structural declarations remain future work. See [Structural Object State Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.4.1.md).
+
+
+## Active compiler source milestone — 0.10.3-alpha.5
+
+Structural object types now apply consistently to application state, custom-component props, and function parameters and return values. The compiler checks nested required properties recursively, accepts additional properties under structural width-subtyping, validates typed values passed through nested custom components and local function calls, and verifies annotated function return expressions. Type annotations remain compile-time metadata and are erased from generated JavaScript. The parser rejects type annotations nested beyond 32 object levels with a source diagnostic instead of continuing recursive descent. Arrays, unions, nullable and optional properties, generics, and cross-module structural type declarations remain outside this milestone. See [Structural Signatures and Bounded Type Parsing](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.5.md).

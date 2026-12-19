@@ -15,6 +15,38 @@ const isMember = value => value && typeof value === 'object' && value.type === '
 const isObjectLiteral = value => value && typeof value === 'object' && value.type === 'ObjectLiteral';
 const isCall = value => value && typeof value === 'object' && value.type === 'CallExpression';
 const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
+const MAX_TYPE_ANNOTATION_DEPTH = 32;
+const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean']);
+const isObjectType = value => value !== null && typeof value === 'object' && value.kind === 'object';
+const isValidDeclaredType = (type, depth = 0) => {
+  if (typeof type === 'string') return PRIMITIVE_TYPES.has(type);
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
+  return Object.values(type.properties).every(property => isValidDeclaredType(property, depth + 1));
+};
+const describeDeclaredType = (type, depth = 0) => {
+  if (depth > MAX_TYPE_ANNOTATION_DEPTH) return '…';
+  if (typeof type === 'string') return type;
+  if (!isObjectType(type)) return 'unknown';
+  return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
+};
+const isTypeAssignable = (expected, actual, depth = 0) => {
+  if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(expected) || !isObjectType(actual)) return false;
+  return Object.entries(expected.properties || {}).every(([key, type]) =>
+    Object.hasOwn(actual.properties || {}, key) && isTypeAssignable(type, actual.properties[key], depth + 1)
+  );
+};
+const inferLiteralType = (value, depth = 0) => {
+  if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  if (isObjectLiteral(value)) {
+    const properties = Object.create(null);
+    for (const [key, item] of Object.entries(value.value || {})) properties[key] = inferLiteralType(item, depth + 1);
+    return { kind: 'object', properties };
+  }
+  return typeof value;
+};
 const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
 const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
 const OBJECT_METHODS = {
@@ -60,47 +92,19 @@ export function analyze(program) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(state.name) || JS_RESERVED.has(state.name) || state.name.startsWith('__vdk') || state.name.startsWith('__paxi')) add('State names must be valid non-reserved identifiers and cannot use reserved compiler prefixes', state, 'PAXI2025');
     if (states.has(state.name)) add(`Duplicate state variable "${state.name}"`, state, 'PAXI2026');
     if (!isLiteral(state.initial)) add('State initial values must be literals, arrays or object records containing literal values', state, 'PAXI2027');
-    const primitiveTypes = new Set(['string', 'number', 'boolean']);
-    const inferredType = state.initial === null
-      ? 'null'
-      : Array.isArray(state.initial)
-        ? 'array'
-        : isObjectLiteral(state.initial)
-          ? 'object'
-          : typeof state.initial;
-    const isValidDeclaredType = declared => typeof declared === 'string'
-      ? primitiveTypes.has(declared)
-      : declared?.kind === 'object' && Object.values(declared.properties || {}).every(isValidDeclaredType);
-    const matchesDeclaredType = (declared, value) => {
-      if (typeof declared === 'string') {
-        const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : isObjectLiteral(value) ? 'object' : typeof value;
-        return declared === actual;
-      }
-      if (!declared || declared.kind !== 'object' || !isObjectLiteral(value)) return false;
-      const expected = declared.properties || {};
-      const actual = value.value || {};
-      return Object.entries(expected).every(([key, type]) =>
-        Object.hasOwn(actual, key) && matchesDeclaredType(type, actual[key])
-      );
-    };
-    const describeDeclaredType = declared => typeof declared === 'string'
-      ? declared
-      : declared?.kind === 'object'
-        ? `{ ${Object.entries(declared.properties || {}).map(([key, type]) => `${key}: ${describeDeclaredType(type)}`).join(', ')} }`
-        : 'unknown';
+    const inferredType = inferLiteralType(state.initial);
     if (state.annotation) {
       if (!isValidDeclaredType(state.annotation)) {
         add(`Unsupported state type "${describeDeclaredType(state.annotation)}". Object types may contain string, number, boolean and nested object properties.`, state, 'VDKC0008');
-      } else if (!matchesDeclaredType(state.annotation, state.initial)) {
+      } else if (!isTypeAssignable(state.annotation, inferredType)) {
         if (typeof state.annotation === 'string') {
-          const actual = state.initial === null ? 'null' : Array.isArray(state.initial) ? 'array' : isObjectLiteral(state.initial) ? 'object' : typeof state.initial;
-          add(`State "${state.name}" is annotated as ${state.annotation}, but its initial value has type ${actual}.`, state, 'VDKC0008');
+          add(`State "${state.name}" is annotated as ${state.annotation}, but its initial value has type ${describeDeclaredType(inferredType)}.`, state, 'VDKC0008');
         } else {
           add(`State "${state.name}" has an initial value that does not match declared type ${describeDeclaredType(state.annotation)}.`, state, 'VDKC0008');
         }
       }
     }
-    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : inferredType;
+    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : typeof inferredType === 'string' ? inferredType : 'object';
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();
@@ -122,8 +126,8 @@ export function analyze(program) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || states.has(param) || seenParams.has(param)) {
         add(`Invalid, duplicate or conflicting component parameter "${param}"`, component, 'PAXI2062');
       }
-      if (Object.hasOwn(paramTypes, param) && !['string', 'number', 'boolean'].includes(paramTypes[param])) {
-        add(`Unsupported type "${paramTypes[param]}" for component prop "${param}". Supported explicit types are string, number and boolean.`, component, 'VDKC0008');
+      if (Object.hasOwn(paramTypes, param) && !isValidDeclaredType(paramTypes[param])) {
+        add(`Unsupported type "${describeDeclaredType(paramTypes[param])}" for component prop "${param}". Supported types are string, number, boolean and nested object records.`, component, 'VDKC0008');
       }
       seenParams.add(param);
     }
@@ -138,12 +142,12 @@ export function analyze(program) {
     for (const param of fn.params) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || params.has(param) || states.has(param)) add(`Invalid or duplicate function parameter ${JSON.stringify(param)}`, fn, 'PAXI2083');
       params.add(param);
-      if (Object.hasOwn(paramTypes, param) && !['string', 'number', 'boolean'].includes(paramTypes[param])) {
-        add(`Unsupported type "${paramTypes[param]}" for parameter "${param}". Supported explicit types are string, number and boolean.`, fn, 'VDKC0008');
+      if (Object.hasOwn(paramTypes, param) && !isValidDeclaredType(paramTypes[param])) {
+        add(`Unsupported type "${describeDeclaredType(paramTypes[param])}" for parameter "${param}". Supported types are string, number, boolean and nested object records.`, fn, 'VDKC0008');
       }
     }
-    if (fn.returnType && !['string', 'number', 'boolean'].includes(fn.returnType)) {
-      add(`Unsupported return type "${fn.returnType}" for function "${fn.name}". Supported explicit types are string, number and boolean.`, fn, 'VDKC0008');
+    if (fn.returnType && !isValidDeclaredType(fn.returnType)) {
+      add(`Unsupported return type "${describeDeclaredType(fn.returnType)}" for function "${fn.name}". Supported types are string, number, boolean and nested object records.`, fn, 'VDKC0008');
     }
     functionDefinitions.set(fn.name, fn);
   }
@@ -199,19 +203,33 @@ export function analyze(program) {
     if (isMember(expression.callee)) return memberSignature(expression.callee);
     return null;
   };
-  const inferValueType = (value, localTypes = new Map()) => {
+  const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
+    if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
     if (value === null) return 'null';
     if (Array.isArray(value)) return 'array';
-    if (isObjectLiteral(value)) return 'object';
+    if (isObjectLiteral(value)) {
+      const properties = Object.create(null);
+      for (const [key, item] of Object.entries(value.value || {})) {
+        const inferred = inferTypeDescriptor(item, localTypes, depth + 1);
+        if (inferred) properties[key] = inferred;
+      }
+      return { kind: 'object', properties };
+    }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
     if (isReference(value)) {
       if (localTypes.has(value.name)) return localTypes.get(value.name);
       const state = states.get(value.name);
-      if (state) return state.inferredType || null;
+      if (state) return state.annotation || inferLiteralType(state.initial);
       const constant = constantDefinitions.get(value.name);
-      if (constant) return inferValueType(constant.value, localTypes);
+      if (constant) return inferTypeDescriptor(constant.value, localTypes, depth + 1);
       const fn = functionDefinitions.get(value.name);
       return fn?.inferredReturnType || fn?.returnType || null;
+    }
+    if (isMember(value)) {
+      const objectType = inferTypeDescriptor(value.object, localTypes, depth + 1);
+      return isObjectType(objectType) && Object.hasOwn(objectType.properties || {}, value.property)
+        ? objectType.properties[value.property]
+        : null;
     }
     if (isCall(value)) return callSignature(value)?.returns || null;
     return null;
@@ -219,13 +237,13 @@ export function analyze(program) {
 
   const functions = program.functions || [];
   for (const fn of functions) fn.inferredReturnType = fn.returnType || null;
-  // Resolve return types through local function calls, including forward references.
+  // Resolve inferred return descriptors through local function calls, including forward references.
   for (let pass = 0; pass < functions.length; pass += 1) {
     let changed = false;
     for (const fn of functions) {
-      if (fn.returnType) continue;
-      const inferred = inferValueType(fn.value, new Map(Object.entries(fn.paramTypes || {})));
-      if (inferred && inferred !== fn.inferredReturnType) {
+      if (fn.inferredReturnType) continue;
+      const inferred = inferTypeDescriptor(fn.value, new Map(Object.entries(fn.paramTypes || {})));
+      if (inferred) {
         fn.inferredReturnType = inferred;
         changed = true;
       }
@@ -233,9 +251,9 @@ export function analyze(program) {
     if (!changed) break;
   }
   for (const fn of functions) {
-    const inferred = inferValueType(fn.value, new Map(Object.entries(fn.paramTypes || {})));
-    if (fn.returnType && inferred && fn.returnType !== inferred) {
-      add(`Function "${fn.name}" declares return type ${fn.returnType}, but its return expression has type ${inferred}.`, fn, 'VDKC0008');
+    const inferred = inferTypeDescriptor(fn.value, new Map(Object.entries(fn.paramTypes || {})));
+    if (fn.returnType && inferred && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, inferred)) {
+      add(`Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expression has type ${describeDeclaredType(inferred)}.`, fn, 'VDKC0008');
     }
     if (!fn.inferredReturnType) fn.inferredReturnType = inferred || null;
   }
@@ -296,9 +314,9 @@ export function analyze(program) {
       if (signature?.paramTypes) {
         value.args.forEach((argument, index) => {
           const expected = signature.paramTypes[signature.paramNames?.[index]] || null;
-          const actual = inferValueType(argument, localTypes);
-          if (expected && actual && expected !== actual) {
-            add(`Argument ${index + 1} expects ${expected}, received ${actual}.`, value, 'VDKC0008');
+          const actual = inferTypeDescriptor(argument, localTypes);
+          if (expected && actual && isValidDeclaredType(expected) && !isTypeAssignable(expected, actual)) {
+            add(`Argument ${index + 1} expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, value, 'VDKC0008');
           }
         });
       }
@@ -394,9 +412,9 @@ export function analyze(program) {
       node.args.forEach((arg, index) => {
         checkReferences(arg, node, true, `${node.name} arguments`, locals, localTypes);
         const expected = customDefinition.paramTypes?.[customDefinition.params[index]] || null;
-        const actual = inferValueType(arg, localTypes);
-        if (expected && actual && expected !== actual) {
-          add(`Prop ${index + 1} of "${node.name}" expects ${expected}, received ${actual}.`, node, 'VDKC0008');
+        const actual = inferTypeDescriptor(arg, localTypes);
+        if (expected && actual && isValidDeclaredType(expected) && !isTypeAssignable(expected, actual)) {
+          add(`Prop ${index + 1} of "${node.name}" expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, node, 'VDKC0008');
         }
       });
       node.children.forEach(child => visit(child, locals, localTypes));
