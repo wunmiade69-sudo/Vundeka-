@@ -22,7 +22,7 @@ const isObjectType = value => value !== null && typeof value === 'object' && val
 const isArrayType = value => value !== null && typeof value === 'object' && value.kind === 'array';
 const isUnionType = value => value !== null && typeof value === 'object' && value.kind === 'union';
 const isValidDeclaredType = (type, depth = 0) => {
-  if (typeof type === 'string') return PRIMITIVE_TYPES.has(type) || type === 'never';
+  if (typeof type === 'string') return PRIMITIVE_TYPES.has(type);
   if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
   if (isArrayType(type)) return Object.hasOwn(type, 'elementType') && isValidDeclaredType(type.elementType, depth + 1);
   if (isUnionType(type)) return Array.isArray(type.types) && type.types.length >= 2 && type.types.length <= MAX_UNION_MEMBERS && type.types.every(item => isValidDeclaredType(item, depth + 1));
@@ -43,11 +43,12 @@ const describeDeclaredType = (type, depth = 0) => {
   return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}${optional.has(key) ? '?' : ''}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
 };
 const isTypeAssignable = (expected, actual, depth = 0) => {
-  if (expected === 'never' || actual === 'never') return true;
+  if (actual === 'never') return true;
+  if (expected === 'never') return false;
   if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
   if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
-  if (isUnionType(expected)) return expected.types.some(option => isTypeAssignable(option, actual, depth + 1));
   if (isUnionType(actual)) return actual.types.every(option => isTypeAssignable(expected, option, depth + 1));
+  if (isUnionType(expected)) return expected.types.some(option => isTypeAssignable(option, actual, depth + 1));
   if (isArrayType(expected)) return isArrayType(actual) && isTypeAssignable(expected.elementType, actual.elementType, depth + 1);
   if (isObjectType(expected) && isObjectType(actual)) {
     const expectedOptional = new Set(expected.optionalProperties || []);
