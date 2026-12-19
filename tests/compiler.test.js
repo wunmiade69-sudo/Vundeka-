@@ -709,6 +709,17 @@ app UnknownCollectionItems {
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /received unknown/.test(item.message)));
 });
+
+  const invalidProp = compile(`import UI from "vundeka/ui"
+component ProductList(products: number[]) { text("products") }
+app InvalidTypedArrayProp {
+  state labels: string[] = ["Starter"]
+  page Home { ProductList(labels) }
+}`);
+  assert.equal(invalidProp.success, false);
+  assert.ok(invalidProp.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\[\], received string\[\]/.test(item.message)));
+});
+
 test('Vundeka infers collection items from typed array component props', () => {
   const result = compile(`import UI from "vundeka/ui"
 component ProductCard(product: { id: number, name: string }) { text(product.name) }
