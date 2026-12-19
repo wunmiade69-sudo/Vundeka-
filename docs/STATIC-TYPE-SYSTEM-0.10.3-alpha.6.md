@@ -20,19 +20,21 @@ state products: { id: number, name: string }[] = [
 The same type syntax is supported for custom-component parameters and local function parameters and return types:
 
 ```vundeka
+import UI from "vundeka/ui"
+
 component ProductList(products: { id: number, name: string }[]) {
   each product in products key product.id {
     text(product.name)
   }
 }
 
+function keepIds(values: number[]): number[] {
+  return values
+}
+
 app ProductCatalogue {
   state products: { id: number, name: string }[] = [{ id: 1, name: "Starter" }]
   page Home { ProductList(products) }
-}
-
-function keepIds(values: number[]): number[] {
-  return values
 }
 ```
 
