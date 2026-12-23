@@ -359,6 +359,14 @@ class Parser {
         statements.push({ type: 'VariableDeclaration', kind: declarationKind, name, annotation, value, line: token.line, column: token.column });
         continue;
       }
+      if (this.is('identifier') && this.peek(1).type === '=') {
+        const target = this.take();
+        this.take();
+        const value = this.parseValue();
+        this.expect(';', undefined, 'Expected ; after local assignment');
+        statements.push({ type: 'AssignmentStatement', name: target.value, value, line: target.line, column: target.column });
+        continue;
+      }
       if (this.match('identifier', 'return')) {
         const value = this.parseValue();
         this.match(';');
