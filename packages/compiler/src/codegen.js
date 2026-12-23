@@ -42,6 +42,9 @@ const emitValue = (value, states = new Map(), locals = new Set()) => {
     const operator = value.operator === '==' ? '===' : value.operator === '!=' ? '!==' : value.operator;
     return `(${emitValue(value.left, states, locals)} ${operator} ${emitValue(value.right, states, locals)})`;
   }
+  if (value && typeof value === 'object' && value.type === 'AwaitExpression') {
+    return `(await ${emitValue(value.argument, states, locals)})`;
+  }
   if (value && typeof value === 'object' && value.type === 'UnaryExpression') {
     return `(${value.operator}${emitValue(value.argument, states, locals)})`;
   }
@@ -207,7 +210,7 @@ export function generateModuleDeclarations(program, moduleId) {
   const states = new Map((program.app?.states || []).map(state => [state.name, state]));
   const customComponents = new Map((program.components || []).map(component => [component.name, component]));
   const constants = (program.constants || []).filter(item => item.moduleId === moduleId).map(item => `const ${item.name} = ${emitValue(item.value, states)};`).join('\n');
-  const functions = (program.functions || []).filter(item => item.moduleId === moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { ${emitFunctionBody(item, states)} }`).join('\n');
+  const functions = (program.functions || []).filter(item => item.moduleId === moduleId).map(item => `${item.async ? 'async ' : ''}function ${item.name}(${item.params.join(', ')}) { ${emitFunctionBody(item, states)} }`).join('\n');
   const components = (program.components || []).filter(item => item.moduleId === moduleId).map(component => {
     const body = component.children.map(node => emitComponent(node, states, customComponents, new Set(component.params))).join(', ');
     const parameters = [...component.params, 'children = []'].join(', ');
@@ -252,7 +255,7 @@ if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState
   const moduleOrder = options.moduleCodegenOrder || [];
   const moduleFragments = moduleOrder.map(id => moduleCodegen[id] || generateModuleDeclarations(program, id));
   const rootConstants = (program.constants || []).filter(item => !item.moduleId).map(item => `const ${item.name} = ${emitValue(item.value, stateMap)};`);
-  const rootFunctions = (program.functions || []).filter(item => !item.moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { ${emitFunctionBody(item, stateMap)} }`);
+  const rootFunctions = (program.functions || []).filter(item => !item.moduleId).map(item => `${item.async ? 'async ' : ''}function ${item.name}(${item.params.join(', ')}) { ${emitFunctionBody(item, stateMap)} }`);
   const valueDeclarations = [...moduleFragments.map(item => item.constants).filter(Boolean), ...rootConstants, ...moduleFragments.map(item => item.functions).filter(Boolean), ...rootFunctions].join('\n');
   const customComponents = new Map((program.components || []).map(component => [component.name, component]));
   const rootComponents = (program.components || []).filter(item => !item.moduleId).map(component => {

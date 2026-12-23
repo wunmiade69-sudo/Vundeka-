@@ -80,7 +80,7 @@ function mapValue(value, symbols, locals = new Set()) {
   if (value.type === 'MemberExpression') return { ...value, object: mapValue(value.object, symbols, locals) };
   if (value.type === 'CallExpression') return { ...value, callee: mapValue(value.callee, symbols, locals), args: value.args.map(item => mapValue(item, symbols, locals)) };
   if (value.type === 'BinaryExpression') return { ...value, left: mapValue(value.left, symbols, locals), right: mapValue(value.right, symbols, locals) };
-  if (value.type === 'UnaryExpression') return { ...value, argument: mapValue(value.argument, symbols, locals) };
+  if (value.type === 'UnaryExpression' || value.type === 'AwaitExpression') return { ...value, argument: mapValue(value.argument, symbols, locals) };
   if (value.type === 'ObjectLiteral') return { ...value, value: Object.fromEntries(Object.entries(value.value).map(([key, item]) => [key, mapValue(item, symbols, locals)])) };
   return value;
 }

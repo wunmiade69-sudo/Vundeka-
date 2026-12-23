@@ -16,6 +16,8 @@ const isObjectLiteral = value => value && typeof value === 'object' && value.typ
 const isCall = value => value && typeof value === 'object' && value.type === 'CallExpression';
 const isBinary = value => value && typeof value === 'object' && value.type === 'BinaryExpression';
 const isUnary = value => value && typeof value === 'object' && value.type === 'UnaryExpression';
+const isAwait = value => value && typeof value === 'object' && value.type === 'AwaitExpression';
+const isPromiseType = value => value !== null && typeof value === 'object' && value.kind === 'promise';
 const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
 const MAX_TYPE_ANNOTATION_DEPTH = 32;
 const MAX_UNION_MEMBERS = 32;
@@ -39,6 +41,7 @@ const describeDeclaredType = (type, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return '…';
   if (typeof type === 'string') return type;
   if (isArrayType(type)) return `${describeDeclaredType(type.elementType, depth + 1)}[]`;
+  if (isPromiseType(type)) return `Promise<${describeDeclaredType(type.valueType, depth + 1)}>`;
   if (isUnionType(type)) return type.types.map(item => describeDeclaredType(item, depth + 1)).join(' | ');
   if (!isObjectType(type)) return 'unknown';
   const optional = new Set(type.optionalProperties || []);
@@ -49,6 +52,7 @@ const isTypeAssignable = (expected, actual, depth = 0) => {
   if (expected === 'never') return false;
   if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
   if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
+  if (isPromiseType(expected) || isPromiseType(actual)) return isPromiseType(expected) && isPromiseType(actual) && isTypeAssignable(expected.valueType, actual.valueType, depth + 1);
   if (isUnionType(actual)) return actual.types.every(option => isTypeAssignable(expected, option, depth + 1));
   if (isUnionType(expected)) return expected.types.some(option => isTypeAssignable(option, actual, depth + 1));
   if (isArrayType(expected)) return isArrayType(actual) && isTypeAssignable(expected.elementType, actual.elementType, depth + 1);
@@ -347,7 +351,7 @@ export function analyze(program) {
         maxArgs: local.params.length,
         paramTypes: local.paramTypes || {},
         paramNames: local.params,
-        returns: local.inferredReturnType || local.returnType || null
+        returns: local.async ? { kind: 'promise', valueType: local.inferredReturnType || local.returnType || 'unknown' } : (local.inferredReturnType || local.returnType || null)
       };
       return null;
     }
@@ -379,7 +383,8 @@ export function analyze(program) {
       const constant = constantDefinitions.get(value.name);
       if (constant) return inferTypeDescriptor(constant.value, localTypes, depth + 1);
       const fn = functionDefinitions.get(value.name);
-      return fn?.inferredReturnType || fn?.returnType || null;
+      const result = fn?.inferredReturnType || fn?.returnType || null;
+      return fn?.async && result ? { kind: 'promise', valueType: result } : result;
     }
     if (isMember(value)) {
       const objectType = inferTypeDescriptor(value.object, localTypes, depth + 1);
@@ -388,6 +393,10 @@ export function analyze(program) {
         : null;
     }
     if (isCall(value)) return callSignature(value)?.returns || null;
+    if (isAwait(value)) {
+      const awaited = inferTypeDescriptor(value.argument, localTypes, depth + 1);
+      return isPromiseType(awaited) ? awaited.valueType : null;
+    }
     return null;
   };
 
@@ -518,6 +527,11 @@ export function analyze(program) {
       else if (['<', '<=', '>', '>='].includes(value.operator)) valid = left === right && ['number', 'string'].includes(left);
       else if (['==', '!='].includes(value.operator)) valid = Boolean(left && right && (isTypeAssignable(left, right) || isTypeAssignable(right, left)));
       if (left && right && !valid) add(`Operator "${value.operator}" cannot be applied to ${describeDeclaredType(left)} and ${describeDeclaredType(right)}.`, value, 'VDKC0008');
+    } else if (isAwait(value)) {
+      if (!context.startsWith('async function')) add('await is only valid inside an async function.', value, 'VDKC0008');
+      checkReferences(value.argument, node, allowed, context, locals, localTypes);
+      const awaited = inferTypeDescriptor(value.argument, localTypes);
+      if (awaited && !isPromiseType(awaited)) add(`await requires a promise-returning expression; received ${describeDeclaredType(awaited)}.`, value, 'VDKC0008');
     } else if (isUnary(value)) {
       checkReferences(value.argument, node, allowed, context, locals, localTypes);
       const argument = inferTypeDescriptor(value.argument, localTypes);
@@ -529,13 +543,14 @@ export function analyze(program) {
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
   const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set()) => {
+    const functionContext = fn.async ? 'async function' : 'function';
     for (const statement of statements || []) {
       const locals = new Set(scope.keys());
       if (statement.type === 'VariableDeclaration') {
         if (scope.has(statement.name) || fn.params.includes(statement.name)) {
           add(`Duplicate local variable "${statement.name}" in function "${fn.name}".`, statement, 'PAXI2083');
         }
-        checkReferences(statement.value, statement, false, 'function local initializer', locals, scope);
+        checkReferences(statement.value, statement, false, `${functionContext} local initializer`, locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
         if (statement.annotation && !isValidDeclaredType(statement.annotation)) {
           add(`Unsupported type "${describeDeclaredType(statement.annotation)}" for local variable "${statement.name}".`, statement, 'VDKC0008');
@@ -550,14 +565,14 @@ export function analyze(program) {
         } else if (!mutableLocals.has(statement.name)) {
           add(`Only function-local let variables can be reassigned; "${statement.name}" is immutable.`, statement, 'PAXI2091');
         }
-        checkReferences(statement.value, statement, false, 'function assignment', locals, scope);
+        checkReferences(statement.value, statement, false, `${functionContext} assignment`, locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
         const expected = scope.get(statement.name);
         if (expected && actual && !isTypeAssignable(expected, actual)) {
           add(`Assignment to "${statement.name}" expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
       } else if (statement.type === 'ForEachStatement') {
-        checkReferences(statement.source, statement, false, 'function loop source', locals, scope);
+        checkReferences(statement.source, statement, false, `${functionContext} loop source`, locals, scope);
         const sourceType = inferTypeDescriptor(statement.source, scope);
         if (!isArrayType(sourceType)) {
           add('A function for-each loop requires a value with a known array type.', statement, 'VDKC0008');
@@ -571,17 +586,17 @@ export function analyze(program) {
           checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals));
         }
       } else if (statement.type === 'ReturnStatement') {
-        checkReferences(statement.value, statement, false, 'function return expression', locals, scope);
+        checkReferences(statement.value, statement, false, `${functionContext} return expression`, locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
         if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
           add(`Return value in function "${fn.name}" expects ${describeDeclaredType(fn.returnType)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
       } else if (statement.type === 'IfStatement') {
-        checkReferences(statement.condition, statement, false, 'function condition', locals, scope);
+        checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
         checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals));
         checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals));
       } else if (statement.type === 'ExpressionStatement') {
-        checkReferences(statement.value, statement, false, 'function expression', locals, scope);
+        checkReferences(statement.value, statement, false, `${functionContext} expression`, locals, scope);
       }
     }
   };

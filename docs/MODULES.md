@@ -65,7 +65,10 @@ Declarations without export remain private to their module. Components, function
 - Arithmetic, comparison, equality and logical operators are supported with precedence-aware parsing and static operand validation. Parenthesized expressions and unary `!` / `-` are supported.
 - Assignment statements can reassign only function-local `let` bindings. Parameters and `const` locals are immutable; assignment values are checked against the local's inferred or declared type.
 - Bounded `for item in values { ... }` loops iterate over statically known array values. Nested and sequential loops share a 100,000-iteration budget per function invocation.
-- `while` loops, `break` / `continue`, async/await, lambdas and closures are not yet implemented in function bodies.
+- `async function` declarations compile to JavaScript async functions. Calls have an internal `Promise<T>` type, and `await` unwraps that type inside async functions.
+- `await` outside an async function and awaiting a known non-promise expression are compile-time errors. Promise rejections propagate naturally through the returned promise; Vundeka does not silently catch them.
+- Async functions can be exported from local source modules and awaited by importing modules.
+- `while` loops, `break` / `continue`, lambdas and closures are not yet implemented in function bodies.
 - Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
 - Known local and standard-library function arities are checked; this is not a full static type system.
 - Standard-library callbacks can receive a named Vundeka function reference; inline lambda/arrow syntax is not implemented.

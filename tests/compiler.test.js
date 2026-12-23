@@ -1234,3 +1234,41 @@ app ReservedLoopVariable { page Home { text("x") } }`);
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.code === 'PAXI2083' && /reserved compiler prefixes/.test(item.message)));
 });
+
+
+test('Vundeka compiles async functions and awaits typed asynchronous results', () => {
+  const result = compile(`import UI from "vundeka/ui"
+async function fetchCount(): number {
+  return 7
+}
+async function calculate(): number {
+  const count: number = await fetchCount();
+  return count + 1
+}
+const pending = calculate()
+app AsyncFunctions { page Home { text("async ready") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /async function fetchCount\(\)/);
+  assert.match(result.code, /async function calculate\(\)/);
+  assert.match(result.code, /await fetchCount\(\)/);
+  assert.match(result.code, /const pending = calculate\(\)/);
+});
+
+test('Vundeka rejects await outside async functions and awaiting non-promises', () => {
+  const outside = compile(`import UI from "vundeka/ui"
+function invalid(): number {
+  return await loadValue()
+}
+function loadValue(): number { return 1 }
+app AwaitOutside { page Home { text("x") } }`);
+  assert.equal(outside.success, false);
+  assert.ok(outside.diagnostics.some(item => /await is only valid inside an async function/.test(item.message)));
+
+  const nonPromise = compile(`import UI from "vundeka/ui"
+async function invalid(): number {
+  return await 3
+}
+app AwaitNonPromise { page Home { text("x") } }`);
+  assert.equal(nonPromise.success, false);
+  assert.ok(nonPromise.diagnostics.some(item => /await requires a promise-returning expression/.test(item.message)));
+});
