@@ -1,6 +1,6 @@
 # Vundeka
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.6: structural object annotations, typed arrays, union types, nullable values and optional record properties are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.6: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Earlier compiler source milestone — 0.10.3-alpha.3
 
@@ -488,3 +488,6 @@ The static type system now supports array annotations (`string[]`), union annota
 Array literal inference recursively checks element types. Empty arrays are assignable to a typed collection because they contain no conflicting element values. Union assignability checks every member of an inferred union against the declared union. Optional properties may be absent; if supplied, their values must match the declared type. Required properties remain required, and structural width-subtyping continues to permit additional properties.
 
 Type annotations remain compile-time metadata and are erased from generated JavaScript. This milestone does not add indexed array access, generic collections, tuple types, discriminated control-flow narrowing, runtime schema validation, or cross-module type declarations. See [Collection, Union and Optional Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.6.md).
+
+
+Collection loops infer item types from declared array states and typed array component props. For inferred object collections, only compatible properties shared by all items are considered safe. See [Collection, Union and Optional Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.6.md).
