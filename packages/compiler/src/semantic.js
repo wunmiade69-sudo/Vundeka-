@@ -376,6 +376,20 @@ export function analyze(program) {
       return { kind: 'object', properties, optionalProperties: [] };
     }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
+    if (isBinary(value)) {
+      const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
+      const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
+      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
+      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
+      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
+      return null;
+    }
+    if (isUnary(value)) {
+      const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
+      if (value.operator === '!' && argument === 'boolean') return 'boolean';
+      if (value.operator === '-' && argument === 'number') return 'number';
+      return null;
+    }
     if (isReference(value)) {
       if (localTypes.has(value.name)) return localTypes.get(value.name);
       const state = states.get(value.name);
