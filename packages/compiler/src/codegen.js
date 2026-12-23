@@ -21,7 +21,11 @@ const emitTypePredicate = (expression, type) => {
 };
 
 const emitValue = (value, states = new Map(), locals = new Set()) => {
-  if (value && typeof value === 'object' && value.type === 'TypeGuardExpression') {\n    const guarded = emitValue(value.value, states, locals);\n    return emitTypePredicate(guarded, value.targetType);\n  }\n  if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
+  if (value && typeof value === 'object' && value.type === 'TypeGuardExpression') {
+    const guarded = emitValue(value.value, states, locals);
+    return emitTypePredicate(guarded, value.targetType);
+  }
+  if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
     if (locals.has(value.name) || !states.has(value.name)) return value.name;
     return `__vdkState.getState()[${json(value.name)}]`;
   }
@@ -148,13 +152,16 @@ function eventProps(node, states) {
 export function generateModuleDeclarations(program, moduleId) {
   const states = new Map((program.app?.states || []).map(state => [state.name, state]));
   const customComponents = new Map((program.components || []).map(component => [component.name, component]));
-  const constants = (program.constants || []).filter(item => item.moduleId === moduleId).map(item => `const ${item.name} = ${emitValue(item.value, states)};`).join('\n');
-  const functions = (program.functions || []).filter(item => item.moduleId === moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, states, new Set(item.params))}; }`).join('\n');
+  const constants = (program.constants || []).filter(item => item.moduleId === moduleId).map(item => `const ${item.name} = ${emitValue(item.value, states)};`).join('
+');
+  const functions = (program.functions || []).filter(item => item.moduleId === moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, states, new Set(item.params))}; }`).join('
+');
   const components = (program.components || []).filter(item => item.moduleId === moduleId).map(component => {
     const body = component.children.map(node => emitComponent(node, states, customComponents, new Set(component.params))).join(', ');
     const parameters = [...component.params, 'children = []'].join(', ');
     return `function ${component.name}({ ${parameters} } = {}) { return UI.fragment(${body}${body ? ', ' : ''}...children); }`;
-  }).join('\n');
+  }).join('
+');
   return { constants, functions, components };
 }
 export function generate(program, options = {}) {
@@ -169,10 +176,12 @@ export function generate(program, options = {}) {
   const stateRuntime = options.stateRuntimeImport || '/packages/state/index.js';
   const stdRuntime = options.stdRuntimeImport || '/packages/std';
   for (const [name, value] of [['runtimeImport', runtime], ['httpRuntimeImport', httpRuntime], ['stateRuntimeImport', stateRuntime], ['stdRuntimeImport', stdRuntime]]) {
-    if (typeof value !== 'string' || !value || value.includes('\n') || value.includes('"')) throw new TypeError(`${name} must be a valid module specifier`);
+    if (typeof value !== 'string' || !value || value.includes('
+') || value.includes('"')) throw new TypeError(`${name} must be a valid module specifier`);
   }
   const stateMap = new Map(program.app.states.map(state => [state.name, state]));
-  const stateImport = stateMap.size ? `import { createStore } from ${json(stateRuntime)};\n` : '';
+  const stateImport = stateMap.size ? `import { createStore } from ${json(stateRuntime)};
+` : '';
   const initialState = program.app.states.map(state => `${json(state.name)}: ${emitValue(state.initial)}`).join(', ');
   const stateDeclaration = stateMap.size
     ? runtimeTarget === 'frontend'
@@ -184,18 +193,21 @@ const __vdkCurrentState = __vdkState.getState();
 const __vdkMissingState = Object.fromEntries(Object.entries(__vdkInitialState).filter(([key]) => !Object.hasOwn(__vdkCurrentState, key)));
 if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState);
 `
-      : `const __vdkState = createStore({ ${initialState} });\n`
+      : `const __vdkState = createStore({ ${initialState} });
+`
     : '';
   const externalImports = [...new Map((program.externalImports || []).map(item => [`${item.source}\0${item.imported}\0${item.local}`, item])).values()]
     .map(item => item.imported === 'default'
       ? `import ${item.local} from ${json(item.runtimeSource)};`
-      : `import { ${item.imported} as ${item.local} } from ${json(item.runtimeSource)};`).join('\n');
+      : `import { ${item.imported} as ${item.local} } from ${json(item.runtimeSource)};`).join('
+');
   const moduleCodegen = options.moduleCodegen || {};
   const moduleOrder = options.moduleCodegenOrder || [];
   const moduleFragments = moduleOrder.map(id => moduleCodegen[id] || generateModuleDeclarations(program, id));
   const rootConstants = (program.constants || []).filter(item => !item.moduleId).map(item => `const ${item.name} = ${emitValue(item.value, stateMap)};`);
   const rootFunctions = (program.functions || []).filter(item => !item.moduleId).map(item => `function ${item.name}(${item.params.join(', ')}) { return ${emitValue(item.value, stateMap, new Set(item.params))}; }`);
-  const valueDeclarations = [...moduleFragments.map(item => item.constants).filter(Boolean), ...rootConstants, ...moduleFragments.map(item => item.functions).filter(Boolean), ...rootFunctions].join('\n');
+  const valueDeclarations = [...moduleFragments.map(item => item.constants).filter(Boolean), ...rootConstants, ...moduleFragments.map(item => item.functions).filter(Boolean), ...rootFunctions].join('
+');
   const customComponents = new Map((program.components || []).map(component => [component.name, component]));
   const rootComponents = (program.components || []).filter(item => !item.moduleId).map(component => {
     const locals = new Set(component.params);
@@ -203,24 +215,93 @@ if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState
     const parameters = [...component.params, 'children = []'].join(', ');
     return `function ${component.name}({ ${parameters} } = {}) { return UI.fragment(${body}${body ? ', ' : ''}...children); }`;
   });
-  const componentDeclarations = [...moduleFragments.map(item => item.components).filter(Boolean), ...rootComponents].join('\n');
+  const componentDeclarations = [...moduleFragments.map(item => item.components).filter(Boolean), ...rootComponents].join('
+');
   const pageEntries = program.app.pages.map((page, index) => {
     const route = page.route ?? (index === 0 ? '/' : `/${page.name.toLowerCase()}`);
-    const nodes = page.children.map(node => emitComponent(node, stateMap, customComponents)).join(',\n      ');
+    const nodes = page.children.map(node => emitComponent(node, stateMap, customComponents)).join(',
+      ');
     return `${json(route)}: () => [${nodes}]`;
-  }).join(',\n  ');
+  }).join(',
+  ');
   const hasHttp = program.imports.some(item => ['paxi/http', 'vundeka/http'].includes(item.source));
-  const httpImport = hasHttp ? `import { createHttpClient } from ${json(httpRuntime)};\n` : '';
-  const apiOverride = options.allowApiQueryOverride === true ? `const __vdkQuery = new URLSearchParams(globalThis.location?.search || '');\nconst __vdkApiOverride = __vdkQuery.get('api') || '';\n` : `const __vdkApiOverride = '';\n`;
-  const httpClient = hasHttp ? `const __vdkConfig = globalThis.VUNDEKA_CONFIG || {};\n${apiOverride}const __vdkUsingApiOverride = Boolean(__vdkApiOverride);\nconst __paxiHttp = createHttpClient(__vdkApiOverride || __vdkConfig.apiBaseUrl || '', {\n  headers: __vdkUsingApiOverride ? {} : (__vdkConfig.headers || {}),\n  credentials: __vdkUsingApiOverride ? 'omit' : (__vdkConfig.credentials || 'same-origin'),\n  timeout: __vdkConfig.timeout ?? 15000,\n  allowedOrigins: __vdkConfig.allowedOrigins || [],\n  getToken: __vdkUsingApiOverride ? undefined : (typeof __vdkConfig.getToken === 'function' ? __vdkConfig.getToken : undefined)\n});\n` : '';
+  const httpImport = hasHttp ? `import { createHttpClient } from ${json(httpRuntime)};
+` : '';
+  const apiOverride = options.allowApiQueryOverride === true ? `const __vdkQuery = new URLSearchParams(globalThis.location?.search || '');
+const __vdkApiOverride = __vdkQuery.get('api') || '';
+` : `const __vdkApiOverride = '';
+`;
+  const httpClient = hasHttp ? `const __vdkConfig = globalThis.VUNDEKA_CONFIG || {};
+${apiOverride}const __vdkUsingApiOverride = Boolean(__vdkApiOverride);
+const __paxiHttp = createHttpClient(__vdkApiOverride || __vdkConfig.apiBaseUrl || '', {
+  headers: __vdkUsingApiOverride ? {} : (__vdkConfig.headers || {}),
+  credentials: __vdkUsingApiOverride ? 'omit' : (__vdkConfig.credentials || 'same-origin'),
+  timeout: __vdkConfig.timeout ?? 15000,
+  allowedOrigins: __vdkConfig.allowedOrigins || [],
+  getToken: __vdkUsingApiOverride ? undefined : (typeof __vdkConfig.getToken === 'function' ? __vdkConfig.getToken : undefined)
+});
+` : '';
 
   const runtimeImports = runtimeTarget === 'frontend'
-    ? `import { createCompilerRuntime, createDOMRenderer, h } from ${json(runtime)};\nconst { UI } = createCompilerRuntime();\nconst __paxiRenderer = createDOMRenderer();\n`
-    : `import { UI, h, render } from ${json(runtime)};\n`;
+    ? `import { createCompilerRuntime, createDOMRenderer, h } from ${json(runtime)};
+const { UI } = createCompilerRuntime();
+const __paxiRenderer = createDOMRenderer();
+`
+    : `import { UI, h, render } from ${json(runtime)};
+`;
 
   const routeAndMount = runtimeTarget === 'frontend'
-    ? `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;\nfunction __paxiRoot() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  return UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n}\nlet __paxiView = null;\nfunction __paxiRender() {\n  if (!__paxiView) {\n    __paxiView = __paxiRenderer.mount({ component: __paxiRoot, root: __paxiTarget });\n    return;\n  }\n  __paxiView.update({});\n}\nfunction __paxiDispose() {\n  globalThis.removeEventListener?.('hashchange', __paxiRender);\n  __paxiView?.dispose();\n  __paxiView = null;\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender, __paxiDispose };\n`
-    : `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;\nfunction __paxiRender() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  const __paxiApp = UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n  render(__paxiApp, __paxiTarget);\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender };\n`;
+    ? `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;
+function __paxiRoot() {
+  const __paxiRoute = __paxiCurrentRoute();
+  const __paxiPage = __paxiPages[__paxiRoute];
+  return UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));
+}
+let __paxiView = null;
+function __paxiRender() {
+  if (!__paxiView) {
+    __paxiView = __paxiRenderer.mount({ component: __paxiRoot, root: __paxiTarget });
+    return;
+  }
+  __paxiView.update({});
+}
+function __paxiDispose() {
+  globalThis.removeEventListener?.('hashchange', __paxiRender);
+  __paxiView?.dispose();
+  __paxiView = null;
+}
+globalThis.addEventListener?.('hashchange', __paxiRender);
+__paxiRender();
 
-  return `// Generated by the Vundeka compiler alpha. Do not edit this file directly.\n${runtimeImports}${stateImport}${httpImport}${externalImports}${externalImports ? '\n' : ''}${stateDeclaration}${stateDeclaration ? '\n' : ''}${valueDeclarations}${valueDeclarations ? '\n\n' : ''}${componentDeclarations}${componentDeclarations ? '\n\n' : ''}${httpClient}const __paxiPages = {\n  ${pageEntries}\n};\nfunction __paxiCurrentRoute() {\n  const raw = globalThis.location?.hash?.slice(1) || '/';\n  const path = raw.split('?')[0] || '/';\n  return path.startsWith('/') ? path : '/' + path;\n}\n${routeAndMount}`;
+export { __paxiRender, __paxiDispose };
+`
+    : `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;
+function __paxiRender() {
+  const __paxiRoute = __paxiCurrentRoute();
+  const __paxiPage = __paxiPages[__paxiRoute];
+  const __paxiApp = UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));
+  render(__paxiApp, __paxiTarget);
+}
+globalThis.addEventListener?.('hashchange', __paxiRender);
+__paxiRender();
+
+export { __paxiRender };
+`;
+
+  return `// Generated by the Vundeka compiler alpha. Do not edit this file directly.
+${runtimeImports}${stateImport}${httpImport}${externalImports}${externalImports ? '
+' : ''}${stateDeclaration}${stateDeclaration ? '
+' : ''}${valueDeclarations}${valueDeclarations ? '
+
+' : ''}${componentDeclarations}${componentDeclarations ? '
+
+' : ''}${httpClient}const __paxiPages = {
+  ${pageEntries}
+};
+function __paxiCurrentRoute() {
+  const raw = globalThis.location?.hash?.slice(1) || '/';
+  const path = raw.split('?')[0] || '/';
+  return path.startsWith('/') ? path : '/' + path;
+}
+${routeAndMount}`;
 }
