@@ -517,3 +517,8 @@ The new `@vundeka/agent` package provides a pure authorization decision function
 
 
 The `@vundeka/agent` package also provides a closure-backed host tool-binding registry. It resolves only explicitly registered logical binding IDs to trusted server-side handler functions; resolution does not execute handlers or grant capabilities. See [Host Tool Bindings](docs/AGENT-HOST-TOOL-BINDINGS-ALPHA-1.md).
+
+
+## Agent runtime milestone — bounded turn execution alpha 1
+
+The `@vundeka/agent` package now includes a provider-neutral `runAgentTurn()` execution loop with typed input/tool/output normalization, per-call capability authorization, trusted host binding resolution, step/time/output limits, cancellation and redacted trace events. It supports turn-scoped memory only. Write tools stop at approval-required; persistent memory, provider implementations and a process sandbox remain unimplemented. See [Bounded Agent Runtime](docs/AGENT-BOUNDED-RUNTIME-ALPHA-1.md).
