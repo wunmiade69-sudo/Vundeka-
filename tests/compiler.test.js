@@ -806,3 +806,60 @@ app InvalidTypedArrayProp {
   assert.equal(invalid.success, false);
   assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\\[\\], received string\\[\\]/.test(item.message)));
 });
+
+
+test('Vundeka narrows nullable union values in type-guard branches', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component TextCard(value: string) { text(value) }
+component EmptyCard(value: null) { text("empty") }
+app NarrowNullable {
+  state selected: string | null = null
+  page Home {
+    if selected is string { TextCard(selected) }
+    else { EmptyCard(selected) }
+  }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+});
+
+test('Vundeka narrows union members and rejects incompatible guarded-branch props', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component NumericCard(value: number) { text(value) }
+component TextCard(value: string) { text(value) }
+app NarrowUnion {
+  state selected: string | number = "ready"
+  page Home {
+    if selected is number { NumericCard(selected) }
+    else { TextCard(selected) }
+  }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+component NumericCard(value: number) { text(value) }
+app InvalidNarrowing {
+  state selected: string | null = null
+  page Home {
+    if selected is string { NumericCard(selected) }
+  }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "NumericCard" expects number/.test(item.message)));
+});
+
+test('Vundeka rejects unsupported type guards and non-reference guard targets', () => {
+  const unsupported = compile(`import UI from "vundeka/ui"
+app UnsupportedGuard {
+  state selected: string | null = null
+  page Home { if selected is Date { text("invalid") } }
+}`);
+  assert.equal(unsupported.success, false);
+  assert.ok(unsupported.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const expression = compile(`import UI from "vundeka/ui"
+app InvalidGuardTarget {
+  state selected: string | null = null
+  page Home { if selected.name is string { text("invalid") } }
+}`);
+  assert.equal(expression.success, false);
+});
