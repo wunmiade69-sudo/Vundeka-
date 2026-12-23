@@ -104,6 +104,9 @@ function mapFunctionStatements(statements, symbols, inheritedLocals = new Set())
       const loopLocals = new Set(locals);
       loopLocals.add(statement.name);
       statement.body = mapFunctionStatements(statement.body, symbols, loopLocals);
+    } else if (statement.type === 'WhileStatement') {
+      statement.condition = mapValue(statement.condition, symbols, locals);
+      statement.body = mapFunctionStatements(statement.body, symbols, locals);
     }
   }
   return statements;
