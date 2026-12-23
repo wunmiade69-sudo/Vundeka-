@@ -392,7 +392,7 @@ export function analyze(program) {
         }
       }
     };
-    walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(Object.entries(fn.paramTypes || {})));
+    walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
     return returns.length ? unionType(returns.filter(Boolean)) : null;
   };
   for (const fn of functions) fn.inferredReturnType = fn.returnType || null;
@@ -517,7 +517,7 @@ export function analyze(program) {
     }
   };
   for (const fn of program.functions || []) {
-    checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(Object.entries(fn.paramTypes || {})));
+    checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
   }
 
   const validateRequest = (handler, node) => {
