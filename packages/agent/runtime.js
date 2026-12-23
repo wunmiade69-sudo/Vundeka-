@@ -109,6 +109,7 @@ export async function runAgentTurn(options) {
   const { agent, tools, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
   if (!agent || typeof agent !== 'object' || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
       !Array.isArray(agent.tools) || !agent.tools.every(name => typeof name === 'string') ||
+      new Set(agent.tools).size !== agent.tools.length ||
       !Array.isArray(agent.capabilities) || !Array.isArray(tools) ||
       tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
         !Array.isArray(tool.params) || !tool.paramTypes || typeof tool.paramTypes !== 'object') ||
@@ -116,7 +117,8 @@ export async function runAgentTurn(options) {
       !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
       !principal || typeof principal !== 'object' ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
-      typeof resourceResolver !== 'function' || !bindingRegistry) {
+      typeof resourceResolver !== 'function' || !bindingRegistry ||
+      (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
     return finish('failed', 'invalid_request', trace);
   }
   if (agent.memory !== 'turn') return finish('failed', 'unsupported_memory_scope', trace);
@@ -127,6 +129,16 @@ export async function runAgentTurn(options) {
       !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 1048576) {
     return finish('failed', 'invalid_execution_limits', trace);
   }
+  const allToolsByName = new Map(tools.map(tool => [tool.name, tool]));
+  if (agent.tools.some(name => !allToolsByName.has(name))) return finish('failed', 'invalid_agent_contract', trace);
+  const toolByName = new Map(agent.tools.map(name => [name, allToolsByName.get(name)]));
+  const publicTools = [...toolByName.values()].map(tool => Object.freeze({
+    name: tool.name,
+    params: [...(tool.params || [])],
+    paramTypes: tool.paramTypes || {},
+    returnType: tool.returnType
+  }));
+
   const normalizedInput = normalizeValue(input, agent.inputType);
   if (!normalizedInput.valid) return finish('failed', 'invalid_agent_input', trace);
   if (byteLength(normalizedInput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
@@ -140,17 +152,8 @@ export async function runAgentTurn(options) {
     timedOut = true;
     controller.abort(new Error('Execution timed out'));
   }, timeoutMs);
-  const allToolsByName = new Map(tools.map(tool => [tool.name, tool]));
-  if (agent.tools.some(name => !allToolsByName.has(name))) return finish('failed', 'invalid_agent_contract', trace);
-  const toolByName = new Map(agent.tools.map(name => [name, allToolsByName.get(name)]));
   const messages = [];
   let outputBytesUsed = 0;
-  const publicTools = [...toolByName.values()].map(tool => Object.freeze({
-    name: tool.name,
-    params: [...(tool.params || [])],
-    paramTypes: tool.paramTypes || {},
-    returnType: tool.returnType
-  }));
 
   try {
     emit(onEvent, 'agent.started', { agent: agent.name });
