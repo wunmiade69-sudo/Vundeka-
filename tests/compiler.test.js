@@ -1161,3 +1161,45 @@ app UnknownAssignment { page Home { text("x") } }`);
   assert.equal(unknown.success, false);
   assert.ok(unknown.diagnostics.some(item => item.code === 'PAXI2028'));
 });
+
+
+test('Vundeka supports typed for-each loops with bounded iteration', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function sum(values: number[]): number {
+  let total: number = 0;
+  for value in values {
+    total = total + value;
+  }
+  return total
+}
+const answer = sum([1, 2, 3])
+app FunctionLoops { page Home { text(answer) } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /for \(const value of values\)/);
+  assert.match(result.code, /Vundeka loop iteration limit exceeded/);
+  assert.match(result.code, /total = \(total \+ value\);/);
+});
+
+test('Vundeka rejects non-array for-each sources and conflicting loop variables', () => {
+  const nonArray = compile(`import UI from "vundeka/ui"
+function broken(value: number): number {
+  for item in value {
+    return item
+  }
+  return 0
+}
+app NonArrayLoop { page Home { text("x") } }`);
+  assert.equal(nonArray.success, false);
+  assert.ok(nonArray.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /known array type/.test(item.message)));
+
+  const conflict = compile(`import UI from "vundeka/ui"
+function broken(values: number[], item: number): number {
+  for item in values {
+    return item
+  }
+  return item
+}
+app ConflictingLoopLocal { page Home { text("x") } }`);
+  assert.equal(conflict.success, false);
+  assert.ok(conflict.diagnostics.some(item => item.code === 'PAXI2083'));
+});
