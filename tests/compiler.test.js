@@ -360,7 +360,7 @@ app TypedState {
   assert.equal(result.ast.app.states.find(state => state.name === 'count').inferredType, 'number');
   assert.equal(result.ast.app.states.find(state => state.name === 'title').inferredType, 'string');
   assert.equal(result.ast.app.states.find(state => state.name === 'enabled').inferredType, 'boolean');
-  assert.equal(result.ast.app.states.find(state => state.name === 'items').inferredType, 'array');
+  assert.deepEqual(result.ast.app.states.find(state => state.name === 'items').inferredType, { kind: 'array', elementType: 'number' });
   assert.match(result.code, /"count": 0/);
 });
 
