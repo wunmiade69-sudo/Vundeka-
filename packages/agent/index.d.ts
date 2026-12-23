@@ -84,3 +84,37 @@ export function resolveToolBinding(
   tool: { host: string },
   registry: ToolBindingRegistry
 ): HostToolBinding['handler'] | null;
+
+export type AgentRuntimeResult<T = unknown> = {
+  status: 'completed' | 'approval_required' | 'denied' | 'failed' | 'cancelled' | 'timed_out' | 'limit_exceeded';
+  reason: string;
+  trace: readonly Readonly<Record<string, unknown>>[];
+  output?: T;
+  tool?: string;
+};
+
+export type AgentModelAdapter = {
+  next(request: {
+    profile: string;
+    agentName: string;
+    input: unknown;
+    tools: readonly Readonly<Record<string, unknown>>[];
+    messages: readonly Readonly<Record<string, unknown>>[];
+    step: number;
+    signal: AbortSignal;
+  }): Promise<unknown>;
+};
+
+export function runAgentTurn<T = unknown>(options: {
+  agent: Record<string, any>;
+  tools: readonly Record<string, any>[];
+  input: unknown;
+  modelAdapter: AgentModelAdapter;
+  principal: AgentPrincipal;
+  hostGrants: readonly HostCapabilityGrant[];
+  principalGrants: readonly PrincipalCapabilityGrant[];
+  resourceResolver: (context: { tool: unknown; input: unknown; principal: AgentPrincipal; signal: AbortSignal }) => AgentResourceScope | Promise<AgentResourceScope>;
+  bindingRegistry: ToolBindingRegistry;
+  signal?: AbortSignal;
+  onEvent?: (event: Readonly<Record<string, unknown>>) => void;
+}): Promise<AgentRuntimeResult<T>>;
