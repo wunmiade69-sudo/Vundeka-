@@ -1,5 +1,8 @@
 # Vundeka
 
+> **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
+
+
 Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.6: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Earlier compiler source milestone — 0.10.3-alpha.3
