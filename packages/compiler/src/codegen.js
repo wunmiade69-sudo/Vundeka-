@@ -177,6 +177,8 @@ function emitFunctionBody(fn, states) {
       if (statement.type === 'VariableDeclaration') {
         output.push(`${statement.kind} ${statement.name} = ${emitValue(statement.value, states, locals)};`);
         locals.add(statement.name);
+      } else if (statement.type === 'AssignmentStatement') {
+        output.push(`${statement.name} = ${emitValue(statement.value, states, locals)};`);
       } else if (statement.type === 'ReturnStatement') {
         output.push(`return ${emitValue(statement.value, states, locals)};`);
       } else if (statement.type === 'ExpressionStatement') {
