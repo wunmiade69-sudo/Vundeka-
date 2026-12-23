@@ -1053,3 +1053,53 @@ app WrongLocalType { page Home { text("x") } }`);
   assert.equal(wrongType.success, false);
   assert.ok(wrongType.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
 });
+
+
+test('Vundeka parses operator precedence and emits arithmetic, comparison and logical expressions', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function calculate(a: number, b: number): number {
+  let total: number = a + b * 2;
+  if total >= 10 && a > 0 {
+    return total - b
+  } else {
+    return -total
+  }
+}
+const answer = calculate(3, 4)
+app FunctionExpressions {
+  page Home { text(answer) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /a \+ \(b \* 2\)/);
+  assert.match(result.code, />= 10/);
+  assert.match(result.code, /&&/);
+  assert.match(result.code, /return \(total - b\)/);
+  assert.match(result.code, /return \(-total\)/);
+});
+
+test('Vundeka infers expression result types and rejects incompatible operators', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+function isReady(name: string, count: number): boolean {
+  return name == "ready" && count >= 1
+}
+const ready = isReady("ready", 2)
+app ValidOperators { page Home { text(ready) } }`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+function broken(name: string, count: number): number {
+  let result = name + count;
+  return result
+}
+app InvalidOperators { page Home { text("x") } }`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /cannot be applied/.test(item.message)));
+
+  const invalidUnary = compile(`import UI from "vundeka/ui"
+function broken(value: number): boolean {
+  return !value
+}
+app InvalidUnary { page Home { text("x") } }`);
+  assert.equal(invalidUnary.success, false);
+  assert.ok(invalidUnary.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Unary operator/.test(item.message)));
+});

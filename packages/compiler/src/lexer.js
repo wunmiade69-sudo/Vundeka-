@@ -158,6 +158,16 @@ function tokenizeInternal(source, recover, options = {}) {
       push('string', value, startLine, startColumn, startOffset);
       continue;
     }
+    const pair = source.slice(index, index + 2);
+    if (['==', '!=', '<=', '>=', '&&', '||'].includes(pair)) {
+      advance(); advance();
+      push('operator', pair, startLine, startColumn, startOffset);
+      continue;
+    }
+    if ('+-*/%<>!'.includes(char)) {
+      push('operator', advance(), startLine, startColumn, startOffset);
+      continue;
+    }
     if ('{}(),:[]=.?|;'.includes(char)) {
       push(char, advance(), startLine, startColumn, startOffset);
       continue;
