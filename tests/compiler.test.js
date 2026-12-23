@@ -991,3 +991,18 @@ agent UnsafeModel(input: string): string {
 app InvalidModelProfile { page Home { text("x") } }`);
   assert.equal(invalidModel.success, false);
 });
+
+
+test('Vundeka rejects credential-shaped model profile values', () => {
+  const result = compile(`import UI from "vundeka/ui"
+agent UnsafeProfile(input: string): string {
+  model "sk-secret-value"
+  tools []
+  capabilities []
+  memory turn
+  limits { maxSteps: 2, timeoutMs: 3000, maxOutputBytes: 1000 }
+}
+app UnsafeProfileApp { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /logical host-configured model profile/.test(item.message)));
+});
