@@ -99,6 +99,11 @@ function mapFunctionStatements(statements, symbols, inheritedLocals = new Set())
       statement.condition = mapValue(statement.condition, symbols, locals);
       statement.consequent = mapFunctionStatements(statement.consequent, symbols, locals);
       statement.alternate = mapFunctionStatements(statement.alternate, symbols, locals);
+    } else if (statement.type === 'ForEachStatement') {
+      statement.source = mapValue(statement.source, symbols, locals);
+      const loopLocals = new Set(locals);
+      loopLocals.add(statement.name);
+      statement.body = mapFunctionStatements(statement.body, symbols, loopLocals);
     }
   }
   return statements;

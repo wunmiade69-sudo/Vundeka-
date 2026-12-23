@@ -170,6 +170,7 @@ function eventProps(node, states) {
 }
 
 function emitFunctionBody(fn, states) {
+  let hasLoop = false;
   const emitStatements = (statements, inheritedLocals) => {
     const locals = new Set(inheritedLocals);
     const output = [];
@@ -183,6 +184,13 @@ function emitFunctionBody(fn, states) {
         output.push(`return ${emitValue(statement.value, states, locals)};`);
       } else if (statement.type === 'ExpressionStatement') {
         output.push(`${emitValue(statement.value, states, locals)};`);
+      } else if (statement.type === 'ForEachStatement') {
+        hasLoop = true;
+        const loopLocals = new Set(locals);
+        loopLocals.add(statement.name);
+        const body = emitStatements(statement.body, loopLocals).join(' ');
+        const source = emitValue(statement.source, states, locals);
+        output.push(`for (const ${statement.name} of ${source}) { if (++__vdk_total_loop_iterations > 100000) throw new RangeError('Vundeka loop iteration limit exceeded'); ${body} }`);
       } else if (statement.type === 'IfStatement') {
         const consequent = emitStatements(statement.consequent, locals).join(' ');
         const alternate = emitStatements(statement.alternate, locals).join(' ');
@@ -191,7 +199,8 @@ function emitFunctionBody(fn, states) {
     }
     return output;
   };
-  return emitStatements(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Set(fn.params)).join(' ');
+  const statements = emitStatements(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Set(fn.params)).join(' ');
+  return `${hasLoop ? 'let __vdk_total_loop_iterations = 0; ' : ''}${statements}`;
 }
 
 export function generateModuleDeclarations(program, moduleId) {
