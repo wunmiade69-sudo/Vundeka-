@@ -10,20 +10,20 @@ const agent = {
   inputType: { kind: 'object', properties: { query: 'string' }, optionalProperties: [] },
   outputType: { kind: 'object', properties: { answer: 'string' }, optionalProperties: [] },
   tools: ['searchCatalog'],
-
-    params: ['query'],
-    paramTypes: { query: 'string' },
-    returnType: { kind: 'object', properties: { items: { kind: 'array', elementType: 'string' } }, optionalProperties: [] },
-    capability: 'catalog.search',
-    effect: 'read',
-    approval: 'none',
-    host: 'catalog.search'
-  }],
   capabilities: ['catalog.search'],
   limits: { maxSteps: 4, timeoutMs: 5000, maxOutputBytes: 8192 }
 };
 const toolDeclarations = [{
-  name: 'searchCatalog', { subjectId: 'user-1', tenantId: 'tenant-1' };
+  name: 'searchCatalog',
+  params: ['query'],
+  paramTypes: { query: 'string' },
+  returnType: { kind: 'object', properties: { items: { kind: 'array', elementType: 'string' } }, optionalProperties: [] },
+  capability: 'catalog.search',
+  effect: 'read',
+  approval: 'none',
+  host: 'catalog.search'
+}];
+const principal = { subjectId: 'user-1', tenantId: 'tenant-1' };
 const resource = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-1' };
 const hostGrants = [{ capability: 'catalog.search', tenantId: 'tenant-1', resourceType: 'catalog', resourceId: 'catalog-1' }];
 const principalGrants = [{ capability: 'catalog.search', tenantId: 'tenant-1', subjectId: 'user-1', resourceType: 'catalog', resourceId: 'catalog-1' }];
@@ -70,7 +70,7 @@ test('denies unknown tools before host execution', async () => {
 
 test('stops write tools at the approval boundary without invoking handlers', async () => {
   let invoked = false;
-  const writeTool = { ...agent.tools[0], effect: 'write', approval: 'required' };
+  const writeTool = { ...toolDeclarations[0], effect: 'write', approval: 'required' };
   const result = await runAgentTurn(base({
     tools: [writeTool],
     bindingRegistry: createToolBindingRegistry([{ binding: 'catalog.search', handler: async () => { invoked = true; return { items: [] }; } }]),
@@ -131,10 +131,9 @@ test('cancels pending model work when the caller aborts', async () => {
   assert.equal(result.status, 'cancelled');
 });
 
-
 test('rejects malformed tool declarations without throwing', async () => {
   const result = await runAgentTurn(base({
-    agent: { ...agent, tools: [null] }
+    tools: [null]
   }));
   assert.equal(result.status, 'failed');
   assert.equal(result.reason, 'invalid_request');
