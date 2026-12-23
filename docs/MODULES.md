@@ -70,6 +70,7 @@ Declarations without export remain private to their module. Components, function
 - Async functions can be exported from local source modules and awaited by importing modules.
 - `while booleanExpression { ... }` loops are supported. `break` and `continue` are valid only inside a loop.
 - `for` and `while` loops share one 100,000-iteration budget per function invocation; exceeding it throws a `RangeError`.
+- Functions with an explicit return type must return a compatible value on every statically provable control-flow path. A `while` or `for` loop is not assumed to execute.
 - Lambdas and closures are not yet implemented in function bodies.
 - Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
 - Known local and standard-library function arities are checked; this is not a full static type system.
