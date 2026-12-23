@@ -228,7 +228,7 @@ test('Vundeka supports GET, POST, PUT, PATCH and DELETE API requests', () => {
     const source = `import UI from "vundeka/ui"\nimport HTTP from "vundeka/http"\napp Api { state result = {} page Home("/") { button("Call") { onClick { request(result, "${method}", "/api/items") } } } }`;
     const result = compile(source);
     assert.equal(result.success, true, `${method}: ${JSON.stringify(result.diagnostics)}`);
-    assert.match(result.code, new RegExp(`__paxiHttp\\.${method.toLowerCase()}\(`));
+    assert.match(result.code, new RegExp(`__paxiHttp\\.${method.toLowerCase()}\\(`));
   }
 });
 
