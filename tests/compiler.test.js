@@ -1041,7 +1041,7 @@ function broken(value: number): number {
 app UnknownLocal { page Home { text("x") } }`);
   assert.equal(unknown.success, false);
   assert.ok(unknown.diagnostics.some(item =>
-    item.diagnosticCode === 'PAXI2028' && /missingValue/.test(item.message)
+    item.code === 'PAXI2028' && /missingValue/.test(item.message)
   ));
 
   const wrongType = compile(`import UI from "vundeka/ui"
