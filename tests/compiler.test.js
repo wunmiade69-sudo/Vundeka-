@@ -1340,3 +1340,41 @@ app InvalidLoopControl { page Home { text("x") } }`);
   assert.equal(invalidControl.success, false);
   assert.equal(invalidControl.diagnostics.filter(item => /only valid inside a loop/.test(item.message)).length, 2);
 });
+
+
+test('Vundeka requires every control-flow path to return from typed functions', () => {
+  const complete = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  if flag {
+    return 1
+  } else {
+    return 2
+  }
+}
+app CompleteReturns { page Home { text("ok") } }`);
+  assert.equal(complete.success, true, JSON.stringify(complete.diagnostics));
+
+  const incomplete = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  if flag {
+    return 1
+  }
+}
+app IncompleteReturns { page Home { text("x") } }`);
+  assert.equal(incomplete.success, false);
+  assert.ok(incomplete.diagnostics.some(item =>
+    item.code === 'PAXI2093' && /does not return a value on every control-flow path/.test(item.message)
+  ));
+});
+
+test('Vundeka does not treat a possibly skipped loop as a guaranteed return', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function findValue(values: number[]): number {
+  for value in values {
+    return value
+  }
+}
+app LoopReturnPath { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
+});
