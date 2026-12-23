@@ -424,7 +424,6 @@ export function analyze(program) {
         } else if (statement.type === 'WhileStatement') {
           walk(statement.body, new Map(scope));
         }
-        }
       }
     };
     walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
