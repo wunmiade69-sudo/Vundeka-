@@ -74,6 +74,13 @@ const unionType = types => {
   if (unique.length > MAX_UNION_MEMBERS) return null;
   return unique.length === 1 ? unique[0] : { kind: 'union', types: unique };
 };
+const narrowType = (sourceType, guardType, keepMatching) => {
+  if (!sourceType || !guardType) return null;
+  const members = isUnionType(sourceType) ? sourceType.types : [sourceType];
+  const narrowed = members.filter(member => isTypeAssignable(guardType, member) === keepMatching);
+  if (narrowed.length === 0) return 'never';
+  return unionType(narrowed);
+};
 const inferLiteralType = (value, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
@@ -442,11 +449,34 @@ export function analyze(program) {
 
   const visit = (node, locals = new Set(), localTypes = new Map()) => {
     if (node.type === 'If') {
-      checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
-      if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
-        add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+      if (node.condition?.type === 'TypeGuardExpression') {
+        const guardedValue = node.condition.value;
+        checkReferences(guardedValue, node, true, 'type guard', locals, localTypes);
+        const targetType = node.condition.targetType;
+        if (!isValidDeclaredType(targetType)) {
+          add('Type guards require a supported declared type', node, 'VDKC0008');
+        } else if (isReference(guardedValue)) {
+          const sourceType = inferTypeDescriptor(guardedValue, localTypes);
+          if (!sourceType) {
+            add('The guarded value must have a statically known type', node, 'VDKC0008');
+          } else {
+            const name = guardedValue.name;
+            const consequentTypes = new Map(localTypes);
+            const alternateTypes = new Map(localTypes);
+            consequentTypes.set(name, narrowType(sourceType, targetType, true));
+            alternateTypes.set(name, narrowType(sourceType, targetType, false));
+            node.consequent.forEach(child => visit(child, locals, consequentTypes));
+            node.alternate.forEach(child => visit(child, locals, alternateTypes));
+            return;
+          }
+        }
+      } else {
+        checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
+        if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
+          add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+        }
+        if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
       }
-      if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
       node.consequent.forEach(child => visit(child, locals, localTypes));
       node.alternate.forEach(child => visit(child, locals, localTypes));
       return;
