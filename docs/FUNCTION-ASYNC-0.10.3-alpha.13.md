@@ -4,7 +4,7 @@
 
 ```vdk
 async function loadProfile(userId: string): { id: string, name: string } {
-  return await fetchProfile(userId)
+  return { id: userId, name: "Ada" }
 }
 
 async function displayName(userId: string): string {
