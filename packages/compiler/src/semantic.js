@@ -562,6 +562,9 @@ export function analyze(program) {
         if (!isArrayType(sourceType)) {
           add('A function for-each loop requires a value with a known array type.', statement, 'VDKC0008');
         } else {
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(statement.name) || JS_RESERVED.has(statement.name) || statement.name.startsWith('__')) {
+            add('Loop variable names must be valid non-reserved identifiers and cannot use reserved compiler prefixes.', statement, 'PAXI2083');
+          }
           if (scope.has(statement.name)) add(`Loop variable "${statement.name}" conflicts with an existing local in function "${fn.name}".`, statement, 'PAXI2083');
           const loopScope = new Map(scope);
           loopScope.set(statement.name, getArrayElementType(sourceType));
