@@ -9,7 +9,8 @@ const dataProperty = (value, key) => {
   if (!value || typeof value !== 'object') return { found: false };
   try {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return { found: false };
+    if (!descriptor) return { found: false };
+    if (!Object.prototype.hasOwnProperty.call(descriptor, 'value')) return { found: true, accessor: true };
     return { found: true, value: descriptor.value };
   } catch {
     return { found: false };
@@ -38,7 +39,7 @@ const normalizeValue = (value, type, depth = 0) => {
     const result = [];
     for (let index = 0; index < value.length; index += 1) {
       const item = dataProperty(value, String(index));
-      if (!item.found) return { valid: false };
+      if (!item.found || item.accessor) return { valid: false };
       const normalized = normalizeValue(item.value, type.elementType, depth + 1);
       if (!normalized.valid) return { valid: false };
       result.push(normalized.value);
@@ -57,6 +58,7 @@ const normalizeValue = (value, type, depth = 0) => {
         if (optional.has(key)) continue;
         return { valid: false };
       }
+      if (property.accessor) return { valid: false };
       const item = normalizeValue(property.value, propertyType, depth + 1);
       if (!item.valid) return { valid: false };
       normalized[key] = item.value;
@@ -105,7 +107,11 @@ export async function runAgentTurn(options) {
   const trace = [];
   if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
   const { agent, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
-  if (!agent || typeof agent !== 'object' || !Array.isArray(agent.tools) ||
+  if (!agent || typeof agent !== 'object' || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
+      !Array.isArray(agent.tools) || !Array.isArray(agent.capabilities) ||
+      agent.tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
+        !Array.isArray(tool.params) || !tool.paramTypes || typeof tool.paramTypes !== 'object') ||
+      new Set(agent.tools.map(tool => tool.name)).size !== agent.tools.length ||
       !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
       !principal || typeof principal !== 'object' ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
@@ -135,6 +141,7 @@ export async function runAgentTurn(options) {
   }, timeoutMs);
   const toolByName = new Map(agent.tools.map(tool => [tool.name, tool]));
   const messages = [];
+  let outputBytesUsed = 0;
   const publicTools = agent.tools.map(tool => Object.freeze({
     name: tool.name,
     params: [...(tool.params || [])],
@@ -158,13 +165,14 @@ export async function runAgentTurn(options) {
       }), controller.signal);
 
       const kind = dataProperty(response, 'type');
-      if (!kind.found || typeof kind.value !== 'string') return finish('failed', 'invalid_model_response', trace);
+      if (!kind.found || kind.accessor || typeof kind.value !== 'string') return finish('failed', 'invalid_model_response', trace);
       if (kind.value === 'final') {
         const outputField = dataProperty(response, 'output');
-        if (!outputField.found) return finish('failed', 'invalid_model_output', trace);
+        if (!outputField.found || outputField.accessor) return finish('failed', 'invalid_model_output', trace);
         const normalizedOutput = normalizeValue(outputField.value, agent.outputType);
         if (!normalizedOutput.valid) return finish('failed', 'invalid_model_output', trace);
-        if (byteLength(normalizedOutput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+        outputBytesUsed += byteLength(normalizedOutput.value);
+        if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
         emit(onEvent, 'agent.completed', { step });
         trace.push(Object.freeze({ type: 'completed', step }));
         return finish('completed', 'ok', trace, { output: normalizedOutput.value });
@@ -173,7 +181,7 @@ export async function runAgentTurn(options) {
 
       const nameField = dataProperty(response, 'toolName');
       const argsField = dataProperty(response, 'arguments');
-      if (!nameField.found || typeof nameField.value !== 'string' || !argsField.found) {
+      if (!nameField.found || nameField.accessor || typeof nameField.value !== 'string' || !argsField.found || argsField.accessor) {
         return finish('failed', 'invalid_tool_call', trace);
       }
       const tool = toolByName.get(nameField.value);
@@ -181,6 +189,7 @@ export async function runAgentTurn(options) {
       const inputType = { kind: 'object', properties: tool.paramTypes || {}, optionalProperties: [] };
       const normalizedArgs = normalizeValue(argsField.value, inputType);
       if (!normalizedArgs.valid) return finish('failed', 'invalid_tool_input', trace);
+      if (byteLength(normalizedArgs.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
 
       const resource = await abortable(resourceResolver({
         tool,
@@ -219,7 +228,8 @@ export async function runAgentTurn(options) {
       })), controller.signal);
       const normalizedResult = normalizeValue(rawResult, tool.returnType);
       if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });
-      if (byteLength(normalizedResult.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      outputBytesUsed += byteLength(normalizedResult.value);
+      if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
       trace.push(Object.freeze({ type: 'tool.completed', step, tool: tool.name }));
       emit(onEvent, 'tool.completed', { step, tool: tool.name });
       messages.push(Object.freeze({
