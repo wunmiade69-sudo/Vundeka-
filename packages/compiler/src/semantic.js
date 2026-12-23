@@ -627,6 +627,20 @@ export function analyze(program) {
     checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
   }
 
+  const statementsAlwaysReturn = statements => (statements || []).some(statement => {
+    if (statement.type === 'ReturnStatement') return true;
+    if (statement.type === 'IfStatement') {
+      return Array.isArray(statement.alternate) && statement.alternate.length > 0 &&
+        statementsAlwaysReturn(statement.consequent) && statementsAlwaysReturn(statement.alternate);
+    }
+    return false;
+  });
+  for (const fn of program.functions || []) {
+    if (fn.returnType && !statementsAlwaysReturn(fn.body || [])) {
+      add(`Function "${fn.name}" does not return a value on every control-flow path.`, fn, 'PAXI2093');
+    }
+  }
+
   const validateRequest = (handler, node) => {
     const [reference, method, path, body, errorReference] = handler.args;
     if (httpImports.length !== 1) add('request requires import HTTP from "vundeka/http"', node, 'PAXI2039');
