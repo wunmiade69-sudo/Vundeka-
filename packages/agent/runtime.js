@@ -106,12 +106,13 @@ const finish = (status, reason, trace, extra = {}) => Object.freeze({
 export async function runAgentTurn(options) {
   const trace = [];
   if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
-  const { agent, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
+  const { agent, tools, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
   if (!agent || typeof agent !== 'object' || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
-      !Array.isArray(agent.tools) || !Array.isArray(agent.capabilities) ||
-      agent.tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
+      !Array.isArray(agent.tools) || !agent.tools.every(name => typeof name === 'string') ||
+      !Array.isArray(agent.capabilities) || !Array.isArray(tools) ||
+      tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
         !Array.isArray(tool.params) || !tool.paramTypes || typeof tool.paramTypes !== 'object') ||
-      new Set(agent.tools.map(tool => tool.name)).size !== agent.tools.length ||
+      new Set(tools.map(tool => tool.name)).size !== tools.length ||
       !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
       !principal || typeof principal !== 'object' ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
@@ -139,10 +140,12 @@ export async function runAgentTurn(options) {
     timedOut = true;
     controller.abort(new Error('Execution timed out'));
   }, timeoutMs);
-  const toolByName = new Map(agent.tools.map(tool => [tool.name, tool]));
+  const allToolsByName = new Map(tools.map(tool => [tool.name, tool]));
+  if (agent.tools.some(name => !allToolsByName.has(name))) return finish('failed', 'invalid_agent_contract', trace);
+  const toolByName = new Map(agent.tools.map(name => [name, allToolsByName.get(name)]));
   const messages = [];
   let outputBytesUsed = 0;
-  const publicTools = agent.tools.map(tool => Object.freeze({
+  const publicTools = [...toolByName.values()].map(tool => Object.freeze({
     name: tool.name,
     params: [...(tool.params || [])],
     paramTypes: tool.paramTypes || {},
