@@ -7,15 +7,28 @@ const emitTypePredicate = (expression, type) => {
     return 'false';
   }
   if (!type || typeof type !== 'object') return 'false';
-  if (type.kind === 'union') return `(${type.types.map(item => emitTypePredicate(expression, item)).join(' || ')})`;
-  if (type.kind === 'array') return `(Array.isArray(${expression}) && ${expression}.every(__item => ${emitTypePredicate('__item', type.elementType)}))`;
+  const value = '__vdk_guard_value';
+  if (type.kind === 'union') {
+    const checks = type.types.map(item => emitTypePredicate(value, item)).join(' || ');
+    return `((${value}) => { try { return (${checks}); } catch { return false; } })(${expression})`;
+  }
+  if (type.kind === 'array') {
+    const check = `Array.isArray(${value}) && ${value}.every(__vdk_guard_item => ${emitTypePredicate('__vdk_guard_item', type.elementType)})`;
+    return `((${value}) => { try { return (${check}); } catch { return false; } })(${expression})`;
+  }
   if (type.kind === 'object') {
     const required = Object.entries(type.properties || {}).filter(([key]) => !(type.optionalProperties || []).includes(key));
     const optional = Object.entries(type.properties || {}).filter(([key]) => (type.optionalProperties || []).includes(key));
-    const checks = required.map(([key, value]) => `(Object.prototype.hasOwnProperty.call(${expression}, ${json(key)}) && ${emitTypePredicate(`${expression}[${json(key)}]`, value)})`);
-    checks.unshift(`(${expression} !== null && typeof ${expression} === 'object' && !Array.isArray(${expression}))`);
-    for (const [key, value] of optional) checks.push(`(!Object.prototype.hasOwnProperty.call(${expression}, ${json(key)}) || ${emitTypePredicate(`${expression}[${json(key)}]`, value)})`);
-    return `(${checks.join(' && ')})`;
+    const checks = [`(${value} !== null && typeof ${value} === 'object' && !Array.isArray(${value}))`];
+    for (const [key, propertyType] of required) {
+      const descriptor = `Object.getOwnPropertyDescriptor(${value}, ${json(key)})`;
+      checks.push(`((__vdk_guard_descriptor = ${descriptor}) !== undefined && Object.prototype.hasOwnProperty.call(__vdk_guard_descriptor, 'value') && ${emitTypePredicate('__vdk_guard_descriptor.value', propertyType)})`);
+    }
+    for (const [key, propertyType] of optional) {
+      const descriptor = `Object.getOwnPropertyDescriptor(${value}, ${json(key)})`;
+      checks.push(`((__vdk_guard_descriptor = ${descriptor}) === undefined || (Object.prototype.hasOwnProperty.call(__vdk_guard_descriptor, 'value') && ${emitTypePredicate('__vdk_guard_descriptor.value', propertyType)}))`);
+    }
+    return `((${value}) => { try { let __vdk_guard_descriptor; return ${checks.join(' && ')}; } catch { return false; } })(${expression})`;
   }
   return 'false';
 };
