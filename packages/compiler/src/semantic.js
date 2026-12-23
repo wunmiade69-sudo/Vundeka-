@@ -14,6 +14,8 @@ const isReference = value => value && typeof value === 'object' && value.type ==
 const isMember = value => value && typeof value === 'object' && value.type === 'MemberExpression';
 const isObjectLiteral = value => value && typeof value === 'object' && value.type === 'ObjectLiteral';
 const isCall = value => value && typeof value === 'object' && value.type === 'CallExpression';
+const isBinary = value => value && typeof value === 'object' && value.type === 'BinaryExpression';
+const isUnary = value => value && typeof value === 'object' && value.type === 'UnaryExpression';
 const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
 const MAX_TYPE_ANNOTATION_DEPTH = 32;
 const MAX_UNION_MEMBERS = 32;
@@ -301,6 +303,20 @@ export function analyze(program) {
       return constant ? valueType(constant.value) : null;
     }
     if (isCall(value)) return callSignature(value)?.returns || null;
+    if (isBinary(value)) {
+      const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
+      const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
+      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
+      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
+      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
+      return null;
+    }
+    if (isUnary(value)) {
+      const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
+      if (value.operator === '!' && argument === 'boolean') return 'boolean';
+      if (value.operator === '-' && argument === 'number') return 'number';
+      return null;
+    }
     return null;
   };
   const memberRootBinding = value => {
@@ -483,6 +499,23 @@ export function analyze(program) {
       }
       checkReferences(value.callee, node, true, context, locals, localTypes);
       value.args.forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
+    } else if (isBinary(value)) {
+      checkReferences(value.left, node, allowed, context, locals, localTypes);
+      checkReferences(value.right, node, allowed, context, locals, localTypes);
+      const left = inferTypeDescriptor(value.left, localTypes);
+      const right = inferTypeDescriptor(value.right, localTypes);
+      let valid = true;
+      if (['&&', '||'].includes(value.operator)) valid = left === 'boolean' && right === 'boolean';
+      else if (['-', '*', '/', '%'].includes(value.operator)) valid = left === 'number' && right === 'number';
+      else if (value.operator === '+') valid = (left === 'number' && right === 'number') || (left === 'string' && right === 'string');
+      else if (['<', '<=', '>', '>='].includes(value.operator)) valid = left === right && ['number', 'string'].includes(left);
+      else if (['==', '!='].includes(value.operator)) valid = Boolean(left && right && (isTypeAssignable(left, right) || isTypeAssignable(right, left)));
+      if (left && right && !valid) add(`Operator "${value.operator}" cannot be applied to ${describeDeclaredType(left)} and ${describeDeclaredType(right)}.`, value, 'VDKC0008');
+    } else if (isUnary(value)) {
+      checkReferences(value.argument, node, allowed, context, locals, localTypes);
+      const argument = inferTypeDescriptor(value.argument, localTypes);
+      const valid = value.operator === '!' ? argument === 'boolean' : value.operator === '-' ? argument === 'number' : false;
+      if (argument && !valid) add(`Unary operator "${value.operator}" cannot be applied to ${describeDeclaredType(argument)}.`, value, 'VDKC0008');
     } else if (isObjectLiteral(value)) Object.values(value.value).forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
     else if (Array.isArray(value)) value.forEach(item => checkReferences(item, node, allowed, context, locals, localTypes));
   };
