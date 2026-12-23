@@ -724,6 +724,31 @@ class Parser {
   }
 
   parseValue() {
+    return this.parseBinaryExpression(0);
+  }
+
+  parseBinaryExpression(minPrecedence = 0) {
+    const precedence = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6 };
+    let left = this.parsePrimaryValue();
+    while (this.is('operator') && (precedence[this.peek().value] || 0) >= minPrecedence && precedence[this.peek().value]) {
+      const operator = this.take();
+      const right = this.parseBinaryExpression(precedence[operator.value] + 1);
+      left = { type: 'BinaryExpression', operator: operator.value, left, right, line: operator.line, column: operator.column };
+    }
+    return left;
+  }
+
+  parsePrimaryValue() {
+    if (this.is('operator', '!') || this.is('operator', '-')) {
+      const token = this.take();
+      const argument = this.parsePrimaryValue();
+      return { type: 'UnaryExpression', operator: token.value, argument, line: token.line, column: token.column };
+    }
+    if (this.match('(')) {
+      const value = this.parseValue();
+      this.expect(')', undefined, 'Expected ) after grouped expression');
+      return value;
+    }
     if (this.is('string') || this.is('number')) return this.take().value;
     if (this.match('identifier', 'true')) return true;
     if (this.match('identifier', 'false')) return false;
