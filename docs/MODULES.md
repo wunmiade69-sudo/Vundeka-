@@ -68,7 +68,9 @@ Declarations without export remain private to their module. Components, function
 - `async function` declarations compile to JavaScript async functions. Calls have an internal `Promise<T>` type, and `await` unwraps that type inside async functions.
 - `await` outside an async function and awaiting a known non-promise expression are compile-time errors. Promise rejections propagate naturally through the returned promise; Vundeka does not silently catch them.
 - Async functions can be exported from local source modules and awaited by importing modules.
-- `while` loops, `break` / `continue`, lambdas and closures are not yet implemented in function bodies.
+- `while booleanExpression { ... }` loops are supported. `break` and `continue` are valid only inside a loop.
+- `for` and `while` loops share one 100,000-iteration budget per function invocation; exceeding it throws a `RangeError`.
+- Lambdas and closures are not yet implemented in function bodies.
 - Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
 - Known local and standard-library function arities are checked; this is not a full static type system.
 - Standard-library callbacks can receive a named Vundeka function reference; inline lambda/arrow syntax is not implemented.
