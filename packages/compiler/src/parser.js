@@ -515,7 +515,14 @@ class Parser {
   }
 
   parseIf(token) {
-    const condition = this.parseValue();
+    let condition = this.parseValue();
+    if (this.match('identifier', 'is')) {
+      if (!condition || condition.type !== 'IdentifierReference') {
+        throw this.syntaxError('A type guard must test a named value, for example: if selected is string', this.peek(), 'PAXI1002');
+      }
+      const targetType = this.parseTypeAnnotation();
+      condition = { type: 'TypeGuardExpression', value: condition, targetType };
+    }
     this.expect('{', undefined, 'Expected { after if condition');
     const consequent = this.parseChildren('}', 'Expected } after if block');
     let alternate = [];
