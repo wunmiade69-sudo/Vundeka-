@@ -63,7 +63,8 @@ Declarations without export remain private to their module. Components, function
 - A constant uses const NAME = expression and can be exported with export const.
 - Current expressions include supported literals, arrays, object records, identifiers, safe property access and function calls.
 - Arithmetic, comparison, equality and logical operators are supported with precedence-aware parsing and static operand validation. Parenthesized expressions and unary `!` / `-` are supported.
-- Assignment statements, loops, async/await, lambdas and closures are not yet implemented in function bodies.
+- Assignment statements can reassign only function-local `let` bindings. Parameters and `const` locals are immutable; assignment values are checked against the local's inferred or declared type.
+- Loops, async/await, lambdas and closures are not yet implemented in function bodies.
 - Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
 - Known local and standard-library function arities are checked; this is not a full static type system.
 - Standard-library callbacks can receive a named Vundeka function reference; inline lambda/arrow syntax is not implemented.
