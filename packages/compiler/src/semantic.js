@@ -420,7 +420,8 @@ export function analyze(program) {
             const loopScope = new Map(scope);
             loopScope.set(statement.name, getArrayElementType(sourceType));
             walk(statement.body, loopScope);
-          } else if (statement.type === 'WhileStatement') {
+          }
+        } else if (statement.type === 'WhileStatement') {
           walk(statement.body, new Map(scope));
         }
         }
