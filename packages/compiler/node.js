@@ -91,6 +91,8 @@ function mapFunctionStatements(statements, symbols, inheritedLocals = new Set())
     if (statement.type === 'VariableDeclaration') {
       statement.value = mapValue(statement.value, symbols, locals);
       locals.add(statement.name);
+    } else if (statement.type === 'AssignmentStatement') {
+      statement.value = mapValue(statement.value, symbols, locals);
     } else if (statement.type === 'ReturnStatement' || statement.type === 'ExpressionStatement') {
       statement.value = mapValue(statement.value, symbols, locals);
     } else if (statement.type === 'IfStatement') {

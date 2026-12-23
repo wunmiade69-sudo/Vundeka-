@@ -1103,3 +1103,61 @@ app InvalidUnary { page Home { text("x") } }`);
   assert.equal(invalidUnary.success, false);
   assert.ok(invalidUnary.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Unary operator/.test(item.message)));
 });
+
+
+test('Vundeka supports typed reassignment of mutable function-local variables', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function calculate(value: number): number {
+  let total: number = 0;
+  total = total + value;
+  if value > 0 {
+    total = total * 2;
+  }
+  return total
+}
+const answer = calculate(5)
+app MutableLocals { page Home { text(answer) } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /total = \(total \+ value\);/);
+  assert.match(result.code, /total = \(total \* 2\);/);
+});
+
+test('Vundeka rejects reassignment of constants, parameters, unknown locals and incompatible values', () => {
+  const immutable = compile(`import UI from "vundeka/ui"
+function broken(value: number): number {
+  const total = value;
+  total = 3;
+  return total
+}
+app ImmutableLocal { page Home { text("x") } }`);
+  assert.equal(immutable.success, false);
+  assert.ok(immutable.diagnostics.some(item => item.code === 'PAXI2091'));
+
+  const parameter = compile(`import UI from "vundeka/ui"
+function broken(value: number): number {
+  value = 3;
+  return value
+}
+app ImmutableParameter { page Home { text("x") } }`);
+  assert.equal(parameter.success, false);
+  assert.ok(parameter.diagnostics.some(item => item.code === 'PAXI2091'));
+
+  const incompatible = compile(`import UI from "vundeka/ui"
+function broken(): number {
+  let total: number = 1;
+  total = "one";
+  return total
+}
+app IncompatibleAssignment { page Home { text("x") } }`);
+  assert.equal(incompatible.success, false);
+  assert.ok(incompatible.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Assignment to/.test(item.message)));
+
+  const unknown = compile(`import UI from "vundeka/ui"
+function broken(): number {
+  missing = 1;
+  return 0
+}
+app UnknownAssignment { page Home { text("x") } }`);
+  assert.equal(unknown.success, false);
+  assert.ok(unknown.diagnostics.some(item => item.code === 'PAXI2028'));
+});
