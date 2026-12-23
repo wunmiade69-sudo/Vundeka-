@@ -420,7 +420,9 @@ export function analyze(program) {
             const loopScope = new Map(scope);
             loopScope.set(statement.name, getArrayElementType(sourceType));
             walk(statement.body, loopScope);
-          }
+          } else if (statement.type === 'WhileStatement') {
+          walk(statement.body, new Map(scope));
+        }
         }
       }
     };
@@ -542,7 +544,7 @@ export function analyze(program) {
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
-  const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set()) => {
+  const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set(), loopDepth = 0) => {
     const functionContext = fn.async ? 'async function' : 'function';
     for (const statement of statements || []) {
       const locals = new Set(scope.keys());
@@ -583,7 +585,7 @@ export function analyze(program) {
           if (scope.has(statement.name)) add(`Loop variable "${statement.name}" conflicts with an existing local in function "${fn.name}".`, statement, 'PAXI2083');
           const loopScope = new Map(scope);
           loopScope.set(statement.name, getArrayElementType(sourceType));
-          checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals));
+          checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals), loopDepth + 1);
         }
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} return expression`, locals, scope);
@@ -593,8 +595,15 @@ export function analyze(program) {
         }
       } else if (statement.type === 'IfStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
-        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals));
-        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals));
+        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals), loopDepth);
+        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals), loopDepth);
+      } else if (statement.type === 'WhileStatement') {
+        checkReferences(statement.condition, statement, false, `${functionContext} while condition`, locals, scope);
+        const conditionType = inferTypeDescriptor(statement.condition, scope);
+        if (conditionType && conditionType !== 'boolean') add(`A while condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        checkFunctionStatements(fn, statement.body, new Map(scope), new Set(mutableLocals), loopDepth + 1);
+      } else if (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement') {
+        if (loopDepth === 0) add(`${statement.type === 'BreakStatement' ? 'break' : 'continue'} is only valid inside a loop.`, statement, 'PAXI2092');
       } else if (statement.type === 'ExpressionStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} expression`, locals, scope);
       }
