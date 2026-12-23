@@ -504,3 +504,8 @@ Collection loops infer item types from declared array states and typed array com
 The type checker supports explicit type guards using `if value is Type { ... } else { ... }`. Within the guarded branch, union and nullable values are narrowed to compatible members; the alternate branch excludes those members. Narrowing is branch-local and does not change the declared type.
 
 The compiler emits runtime predicates for supported primitive, nullable, union, array and structural-object types. A guarded value is evaluated once. Structural predicates inspect own data-property descriptors and reject accessor properties; reflective exceptions fail the guard. These checks do not establish trust or replace validation of untrusted external data. See [Union Type Narrowing](docs/TYPE-NARROWING-0.10.3-alpha.7.md).
+
+
+## Agent language milestone — declaration contracts (initial alpha)
+
+The compiler now parses first-class `tool` and `agent` declarations and statically validates typed inputs/outputs, tool references, scoped capabilities, logical model-profile names, memory scopes and bounded execution limits. Write-effect tools must explicitly require approval. These declarations are metadata contracts only: they do not invoke models, execute tools, grant capabilities or provide an agent runtime. See [Agent-Native Language Model](docs/AGENT-NATIVE-LANGUAGE-DESIGN.md).
