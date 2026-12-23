@@ -224,6 +224,75 @@ export function analyze(program) {
     constantDefinitions.set(constant.name, constant);
   }
 
+  const toolDefinitions = new Map();
+  const capabilityPattern = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$/;
+  for (const tool of program.tools || []) {
+    if (!/^[a-z][A-Za-z0-9_]*$/.test(tool.name) || JS_RESERVED.has(tool.name) || tool.name.startsWith('__')) {
+      add('Tool names must start with a lowercase letter and use valid non-reserved identifiers', tool, 'VDKC0008');
+    }
+    if (declaredNames.has(tool.name) || states.has(tool.name)) add(`Duplicate or conflicting tool declaration "${tool.name}"`, tool, 'PAXI2080');
+    declaredNames.add(tool.name);
+    const params = new Set();
+    for (const param of tool.params || []) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || params.has(param)) {
+        add(`Invalid or duplicate tool parameter "${param}"`, tool, 'VDKC0008');
+      }
+      params.add(param);
+      if (!isValidDeclaredType(tool.paramTypes?.[param])) add(`Tool parameter "${param}" requires a supported type`, tool, 'VDKC0008');
+    }
+    if (!isValidDeclaredType(tool.returnType)) add('Tool declarations require a supported output type', tool, 'VDKC0008');
+    if (typeof tool.capability !== 'string' || tool.capability.length > 128 || !capabilityPattern.test(tool.capability)) {
+      add('Tool capability must be a scoped identifier such as "catalog.read"', tool, 'VDKC0008');
+    }
+    if (!['read', 'write'].includes(tool.effect)) add('Tool effect must be read or write', tool, 'VDKC0008');
+    if (!['required', 'none'].includes(tool.approval)) add('Tool approval must be required or none', tool, 'VDKC0008');
+    if (tool.effect === 'write' && tool.approval !== 'required') add('Write tools must require explicit approval in the initial agent-contract milestone', tool, 'VDKC0008');
+    if (typeof tool.host !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(tool.host)) {
+      add('Tool host binding must be a valid logical identifier; credentials must not appear in source', tool, 'VDKC0008');
+    }
+    toolDefinitions.set(tool.name, tool);
+  }
+  for (const agent of program.agents || []) {
+    if (!/^[A-Z][A-Za-z0-9_]*$/.test(agent.name) || JS_RESERVED.has(agent.name) || agent.name.startsWith('__')) {
+      add('Agent names must start with an uppercase letter and use valid non-reserved identifiers', agent, 'VDKC0008');
+    }
+    if (declaredNames.has(agent.name) || states.has(agent.name)) add(`Duplicate or conflicting agent declaration "${agent.name}"`, agent, 'PAXI2080');
+    declaredNames.add(agent.name);
+    if (!isValidDeclaredType(agent.inputType)) add('Agent input requires a supported declared type', agent, 'VDKC0008');
+    if (!isValidDeclaredType(agent.outputType)) add('Agent output requires a supported declared type', agent, 'VDKC0008');
+    if (typeof agent.model !== 'string' || !/^[A-Za-z][A-Za-z0-9_.]{0,127}$/.test(agent.model) || /^(sk-|AIza|gh[pousr]_|xox[baprs]-)/i.test(agent.model)) {
+      add('Agent model must reference a logical host-configured model profile, not a provider credential', agent, 'VDKC0008');
+    }
+    if (!['turn', 'session', 'user'].includes(agent.memory)) add('Agent memory scope must be turn, session or user', agent, 'VDKC0008');
+    if (!Array.isArray(agent.tools)) add('Agent declarations must define a tools list', agent, 'VDKC0008');
+    if (!Array.isArray(agent.capabilities)) add('Agent declarations must define a capabilities list', agent, 'VDKC0008');
+    const capabilities = Array.isArray(agent.capabilities) ? agent.capabilities : [];
+    const capabilitySet = new Set();
+    for (const capability of capabilities) {
+      if (typeof capability !== 'string' || capability.length > 128 || !capabilityPattern.test(capability)) add('Agent capabilities must be scoped identifiers such as "catalog.read"', agent, 'VDKC0008');
+      if (capabilitySet.has(capability)) add(`Duplicate agent capability "${capability}"`, agent, 'VDKC0008');
+      capabilitySet.add(capability);
+    }
+    const selectedTools = new Set();
+    for (const name of Array.isArray(agent.tools) ? agent.tools : []) {
+      if (selectedTools.has(name)) add(`Duplicate tool "${name}" in agent "${agent.name}"`, agent, 'VDKC0008');
+      selectedTools.add(name);
+      const tool = toolDefinitions.get(name);
+      if (!tool) add(`Agent "${agent.name}" references unknown tool "${name}"`, agent, 'VDKC0008');
+      else if (!capabilitySet.has(tool.capability)) add(`Agent "${agent.name}" must declare capability "${tool.capability}" required by tool "${name}"`, agent, 'VDKC0008');
+    }
+    const limits = agent.limits || {};
+    const allowedLimits = { maxSteps: [1, 100], timeoutMs: [1, 300000], maxOutputBytes: [1, 1048576] };
+    for (const [key, value] of Object.entries(limits)) {
+      const bounds = allowedLimits[key];
+      if (!bounds) add(`Unknown agent execution limit "${key}"`, agent, 'VDKC0008');
+      else if (!Number.isSafeInteger(value) || value < bounds[0] || value > bounds[1]) add(`Agent limit "${key}" must be an integer between ${bounds[0]} and ${bounds[1]}`, agent, 'VDKC0008');
+    }
+    for (const [key, bounds] of Object.entries(allowedLimits)) {
+      if (!Object.hasOwn(limits, key)) add(`Agent declarations must define "${key}" in limits`, agent, 'VDKC0008');
+    }
+  }
+
   const valueType = value => {
     if (isReference(value)) {
       const binding = valueBindings.get(value.name);

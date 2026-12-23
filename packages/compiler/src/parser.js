@@ -174,7 +174,7 @@ class Parser {
     const allowModule = options.allowModule === true;
     const recover = this.recover || options.recover === true;
     const imports = [];
-    const headerMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'app']);
+    const headerMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'tool', 'agent', 'app']);
 
     while (this.is('identifier', 'import')) {
       const start = this.current;
@@ -190,14 +190,18 @@ class Parser {
     const components = [];
     const functions = [];
     const constants = [];
-    const declarationMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'app']);
-    while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'const') || this.is('identifier', 'export')) {
+    const tools = [];
+    const agents = [];
+    const declarationMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'tool', 'agent', 'app']);
+    while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'const') || this.is('identifier', 'tool') || this.is('identifier', 'agent') || this.is('identifier', 'export')) {
       const start = this.current;
       try {
         const declaration = this.parseDeclaration();
         if (declaration.type === 'ComponentDeclaration') components.push(declaration);
         else if (declaration.type === 'FunctionDeclaration') functions.push(declaration);
         else if (declaration.type === 'ConstantDeclaration') constants.push(declaration);
+        else if (declaration.type === 'ToolDeclaration') tools.push(declaration);
+        else if (declaration.type === 'AgentDeclaration') agents.push(declaration);
       } catch (error) {
         if (!recover || !(error instanceof VundekaSyntaxError)) throw error;
         this.recordRecovery(error);
@@ -205,8 +209,8 @@ class Parser {
       }
     }
 
-    if (this.is('eof') && allowModule && (components.length + functions.length + constants.length) > 0) {
-      return { type: 'Module', imports, components, functions, constants, app: null };
+    if (this.is('eof') && allowModule && (components.length + functions.length + constants.length + tools.length + agents.length) > 0) {
+      return { type: 'Module', imports, components, functions, constants, tools, agents, app: null };
     }
 
     const appToken = this.expect('identifier', 'app', 'A Vundeka source file must declare an app');
@@ -238,7 +242,7 @@ class Parser {
     this.expect('}', undefined, 'Expected } to close the app declaration');
     this.expect('eof');
     if (pages.length === 0) throw this.syntaxError('An app must contain at least one page', appToken, 'PAXI2001');
-    return { type: 'Program', imports, components, functions, constants, app: { type: 'App', name, states, pages } };
+    return { type: 'Program', imports, components, functions, constants, tools, agents, app: { type: 'App', name, states, pages } };
   }
 
   parseDeclaration() {
@@ -246,7 +250,15 @@ class Parser {
     if (this.is('identifier', 'component')) return this.parseComponentDeclaration(exported);
     if (this.is('identifier', 'function')) return this.parseFunctionDeclaration(exported);
     if (this.is('identifier', 'const')) return this.parseConstantDeclaration(exported);
-    throw this.syntaxError('Expected component, function or const after export', this.peek(), 'PAXI1010');
+    if (this.is('identifier', 'tool')) {
+      if (exported) throw this.syntaxError('Tool declarations cannot be exported in the initial agent-contract milestone', this.peek(), 'PAXI1010');
+      return this.parseToolDeclaration();
+    }
+    if (this.is('identifier', 'agent')) {
+      if (exported) throw this.syntaxError('Agent declarations cannot be exported in the initial agent-contract milestone', this.peek(), 'PAXI1010');
+      return this.parseAgentDeclaration();
+    }
+    throw this.syntaxError('Expected component, function, const, tool or agent after export', this.peek(), 'PAXI1010');
   }
 
   parseImport() {
@@ -329,6 +341,91 @@ class Parser {
     this.expect('=', undefined, 'Expected = after constant name');
     const value = this.parseValue();
     return { type: 'ConstantDeclaration', name, value, exported, line: token.line, column: token.column };
+  }
+
+  parseToolDeclaration() {
+    const token = this.expect('identifier', 'tool');
+    const name = this.identifier('Expected a tool name');
+    this.expect('(', undefined, 'Expected ( after tool name');
+    const params = [];
+    const paramTypes = Object.create(null);
+    while (!this.is(')') && !this.is('eof')) {
+      const param = this.identifier('Expected a tool input parameter name');
+      params.push(param);
+      this.expect(':', undefined, 'Tool parameters require explicit types');
+      paramTypes[param] = this.parseTypeAnnotation();
+      if (!this.match(',')) break;
+    }
+    this.expect(')', undefined, 'Expected ) after tool parameters');
+    this.expect(':', undefined, 'Tool declarations require an explicit output type');
+    const returnType = this.parseTypeAnnotation();
+    this.expect('{', undefined, 'Expected { after tool signature');
+    const fields = new Set();
+    const declaration = { capability: null, effect: null, approval: null, host: null };
+    while (!this.is('}') && !this.is('eof')) {
+      const field = this.identifier('Expected a tool contract field');
+      if (fields.has(field)) throw this.syntaxError(`Duplicate tool contract field "${field}"`, this.peek(-1), 'PAXI1002');
+      fields.add(field);
+      if (field === 'capability') declaration.capability = this.expect('string', undefined, 'Expected a quoted capability identifier').value;
+      else if (field === 'effect') declaration.effect = this.identifier('Expected read or write after effect');
+      else if (field === 'approval') declaration.approval = this.identifier('Expected required or none after approval');
+      else if (field === 'host') declaration.host = this.expect('string', undefined, 'Expected a quoted host binding identifier').value;
+      else throw this.syntaxError(`Unknown tool contract field "${field}"`, this.peek(-1), 'PAXI1002');
+    }
+    this.expect('}', undefined, 'Expected } after tool contract');
+    return { type: 'ToolDeclaration', name, params, paramTypes, returnType, ...declaration, line: token.line, column: token.column };
+  }
+
+  parseAgentDeclaration() {
+    const token = this.expect('identifier', 'agent');
+    const name = this.identifier('Expected an agent name');
+    this.expect('(', undefined, 'Expected ( before agent input type');
+    this.expect('identifier', 'input', 'Agent declarations require an input contract');
+    this.expect(':', undefined, 'Expected : after agent input');
+    const inputType = this.parseTypeAnnotation();
+    this.expect(')', undefined, 'Expected ) after agent input type');
+    this.expect(':', undefined, 'Agent declarations require an output type');
+    const outputType = this.parseTypeAnnotation();
+    this.expect('{', undefined, 'Expected { after agent signature');
+    const fields = new Set();
+    const declaration = { model: null, tools: null, capabilities: null, memory: null, limits: null };
+    while (!this.is('}') && !this.is('eof')) {
+      const field = this.identifier('Expected an agent configuration field');
+      if (fields.has(field)) throw this.syntaxError(`Duplicate agent configuration field "${field}"`, this.peek(-1), 'PAXI1002');
+      fields.add(field);
+      if (field === 'model') declaration.model = this.expect('string', undefined, 'Expected a quoted model profile name').value;
+      else if (field === 'memory') declaration.memory = this.identifier('Expected turn, session or user after memory');
+      else if (field === 'tools') {
+        this.expect('[', undefined, 'Expected [ after tools');
+        declaration.tools = [];
+        while (!this.is(']') && !this.is('eof')) {
+          declaration.tools.push(this.identifier('Expected a tool name'));
+          if (!this.match(',')) break;
+        }
+        this.expect(']', undefined, 'Expected ] after agent tool list');
+      } else if (field === 'capabilities') {
+        this.expect('[', undefined, 'Expected [ after capabilities');
+        declaration.capabilities = [];
+        while (!this.is(']') && !this.is('eof')) {
+          declaration.capabilities.push(this.expect('string', undefined, 'Capabilities must be quoted identifiers').value);
+          if (!this.match(',')) break;
+        }
+        this.expect(']', undefined, 'Expected ] after agent capability list');
+      } else if (field === 'limits') {
+        this.expect('{', undefined, 'Expected { after limits');
+        declaration.limits = Object.create(null);
+        while (!this.is('}') && !this.is('eof')) {
+          const key = this.identifier('Expected an agent limit name');
+          if (Object.hasOwn(declaration.limits, key)) throw this.syntaxError(`Duplicate agent limit "${key}"`, this.peek(-1), 'PAXI1002');
+          this.expect(':', undefined, 'Expected : after agent limit name');
+          declaration.limits[key] = this.expect('number', undefined, 'Agent limits must be numeric literals').value;
+          if (!this.match(',')) break;
+        }
+        this.expect('}', undefined, 'Expected } after agent limits');
+      } else throw this.syntaxError(`Unknown agent configuration field "${field}"`, this.peek(-1), 'PAXI1002');
+    }
+    this.expect('}', undefined, 'Expected } after agent declaration');
+    return { type: 'AgentDeclaration', name, inputType, outputType, ...declaration, line: token.line, column: token.column };
   }
 
   parseTypeAnnotation(depth = 0) {

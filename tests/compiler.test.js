@@ -877,3 +877,132 @@ app GuardRuntime {
   assert.match(result.code, /Object\.getOwnPropertyDescriptor/);
   assert.match(result.code, /catch \{ return false; \}/);
 });
+
+
+test('Vundeka parses and validates agent declarations and typed tool contracts', () => {
+  const source = `import UI from "vundeka/ui"
+tool findHelpArticles(query: string): { articles: string[] } {
+  capability "help.articles.read"
+  effect read
+  approval none
+  host "support.searchArticles"
+}
+tool updateSupportCase(caseId: string, note: string): { updated: boolean } {
+  capability "support.case.update"
+  effect write
+  approval required
+  host "support.updateCase"
+}
+agent SupportAssistant(input: { caseId: string, question: string }): { answer: string, sources: string[] } {
+  model "supportReasoning"
+  tools [findHelpArticles, updateSupportCase]
+  capabilities ["help.articles.read", "support.case.update"]
+  memory session
+  limits { maxSteps: 8, timeoutMs: 15000, maxOutputBytes: 32768 }
+}
+app AgentContracts { page Home { text("contracts only") } }`;
+  const result = compile(source);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.ast.tools.length, 2);
+  assert.equal(result.ast.agents.length, 1);
+  assert.equal(result.ast.agents[0].memory, 'session');
+  assert.equal(result.ast.agents[0].limits.maxSteps, 8);
+  assert.doesNotMatch(result.code, /SupportAssistant|findHelpArticles/);
+});
+
+test('Vundeka rejects agent references to unknown tools and missing capabilities', () => {
+  const unknownTool = compile(`import UI from "vundeka/ui"
+agent ResearchAgent(input: { query: string }): { summary: string } {
+  model "research"
+  tools [missingSearch]
+  capabilities ["search.read"]
+  memory turn
+  limits { maxSteps: 4, timeoutMs: 5000, maxOutputBytes: 4096 }
+}
+app AgentUnknownTool { page Home { text("x") } }`);
+  assert.equal(unknownTool.success, false);
+  assert.ok(unknownTool.diagnostics.some(item => /unknown tool "missingSearch"/.test(item.message)));
+
+  const missingCapability = compile(`import UI from "vundeka/ui"
+tool searchDocs(query: string): string {
+  capability "docs.search"
+  effect read
+  approval none
+  host "docs.search"
+}
+agent ResearchAgent(input: { query: string }): { summary: string } {
+  model "research"
+  tools [searchDocs]
+  capabilities []
+  memory turn
+  limits { maxSteps: 4, timeoutMs: 5000, maxOutputBytes: 4096 }
+}
+app AgentMissingCapability { page Home { text("x") } }`);
+  assert.equal(missingCapability.success, false);
+  assert.ok(missingCapability.diagnostics.some(item => /must declare capability "docs.search"/.test(item.message)));
+});
+
+test('Vundeka requires approval for write tools and bounds agent execution limits', () => {
+  const unsafeWrite = compile(`import UI from "vundeka/ui"
+tool deleteRecord(id: string): boolean {
+  capability "records.delete"
+  effect write
+  approval none
+  host "records.delete"
+}
+app UnsafeTool { page Home { text("x") } }`);
+  assert.equal(unsafeWrite.success, false);
+  assert.ok(unsafeWrite.diagnostics.some(item => /Write tools must require explicit approval/.test(item.message)));
+
+  const invalidLimits = compile(`import UI from "vundeka/ui"
+agent LimitedAgent(input: string): string {
+  model "default"
+  tools []
+  capabilities []
+  memory turn
+  limits { maxSteps: 0, timeoutMs: 999999, maxOutputBytes: 100 }
+}
+app InvalidAgentLimits { page Home { text("x") } }`);
+  assert.equal(invalidLimits.success, false);
+  assert.ok(invalidLimits.diagnostics.some(item => /Agent limit "maxSteps"/.test(item.message)));
+  assert.ok(invalidLimits.diagnostics.some(item => /Agent limit "timeoutMs"/.test(item.message)));
+});
+
+test('Vundeka rejects invalid agent and tool contracts', () => {
+  const invalidType = compile(`import UI from "vundeka/ui"
+tool lookup(id: Date): string {
+  capability "records.read"
+  effect read
+  approval none
+  host "records.lookup"
+}
+app InvalidToolType { page Home { text("x") } }`);
+  assert.equal(invalidType.success, false);
+  assert.ok(invalidType.diagnostics.some(item => /Tool parameter "id" requires a supported type/.test(item.message)));
+
+  const invalidModel = compile(`import UI from "vundeka/ui"
+agent UnsafeModel(input: string): string {
+  model "sk-secret-value"
+  tools []
+  capabilities []
+  memory user
+  limits { maxSteps: 2, timeoutMs: 3000, maxOutputBytes: 1000 }
+}
+app InvalidModelProfile { page Home { text("x") } }`);
+  assert.equal(invalidModel.success, false);
+});
+
+
+test('Vundeka rejects credential-shaped model profile values', () => {
+  const result = compile(`import UI from "vundeka/ui"
+agent UnsafeProfile(input: string): string {
+  model "sk-secret-value"
+  tools []
+  capabilities []
+  memory turn
+  limits { maxSteps: 2, timeoutMs: 3000, maxOutputBytes: 1000 }
+}
+app UnsafeProfileApp { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /logical host-configured model profile/.test(item.message)));
+});

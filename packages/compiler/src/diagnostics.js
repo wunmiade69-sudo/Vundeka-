@@ -39,7 +39,7 @@ const CONTROL_FLOW_CODES = new Set([
 ]);
 const AST_NODE_TYPES = new Set([
   "Program", "Module", "App", "ImportDeclaration", "ComponentDeclaration",
-  "FunctionDeclaration", "ConstantDeclaration", "StateDeclaration", "Page",
+  "FunctionDeclaration", "ConstantDeclaration", "ToolDeclaration", "AgentDeclaration", "StateDeclaration", "Page",
   "Component", "If", "Each", "EventHandler", "IdentifierReference",
   "MemberExpression", "CallExpression", "ObjectLiteral"
 ]);
