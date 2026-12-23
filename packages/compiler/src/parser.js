@@ -174,7 +174,7 @@ class Parser {
     const allowModule = options.allowModule === true;
     const recover = this.recover || options.recover === true;
     const imports = [];
-    const headerMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'tool', 'agent', 'app']);
+    const headerMarkers = new Set(['import', 'export', 'component', 'function', 'async', 'const', 'tool', 'agent', 'app']);
 
     while (this.is('identifier', 'import')) {
       const start = this.current;
@@ -192,8 +192,8 @@ class Parser {
     const constants = [];
     const tools = [];
     const agents = [];
-    const declarationMarkers = new Set(['import', 'export', 'component', 'function', 'const', 'tool', 'agent', 'app']);
-    while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'const') || this.is('identifier', 'tool') || this.is('identifier', 'agent') || this.is('identifier', 'export')) {
+    const declarationMarkers = new Set(['import', 'export', 'component', 'function', 'async', 'const', 'tool', 'agent', 'app']);
+    while (this.is('identifier', 'component') || this.is('identifier', 'function') || this.is('identifier', 'async') || this.is('identifier', 'const') || this.is('identifier', 'tool') || this.is('identifier', 'agent') || this.is('identifier', 'export')) {
       const start = this.current;
       try {
         const declaration = this.parseDeclaration();
@@ -247,8 +247,10 @@ class Parser {
 
   parseDeclaration() {
     const exported = this.match('identifier', 'export');
+    const isAsync = this.match('identifier', 'async');
+    if (isAsync && !this.is('identifier', 'function')) throw this.syntaxError('async must be followed by a function declaration', this.peek(), 'PAXI1010');
     if (this.is('identifier', 'component')) return this.parseComponentDeclaration(exported);
-    if (this.is('identifier', 'function')) return this.parseFunctionDeclaration(exported);
+    if (this.is('identifier', 'function')) return this.parseFunctionDeclaration(exported, isAsync);
     if (this.is('identifier', 'const')) return this.parseConstantDeclaration(exported);
     if (this.is('identifier', 'tool')) {
       if (exported) throw this.syntaxError('Tool declarations cannot be exported in the initial agent-contract milestone', this.peek(), 'PAXI1010');
@@ -312,7 +314,7 @@ class Parser {
     return { type: 'ComponentDeclaration', name, params, paramTypes, children, exported, line: token.line, column: token.column };
   }
 
-  parseFunctionDeclaration(exported = false) {
+  parseFunctionDeclaration(exported = false, isAsync = false) {
     const token = this.expect('identifier', 'function', 'Expected function declaration');
     const name = this.identifier('Expected a function name');
     this.expect('(', undefined, 'Expected ( after function name');
@@ -342,7 +344,7 @@ class Parser {
     collectReturns(body);
     if (returns.length === 0) throw this.syntaxError('A function must contain at least one return statement', token, 'PAXI1010');
     const value = body.length === 1 && body[0].type === 'ReturnStatement' ? body[0].value : null;
-    return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, body, exported, line: token.line, column: token.column };
+    return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, body, exported, async: isAsync, line: token.line, column: token.column };
   }
 
   parseFunctionStatements(endToken) {
@@ -757,6 +759,11 @@ class Parser {
   }
 
   parsePrimaryValue() {
+    if (this.match('identifier', 'await')) {
+      const token = this.tokens[this.current - 1];
+      const argument = this.parsePrimaryValue();
+      return { type: 'AwaitExpression', argument, line: token.line, column: token.column };
+    }
     if (this.is('operator', '!') || this.is('operator', '-')) {
       const token = this.take();
       const argument = this.parsePrimaryValue();
