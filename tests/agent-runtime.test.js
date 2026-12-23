@@ -129,3 +129,32 @@ test('cancels pending model work when the caller aborts', async () => {
   const result = await pending;
   assert.equal(result.status, 'cancelled');
 });
+
+
+test('rejects malformed tool declarations without throwing', async () => {
+  const result = await runAgentTurn(base({
+    agent: { ...agent, tools: [null] }
+  }));
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'invalid_request');
+});
+
+test('rejects accessor properties in typed inputs without invoking getters', async () => {
+  let invoked = false;
+  const input = {};
+  Object.defineProperty(input, 'query', {
+    enumerable: true,
+    get() { invoked = true; return 'tea'; }
+  });
+  const result = await runAgentTurn(base({ input }));
+  assert.equal(result.reason, 'invalid_agent_input');
+  assert.equal(invoked, false);
+});
+
+test('returns timed_out when the model adapter exceeds the configured deadline', async () => {
+  const result = await runAgentTurn(base({
+    agent: { ...agent, limits: { ...agent.limits, timeoutMs: 10 } },
+    modelAdapter: { next: () => new Promise(() => {}) }
+  }));
+  assert.equal(result.status, 'timed_out');
+});
