@@ -16,36 +16,95 @@ const isObjectLiteral = value => value && typeof value === 'object' && value.typ
 const isCall = value => value && typeof value === 'object' && value.type === 'CallExpression';
 const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
 const MAX_TYPE_ANNOTATION_DEPTH = 32;
-const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean']);
+const MAX_UNION_MEMBERS = 32;
+const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'null']);
 const isObjectType = value => value !== null && typeof value === 'object' && value.kind === 'object';
+const isArrayType = value => value !== null && typeof value === 'object' && value.kind === 'array';
+const isUnionType = value => value !== null && typeof value === 'object' && value.kind === 'union';
 const isValidDeclaredType = (type, depth = 0) => {
   if (typeof type === 'string') return PRIMITIVE_TYPES.has(type);
-  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
-  return Object.values(type.properties).every(property => isValidDeclaredType(property, depth + 1));
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
+  if (isArrayType(type)) return Object.hasOwn(type, 'elementType') && isValidDeclaredType(type.elementType, depth + 1);
+  if (isUnionType(type)) return Array.isArray(type.types) && type.types.length >= 2 && type.types.length <= MAX_UNION_MEMBERS && type.types.every(item => isValidDeclaredType(item, depth + 1));
+  if (!isObjectType(type) || !type.properties || typeof type.properties !== 'object' || Array.isArray(type.properties)) return false;
+  const optional = type.optionalProperties || [];
+  return Array.isArray(optional) &&
+    optional.every(key => typeof key === 'string' && Object.hasOwn(type.properties, key)) &&
+    new Set(optional).size === optional.length &&
+    Object.values(type.properties).every(property => isValidDeclaredType(property, depth + 1));
 };
 const describeDeclaredType = (type, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return '…';
   if (typeof type === 'string') return type;
+  if (isArrayType(type)) return `${describeDeclaredType(type.elementType, depth + 1)}[]`;
+  if (isUnionType(type)) return type.types.map(item => describeDeclaredType(item, depth + 1)).join(' | ');
   if (!isObjectType(type)) return 'unknown';
-  return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
+  const optional = new Set(type.optionalProperties || []);
+  return `{ ${Object.entries(type.properties || {}).map(([key, value]) => `${key}${optional.has(key) ? '?' : ''}: ${describeDeclaredType(value, depth + 1)}`).join(', ')} }`;
 };
 const isTypeAssignable = (expected, actual, depth = 0) => {
+  if (actual === 'never') return true;
+  if (expected === 'never') return false;
   if (typeof expected === 'string') return typeof actual === 'string' && expected === actual;
-  if (depth >= MAX_TYPE_ANNOTATION_DEPTH || !isObjectType(expected) || !isObjectType(actual)) return false;
-  return Object.entries(expected.properties || {}).every(([key, type]) =>
-    Object.hasOwn(actual.properties || {}, key) && isTypeAssignable(type, actual.properties[key], depth + 1)
-  );
+  if (depth >= MAX_TYPE_ANNOTATION_DEPTH) return false;
+  if (isUnionType(actual)) return actual.types.every(option => isTypeAssignable(expected, option, depth + 1));
+  if (isUnionType(expected)) return expected.types.some(option => isTypeAssignable(option, actual, depth + 1));
+  if (isArrayType(expected)) return isArrayType(actual) && isTypeAssignable(expected.elementType, actual.elementType, depth + 1);
+  if (isObjectType(expected) && isObjectType(actual)) {
+    const expectedOptional = new Set(expected.optionalProperties || []);
+    const actualOptional = new Set(actual.optionalProperties || []);
+    return Object.entries(expected.properties || {}).every(([key, type]) => {
+      if (!Object.hasOwn(actual.properties || {}, key)) return expectedOptional.has(key);
+      if (actualOptional.has(key) && !expectedOptional.has(key)) return false;
+      return isTypeAssignable(type, actual.properties[key], depth + 1);
+    });
+  }
+  return false;
+};
+const unionType = types => {
+  const flattened = [];
+  for (const type of types) {
+    if (isUnionType(type)) flattened.push(...type.types);
+    else flattened.push(type);
+  }
+  const unique = [];
+  for (const type of flattened) {
+    if (!unique.some(existing => JSON.stringify(existing) === JSON.stringify(type))) unique.push(type);
+  }
+  if (unique.length > MAX_UNION_MEMBERS) return null;
+  return unique.length === 1 ? unique[0] : { kind: 'union', types: unique };
 };
 const inferLiteralType = (value, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
-  if (Array.isArray(value)) return 'array';
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { kind: 'array', elementType: 'never' };
+    return { kind: 'array', elementType: unionType(value.map(item => inferLiteralType(item, depth + 1)).filter(Boolean)) };
+  }
   if (isObjectLiteral(value)) {
     const properties = Object.create(null);
     for (const [key, item] of Object.entries(value.value || {})) properties[key] = inferLiteralType(item, depth + 1);
-    return { kind: 'object', properties };
+    return { kind: 'object', properties, optionalProperties: [] };
   }
   return typeof value;
+};
+const getArrayElementType = type => {
+  if (!isArrayType(type)) return null;
+  const elementType = type.elementType;
+  if (!elementType || elementType === 'never') return 'unknown';
+  const candidates = isUnionType(elementType) ? elementType.types : [elementType];
+  if (candidates.every(isObjectType)) {
+    const properties = Object.create(null);
+    for (const [key, propertyType] of Object.entries(candidates[0].properties || {})) {
+      if (candidates.every(item =>
+        Object.hasOwn(item.properties || {}, key) &&
+        isTypeAssignable(propertyType, item.properties[key]) &&
+        isTypeAssignable(item.properties[key], propertyType)
+      )) properties[key] = propertyType;
+    }
+    return { kind: 'object', properties, optionalProperties: [] };
+  }
+  return elementType;
 };
 const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
 const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
@@ -104,7 +163,7 @@ export function analyze(program) {
         }
       }
     }
-    state.inferredType = typeof state.annotation === 'string' ? state.annotation : state.annotation ? 'object' : typeof inferredType === 'string' ? inferredType : 'object';
+    state.inferredType = state.annotation || inferredType;
     states.set(state.name, state);
   }
   const componentDefinitions = new Map();
@@ -123,7 +182,7 @@ export function analyze(program) {
     const seenParams = new Set();
     const paramTypes = component.paramTypes || {};
     for (const param of component.params) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || states.has(param) || seenParams.has(param)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || seenParams.has(param)) {
         add(`Invalid, duplicate or conflicting component parameter "${param}"`, component, 'PAXI2062');
       }
       if (Object.hasOwn(paramTypes, param) && !isValidDeclaredType(paramTypes[param])) {
@@ -206,14 +265,19 @@ export function analyze(program) {
   const inferTypeDescriptor = (value, localTypes = new Map(), depth = 0) => {
     if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
     if (value === null) return 'null';
-    if (Array.isArray(value)) return 'array';
+    if (Array.isArray(value)) {
+      if (value.length === 0) return { kind: 'array', elementType: 'never' };
+      const elements = value.map(item => inferTypeDescriptor(item, localTypes, depth + 1));
+      if (elements.some(item => !item)) return null;
+      return { kind: 'array', elementType: unionType(elements) };
+    }
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
         const inferred = inferTypeDescriptor(item, localTypes, depth + 1);
         if (inferred) properties[key] = inferred;
       }
-      return { kind: 'object', properties };
+      return { kind: 'object', properties, optionalProperties: [] };
     }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
     if (isReference(value)) {
@@ -390,17 +454,23 @@ export function analyze(program) {
     if (node.type === 'Each') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(node.itemName) || JS_RESERVED.has(node.itemName) || node.itemName.startsWith('__')) add('Collection item names must be valid non-reserved identifiers', node, 'PAXI2054');
       const sourceName = isReference(node.source) ? node.source.name : null;
-      if (!sourceName || !states.has(sourceName) || !Array.isArray(states.get(sourceName).initial)) add('each currently requires a declared array state, for example: each item in items { ... }', node, 'PAXI2055');
+      const sourceType = inferTypeDescriptor(node.source, localTypes);
+      const stateArraySource = sourceName && states.has(sourceName) && Array.isArray(states.get(sourceName).initial);
+      const typedLocalArraySource = sourceName && locals.has(sourceName) && isArrayType(sourceType);
+      if (!stateArraySource && !typedLocalArraySource) add('each requires a declared array state or a typed array component prop, for example: each item in items { ... }', node, 'PAXI2055');
       checkReferences(node.source, node, true, 'each collection', locals, localTypes);
       const nextLocals = new Set(locals);
       if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
       nextLocals.add(node.itemName);
+      const nextLocalTypes = new Map(localTypes);
+      const collectionElementType = getArrayElementType(sourceType);
+      if (collectionElementType) nextLocalTypes.set(node.itemName, collectionElementType);
       if (node.key !== null && node.key !== undefined) {
-        checkReferences(node.key, node, true, 'each key selector', nextLocals, localTypes);
+        checkReferences(node.key, node, true, 'each key selector', nextLocals, nextLocalTypes);
         if (!isMember(node.key) && !isReference(node.key)) add('each key must be a property or scalar reference, for example: key item.id', node, 'PAXI2069');
         if (node.children.length !== 1 || node.children[0]?.type !== 'Component') add('A keyed each block must render exactly one component root per item', node, 'PAXI2070');
       }
-      node.children.forEach(child => visit(child, nextLocals, localTypes));
+      node.children.forEach(child => visit(child, nextLocals, nextLocalTypes));
       return;
     }
     const customDefinition = componentDefinitions.get(node.name);

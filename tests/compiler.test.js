@@ -360,7 +360,7 @@ app TypedState {
   assert.equal(result.ast.app.states.find(state => state.name === 'count').inferredType, 'number');
   assert.equal(result.ast.app.states.find(state => state.name === 'title').inferredType, 'string');
   assert.equal(result.ast.app.states.find(state => state.name === 'enabled').inferredType, 'boolean');
-  assert.equal(result.ast.app.states.find(state => state.name === 'items').inferredType, 'array');
+  assert.deepEqual(result.ast.app.states.find(state => state.name === 'items').inferredType, { kind: 'array', elementType: 'number' });
   assert.match(result.code, /"count": 0/);
 });
 
@@ -619,4 +619,190 @@ test('Vundeka accepts the documented maximum structural type depth', () => {
 component DeepRecord(value: ${nested}) { text("bounded") }
 app MaximumDepth { page Home { text("ok") } }`);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+
+test('Vundeka validates typed arrays, union members and optional record properties', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+function echoValues(values: (string | number)[]): (string | number)[] {
+  return values
+}
+component ProfileCard(profile: { name: string, nickname?: string, tags: string[], id: string | number }) {
+  text(profile.name)
+}
+app CollectionAndUnionTypes {
+  state labels: string[] = ["alpha", "beta"]
+  state status: string | number = "active"
+  state profile: { name: string, nickname?: string, tags: string[], id: string | number } = {
+    name: "Amina",
+    tags: ["builder", "designer"],
+    id: 42
+  }
+  state mixed: (string | number)[] = ["one", 2, "three"]
+  page Home {
+    ProfileCard(profile)
+    text(echoValues(mixed))
+  }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+  assert.equal(valid.ast.app.states.find(item => item.name === 'labels').inferredType.kind, 'array');
+  assert.equal(valid.ast.app.states.find(item => item.name === 'status').inferredType.kind, 'union');
+});
+
+test('Vundeka rejects invalid array elements and union values', () => {
+  const invalidArray = compile(`import UI from "vundeka/ui"
+app InvalidArray {
+  state scores: number[] = [1, "two", 3]
+  page Home { text("invalid") }
+}`);
+  assert.equal(invalidArray.success, false);
+  assert.ok(invalidArray.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const invalidUnion = compile(`import UI from "vundeka/ui"
+app InvalidUnion {
+  state status: string | number = true
+  page Home { text("invalid") }
+}`);
+  assert.equal(invalidUnion.success, false);
+  assert.ok(invalidUnion.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const invalidFunctionArgument = compile(`import UI from "vundeka/ui"
+function echoNames(values: string[]): string[] {
+  return values
+}
+const names = echoNames([1, 2, 3])
+app InvalidArrayArgument { page Home { text("invalid") } }`);
+  assert.equal(invalidFunctionArgument.success, false);
+  assert.ok(invalidFunctionArgument.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Argument 1 expects/.test(item.message)
+  ));
+});
+
+test('Vundeka distinguishes optional and required structural properties', () => {
+  const optional = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname?: string }) {
+  text(profile.name)
+}
+app OptionalProperty {
+  page Home { ProfileCard({ name: "Amina" }) }
+}`);
+  assert.equal(optional.success, true, JSON.stringify(optional.diagnostics));
+
+  const required = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname: string }) {
+  text(profile.name)
+}
+app RequiredProperty {
+  page Home { ProfileCard({ name: "Amina" }) }
+}`);
+  assert.equal(required.success, false);
+  assert.ok(required.diagnostics.some(item =>
+    item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProfileCard" expects/.test(item.message)
+  ));
+
+  const wrongOptional = compile(`import UI from "vundeka/ui"
+component ProfileCard(profile: { name: string, nickname?: string }) {
+  text(profile.name)
+}
+app WrongOptionalProperty {
+  page Home { ProfileCard({ name: "Amina", nickname: 42 }) }
+}`);
+  assert.equal(wrongOptional.success, false);
+  assert.ok(wrongOptional.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
+
+test('Vundeka supports empty arrays for typed collections and nullable unions', () => {
+  const result = compile(`import UI from "vundeka/ui"
+app EmptyAndNullable {
+  state names: string[] = []
+  state selected: string | null = null
+  page Home { text("ready") }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+
+test('Vundeka bounds union annotations to 32 members', () => {
+  const allowed = Array.from({ length: 32 }, () => 'string').join(' | ');
+  const accepted = compile(`import UI from "vundeka/ui"
+app MaximumUnion {
+  state value: ${allowed} = "ok"
+  page Home { text("valid") }
+}`);
+  assert.equal(accepted.success, true, JSON.stringify(accepted.diagnostics));
+
+  const rejected = Array.from({ length: 33 }, () => 'string').join(' | ');
+  const result = compile(`import UI from "vundeka/ui"
+app ExcessiveUnion {
+  state value: ${rejected} = "ok"
+  page Home { text("invalid") }
+}`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item =>
+    item.message.includes('Type unions exceed the maximum supported member count')
+  ));
+});
+
+
+test('Vundeka infers collection item types for each blocks', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app TypedEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: "Growth" }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app InvalidEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: 3 }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductCard" expects/.test(item.message)));
+});
+
+test('Vundeka rejects unsafe inferred collection item properties', () => {
+  const missing = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app MissingCommonProperty {
+  state records = [{ id: 1 }, { name: "no title" }]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(missing.success, false);
+  assert.ok(missing.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const mixed = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app UnknownCollectionItems {
+  state records = [{ title: "valid" }, "not a record"]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(mixed.success, false);
+  assert.ok(mixed.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
+
+test('Vundeka infers collection items from typed array component props', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+component ProductList(products: { id: number, name: string }[]) {
+  each product in products key product.id { ProductCard(product) }
+}
+app TypedComponentCollection {
+  state products: { id: number, name: string }[] = [{ id: 1, name: "Starter" }]
+  page Home { ProductList(products) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('Vundeka rejects typed component props with incompatible array element types', () => {
+  const invalid = compile(`import UI from "vundeka/ui"
+component ProductList(products: number[]) { text("products") }
+app InvalidTypedArrayProp {
+  state labels: string[] = ["Starter"]
+  page Home { ProductList(labels) }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\[\], received string\[\]/.test(item.message)));
 });

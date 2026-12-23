@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify active 0.10.3-alpha.5 compiler source
+    name: Verify active 0.10.3-alpha.6 compiler source
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -37,7 +37,7 @@ jobs:
           const compiler = await read('packages/compiler/package.json');
           const matrix = await read('packages/compiler/runtime-compatibility.json');
 
-          assert.equal(root.version, '0.10.3-alpha.5');
+          assert.equal(root.version, '0.10.3-alpha.6');
           assert.equal(compiler.version, root.version);
           assert.equal(matrix.compilerVersion, root.version);
           console.log(`Verified Vundeka compiler ${root.version}`);
@@ -46,6 +46,9 @@ jobs:
       - name: Check active compiler source syntax
         run: |
           node --check packages/compiler/node.js
+          node --check packages/compiler/src/lexer.js
+          node --check packages/compiler/src/parser.js
+          node --check packages/compiler/src/semantic.js
           node --check packages/compiler/src/codegen.js
           node --check packages/compiler/index.js
           node --check packages/compiler/src/diagnostics.js
