@@ -1,6 +1,7 @@
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$/;
 
 const nonEmptyString = value => typeof value === 'string' && value.length > 0 && value.trim() === value;
+const exactScopeString = value => nonEmptyString(value) && !value.includes('*') && !value.includes('?');
 const validCapability = value => nonEmptyString(value) && value.length <= 128 && CAPABILITY_PATTERN.test(value);
 
 const denied = reason => Object.freeze({
@@ -53,11 +54,11 @@ export function authorizeToolCall(request) {
       !['read', 'write'].includes(tool.effect) ||
       !['required', 'none'].includes(tool.approval)) return denied('invalid_contract');
 
-  if (!nonEmptyString(principal.subjectId) ||
-      !nonEmptyString(principal.tenantId) ||
-      !nonEmptyString(resource.type) ||
-      !nonEmptyString(resource.id) ||
-      !nonEmptyString(resource.tenantId)) return denied('invalid_scope');
+  if (!exactScopeString(principal.subjectId) ||
+      !exactScopeString(principal.tenantId) ||
+      !exactScopeString(resource.type) ||
+      !exactScopeString(resource.id) ||
+      !exactScopeString(resource.tenantId)) return denied('invalid_scope');
 
   if (resource.tenantId !== principal.tenantId) return denied('tenant_mismatch');
   if (!agent.tools.includes(tool.name)) return denied('tool_not_declared');
@@ -94,8 +95,8 @@ export function isExactCapabilityGrant(grant, options = {}) {
   const requireSubject = options.requireSubject === true;
   if (!grant || typeof grant !== 'object') return false;
   return validCapability(grant.capability) &&
-    nonEmptyString(grant.tenantId) &&
-    nonEmptyString(grant.resourceType) &&
-    nonEmptyString(grant.resourceId) &&
-    (!requireSubject || nonEmptyString(grant.subjectId));
+    exactScopeString(grant.tenantId) &&
+    exactScopeString(grant.resourceType) &&
+    exactScopeString(grant.resourceId) &&
+    (!requireSubject || exactScopeString(grant.subjectId));
 }
