@@ -405,6 +405,13 @@ export function analyze(program) {
         } else if (statement.type === 'IfStatement') {
           walk(statement.consequent, new Map(scope));
           walk(statement.alternate, new Map(scope));
+        } else if (statement.type === 'ForEachStatement') {
+          const sourceType = inferTypeDescriptor(statement.source, scope);
+          if (isArrayType(sourceType)) {
+            const loopScope = new Map(scope);
+            loopScope.set(statement.name, getArrayElementType(sourceType));
+            walk(statement.body, loopScope);
+          }
         }
       }
     };
@@ -548,6 +555,17 @@ export function analyze(program) {
         const expected = scope.get(statement.name);
         if (expected && actual && !isTypeAssignable(expected, actual)) {
           add(`Assignment to "${statement.name}" expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
+        }
+      } else if (statement.type === 'ForEachStatement') {
+        checkReferences(statement.source, statement, false, 'function loop source', locals, scope);
+        const sourceType = inferTypeDescriptor(statement.source, scope);
+        if (!isArrayType(sourceType)) {
+          add('A function for-each loop requires a value with a known array type.', statement, 'VDKC0008');
+        } else {
+          if (scope.has(statement.name)) add(`Loop variable "${statement.name}" conflicts with an existing local in function "${fn.name}".`, statement, 'PAXI2083');
+          const loopScope = new Map(scope);
+          loopScope.set(statement.name, getArrayElementType(sourceType));
+          checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals));
         }
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, 'function return expression', locals, scope);
