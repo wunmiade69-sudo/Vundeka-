@@ -514,3 +514,6 @@ The compiler now parses first-class `tool` and `agent` declarations and statical
 ## Agent runtime foundation — capability policy alpha 1
 
 The new `@vundeka/agent` package provides a pure authorization decision function for proposed tool calls. It requires exact-scope host grants and principal grants, checks tenant and resource boundaries, denies wildcard grants, and returns an approval-required decision for write tools. It does not authenticate users, fetch grants, execute tools, invoke models or consume approvals. See [Agent Capability Policy](docs/AGENT-CAPABILITY-POLICY-ALPHA-1.md).
+
+
+The `@vundeka/agent` package also provides a closure-backed host tool-binding registry. It resolves only explicitly registered logical binding IDs to trusted server-side handler functions; resolution does not execute handlers or grant capabilities. See [Host Tool Bindings](docs/AGENT-HOST-TOOL-BINDINGS-ALPHA-1.md).
