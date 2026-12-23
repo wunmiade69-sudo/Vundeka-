@@ -88,6 +88,24 @@ const inferLiteralType = (value, depth = 0) => {
   }
   return typeof value;
 };
+const getArrayElementType = type => {
+  if (!isArrayType(type)) return null;
+  const elementType = type.elementType;
+  if (!elementType || elementType === 'never') return 'unknown';
+  const candidates = isUnionType(elementType) ? elementType.types : [elementType];
+  if (candidates.every(isObjectType)) {
+    const properties = Object.create(null);
+    for (const [key, propertyType] of Object.entries(candidates[0].properties || {})) {
+      if (candidates.every(item =>
+        Object.hasOwn(item.properties || {}, key) &&
+        isTypeAssignable(propertyType, item.properties[key]) &&
+        isTypeAssignable(item.properties[key], propertyType)
+      )) properties[key] = propertyType;
+    }
+    return { kind: 'object', properties, optionalProperties: [] };
+  }
+  return elementType;
+};
 const JS_RESERVED = new Set(['await','break','case','catch','class','const','continue','debugger','default','delete','do','else','enum','export','extends','false','finally','for','function','if','import','in','instanceof','let','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','yield','UI','h','render','createHttpClient','URLSearchParams']);
 const validPath = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !/[?#]/.test(path);
 const OBJECT_METHODS = {
@@ -436,17 +454,23 @@ export function analyze(program) {
     if (node.type === 'Each') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(node.itemName) || JS_RESERVED.has(node.itemName) || node.itemName.startsWith('__')) add('Collection item names must be valid non-reserved identifiers', node, 'PAXI2054');
       const sourceName = isReference(node.source) ? node.source.name : null;
-      if (!sourceName || !states.has(sourceName) || !Array.isArray(states.get(sourceName).initial)) add('each currently requires a declared array state, for example: each item in items { ... }', node, 'PAXI2055');
+      const sourceType = inferTypeDescriptor(node.source, localTypes);
+      const stateArraySource = sourceName && states.has(sourceName) && Array.isArray(states.get(sourceName).initial);
+      const typedLocalArraySource = sourceName && locals.has(sourceName) && isArrayType(sourceType);
+      if (!stateArraySource && !typedLocalArraySource) add('each requires a declared array state or a typed array component prop, for example: each item in items { ... }', node, 'PAXI2055');
       checkReferences(node.source, node, true, 'each collection', locals, localTypes);
       const nextLocals = new Set(locals);
       if (nextLocals.has(node.itemName) || states.has(node.itemName)) add(`Collection item name "${node.itemName}" conflicts with an existing name`, node, 'PAXI2056');
       nextLocals.add(node.itemName);
+      const nextLocalTypes = new Map(localTypes);
+      const collectionElementType = getArrayElementType(sourceType);
+      if (collectionElementType) nextLocalTypes.set(node.itemName, collectionElementType);
       if (node.key !== null && node.key !== undefined) {
-        checkReferences(node.key, node, true, 'each key selector', nextLocals, localTypes);
+        checkReferences(node.key, node, true, 'each key selector', nextLocals, nextLocalTypes);
         if (!isMember(node.key) && !isReference(node.key)) add('each key must be a property or scalar reference, for example: key item.id', node, 'PAXI2069');
         if (node.children.length !== 1 || node.children[0]?.type !== 'Component') add('A keyed each block must render exactly one component root per item', node, 'PAXI2070');
       }
-      node.children.forEach(child => visit(child, nextLocals, localTypes));
+      node.children.forEach(child => visit(child, nextLocals, nextLocalTypes));
       return;
     }
     const customDefinition = componentDefinitions.get(node.name);
