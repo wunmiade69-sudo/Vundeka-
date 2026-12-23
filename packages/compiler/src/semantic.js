@@ -260,10 +260,12 @@ export function analyze(program) {
     declaredNames.add(agent.name);
     if (!isValidDeclaredType(agent.inputType)) add('Agent input requires a supported declared type', agent, 'VDKC0008');
     if (!isValidDeclaredType(agent.outputType)) add('Agent output requires a supported declared type', agent, 'VDKC0008');
-    if (typeof agent.model !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(agent.model)) {
+    if (typeof agent.model !== 'string' || !/^[A-Za-z][A-Za-z0-9_.]{0,127}$/.test(agent.model) || /^(sk-|AIza|gh[pousr]_|xox[baprs]-)/i.test(agent.model)) {
       add('Agent model must reference a logical host-configured model profile, not a provider credential', agent, 'VDKC0008');
     }
     if (!['turn', 'session', 'user'].includes(agent.memory)) add('Agent memory scope must be turn, session or user', agent, 'VDKC0008');
+    if (!Array.isArray(agent.tools)) add('Agent declarations must define a tools list', agent, 'VDKC0008');
+    if (!Array.isArray(agent.capabilities)) add('Agent declarations must define a capabilities list', agent, 'VDKC0008');
     const capabilities = Array.isArray(agent.capabilities) ? agent.capabilities : [];
     const capabilitySet = new Set();
     for (const capability of capabilities) {
