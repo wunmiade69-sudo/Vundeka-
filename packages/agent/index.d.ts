@@ -107,6 +107,7 @@ export type AgentModelAdapter = {
 
 export function runAgentTurn<T = unknown>(options: {
   agent: Record<string, any>;
+  tools: readonly Record<string, any>[];
   input: unknown;
   modelAdapter: AgentModelAdapter;
   principal: AgentPrincipal;
