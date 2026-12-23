@@ -338,7 +338,7 @@ class Parser {
         else if (statement.type === 'IfStatement') {
           collectReturns(statement.consequent);
           collectReturns(statement.alternate);
-        } else if (statement.type === 'ForEachStatement') collectReturns(statement.body);
+        } else if (statement.type === 'ForEachStatement' || statement.type === 'WhileStatement') collectReturns(statement.body);
       }
     };
     collectReturns(body);
@@ -377,6 +377,20 @@ class Parser {
         const body = this.parseFunctionStatements('}');
         this.expect('}', undefined, 'Expected } after the for loop body');
         statements.push({ type: 'ForEachStatement', name: item, source, body, line: token.line, column: token.column });
+        continue;
+      }
+      if (this.match('identifier', 'while')) {
+        const condition = this.parseValue();
+        this.expect('{', undefined, 'Expected { after while condition');
+        const body = this.parseFunctionStatements('}');
+        this.expect('}', undefined, 'Expected } after while loop body');
+        statements.push({ type: 'WhileStatement', condition, body, line: token.line, column: token.column });
+        continue;
+      }
+      if (this.match('identifier', 'break') || this.match('identifier', 'continue')) {
+        const kind = this.tokens[this.current - 1].value;
+        this.match(';');
+        statements.push({ type: kind === 'break' ? 'BreakStatement' : 'ContinueStatement', line: token.line, column: token.column });
         continue;
       }
       if (this.match('identifier', 'return')) {

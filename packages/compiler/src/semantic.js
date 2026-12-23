@@ -376,6 +376,20 @@ export function analyze(program) {
       return { kind: 'object', properties, optionalProperties: [] };
     }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return typeof value;
+    if (isBinary(value)) {
+      const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
+      const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
+      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
+      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
+      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
+      return null;
+    }
+    if (isUnary(value)) {
+      const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
+      if (value.operator === '!' && argument === 'boolean') return 'boolean';
+      if (value.operator === '-' && argument === 'number') return 'number';
+      return null;
+    }
     if (isReference(value)) {
       if (localTypes.has(value.name)) return localTypes.get(value.name);
       const state = states.get(value.name);
@@ -421,6 +435,8 @@ export function analyze(program) {
             loopScope.set(statement.name, getArrayElementType(sourceType));
             walk(statement.body, loopScope);
           }
+        } else if (statement.type === 'WhileStatement') {
+          walk(statement.body, new Map(scope));
         }
       }
     };
@@ -542,7 +558,7 @@ export function analyze(program) {
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
-  const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set()) => {
+  const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set(), loopDepth = 0) => {
     const functionContext = fn.async ? 'async function' : 'function';
     for (const statement of statements || []) {
       const locals = new Set(scope.keys());
@@ -583,7 +599,7 @@ export function analyze(program) {
           if (scope.has(statement.name)) add(`Loop variable "${statement.name}" conflicts with an existing local in function "${fn.name}".`, statement, 'PAXI2083');
           const loopScope = new Map(scope);
           loopScope.set(statement.name, getArrayElementType(sourceType));
-          checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals));
+          checkFunctionStatements(fn, statement.body, loopScope, new Set(mutableLocals), loopDepth + 1);
         }
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} return expression`, locals, scope);
@@ -593,8 +609,15 @@ export function analyze(program) {
         }
       } else if (statement.type === 'IfStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
-        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals));
-        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals));
+        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals), loopDepth);
+        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals), loopDepth);
+      } else if (statement.type === 'WhileStatement') {
+        checkReferences(statement.condition, statement, false, `${functionContext} while condition`, locals, scope);
+        const conditionType = inferTypeDescriptor(statement.condition, scope);
+        if (conditionType && conditionType !== 'boolean') add(`A while condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        checkFunctionStatements(fn, statement.body, new Map(scope), new Set(mutableLocals), loopDepth + 1);
+      } else if (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement') {
+        if (loopDepth === 0) add(`${statement.type === 'BreakStatement' ? 'break' : 'continue'} is only valid inside a loop.`, statement, 'PAXI2092');
       } else if (statement.type === 'ExpressionStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} expression`, locals, scope);
       }

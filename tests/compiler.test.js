@@ -1272,3 +1272,71 @@ app AwaitNonPromise { page Home { text("x") } }`);
   assert.equal(nonPromise.success, false);
   assert.ok(nonPromise.diagnostics.some(item => /await requires a promise-returning expression/.test(item.message)));
 });
+
+
+test('Vundeka supports bounded while loops with break and continue', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function count(limit: number): number {
+  let total: number = 0;
+  while total < limit {
+    total = total + 1;
+    if total == 2 {
+      continue;
+    }
+    if total >= 3 {
+      break;
+    }
+  }
+  return total
+}
+const answer = count(5)
+app WhileLoops { page Home { text(answer) } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /while \(\(total < limit\)\)/);
+  assert.match(result.code, /continue;/);
+  assert.match(result.code, /break;/);
+  assert.match(result.code, /Vundeka loop iteration limit exceeded/);
+  assert.match(result.code, /let __vdk_total_loop_iterations = 0/);
+});
+
+test('Vundeka shares one execution budget across while and array loops', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function run(values: number[]): number {
+  let index: number = 0;
+  let total: number = 0;
+  while index < 2 {
+    index = index + 1;
+  }
+  for value in values {
+    total = total + value;
+  }
+  return total
+}
+app MixedLoops { page Home { text("ready") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.equal((result.code.match(/let __vdk_total_loop_iterations = 0/g) || []).length, 1);
+  assert.equal((result.code.match(/__vdk_total_loop_iterations > 100000/g) || []).length, 2);
+});
+
+test('Vundeka rejects non-boolean while conditions and loop control outside loops', () => {
+  const invalidCondition = compile(`import UI from "vundeka/ui"
+function invalid(value: number): number {
+  while value {
+    return value
+  }
+  return 0
+}
+app InvalidWhileCondition { page Home { text("x") } }`);
+  assert.equal(invalidCondition.success, false);
+  assert.ok(invalidCondition.diagnostics.some(item => /while condition must be boolean/.test(item.message)));
+
+  const invalidControl = compile(`import UI from "vundeka/ui"
+function invalid(): number {
+  break;
+  continue;
+  return 0
+}
+app InvalidLoopControl { page Home { text("x") } }`);
+  assert.equal(invalidControl.success, false);
+  assert.equal(invalidControl.diagnostics.filter(item => /only valid inside a loop/.test(item.message)).length, 2);
+});
