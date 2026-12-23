@@ -28,4 +28,4 @@ Invalid assignments receive stable compiler diagnostics: `PAXI2028` for an unkno
 
 ## Not included
 
-Loops, async/await, lambdas, closures and exhaustive control-flow analysis remain future work.
+Bounded array `for item in values { ... }` loops are added in alpha.12. `while`, `break` / `continue`, async/await, lambdas, closures and exhaustive control-flow analysis remain future work.
