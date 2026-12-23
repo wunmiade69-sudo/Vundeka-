@@ -194,6 +194,15 @@ function emitFunctionBody(fn, states) {
         const body = emitStatements(statement.body, loopLocals).join(' ');
         const source = emitValue(statement.source, states, locals);
         output.push(`for (const ${statement.name} of ${source}) { if (++__vdk_total_loop_iterations > 100000) throw new RangeError('Vundeka loop iteration limit exceeded'); ${body} }`);
+      } else if (statement.type === 'WhileStatement') {
+        hasLoop = true;
+        const body = emitStatements(statement.body, locals).join(' ');
+        const condition = emitValue(statement.condition, states, locals);
+        output.push(`while (${condition}) { if (++__vdk_total_loop_iterations > 100000) throw new RangeError('Vundeka loop iteration limit exceeded'); ${body} }`);
+      } else if (statement.type === 'BreakStatement') {
+        output.push('break;');
+      } else if (statement.type === 'ContinueStatement') {
+        output.push('continue;');
       } else if (statement.type === 'IfStatement') {
         const consequent = emitStatements(statement.consequent, locals).join(' ');
         const alternate = emitStatements(statement.alternate, locals).join(' ');
