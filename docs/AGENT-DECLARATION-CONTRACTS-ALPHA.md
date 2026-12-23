@@ -1,6 +1,6 @@
-# Agent Declaration Contracts — Initial Alpha
+# Vundeka 0.10.3-alpha.8 — Agent and Tool Declaration Contracts
 
-This milestone introduces a compiler-only contract layer for agent-native programs.
+This compiler milestone introduces a compiler-only contract layer for agent-native programs.
 
 ## Tool declaration
 
