@@ -70,3 +70,12 @@ Structural width-subtyping remains supported: additional object properties are a
 ## Not included
 
 This milestone does not implement array indexing, tuples, generic type parameters, discriminated control-flow narrowing, runtime validation of external API responses, or cross-module structural type declarations. Use a runtime schema validator at external data boundaries until Vundeka adds a dedicated runtime validation feature.
+
+
+## Collection item inference in `each`
+
+The compiler infers the item type for `each item in items` from a statically known array state or an explicitly typed array component parameter. The inferred item type is available to property access, key selectors and custom-component prop validation inside the loop.
+
+For arrays of object literals, only properties present on every possible item with compatible types are exposed as safely shared properties. A property that is missing or has conflicting types is not treated as universally available. Heterogeneous collections whose item type cannot be established safely remain unknown and cannot be passed to a typed component as though they were a known record.
+
+This is compile-time inference only. It does not infer types from arbitrary network responses or dynamic expressions.
