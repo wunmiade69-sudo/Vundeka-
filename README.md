@@ -509,3 +509,8 @@ The compiler emits runtime predicates for supported primitive, nullable, union, 
 ## Active compiler source milestone — 0.10.3-alpha.8: agent and tool declaration contracts
 
 The compiler now parses first-class `tool` and `agent` declarations and statically validates typed inputs/outputs, tool references, scoped capabilities, logical model-profile names, memory scopes and bounded execution limits. Write-effect tools must explicitly require approval. These declarations are metadata contracts only: they do not invoke models, execute tools, grant capabilities or provide an agent runtime. See [Agent-Native Language Model](docs/AGENT-NATIVE-LANGUAGE-DESIGN.md).
+
+
+## Agent runtime foundation — capability policy alpha 1
+
+The new `@vundeka/agent` package provides a pure authorization decision function for proposed tool calls. It requires exact-scope host grants and principal grants, checks tenant and resource boundaries, denies wildcard grants, and returns an approval-required decision for write tools. It does not authenticate users, fetch grants, execute tools, invoke models or consume approvals. See [Agent Capability Policy](docs/AGENT-CAPABILITY-POLICY-ALPHA-1.md).
