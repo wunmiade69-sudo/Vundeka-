@@ -521,7 +521,7 @@ export function analyze(program) {
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
-  const checkFunctionStatements = (fn, statements, scope) => {
+  const checkFunctionStatements = (fn, statements, scope, mutableLocals = new Set()) => {
     for (const statement of statements || []) {
       const locals = new Set(scope.keys());
       if (statement.type === 'VariableDeclaration') {
@@ -536,6 +536,19 @@ export function analyze(program) {
           add(`Local variable "${statement.name}" expects ${describeDeclaredType(statement.annotation)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
         scope.set(statement.name, statement.annotation || actual || null);
+        if (statement.kind === 'let') mutableLocals.add(statement.name);
+      } else if (statement.type === 'AssignmentStatement') {
+        if (!scope.has(statement.name)) {
+          add(`Unknown local variable "${statement.name}" in assignment.`, statement, 'PAXI2028');
+        } else if (!mutableLocals.has(statement.name)) {
+          add(`Only function-local let variables can be reassigned; "${statement.name}" is immutable.`, statement, 'PAXI2091');
+        }
+        checkReferences(statement.value, statement, false, 'function assignment', locals, scope);
+        const actual = inferTypeDescriptor(statement.value, scope);
+        const expected = scope.get(statement.name);
+        if (expected && actual && !isTypeAssignable(expected, actual)) {
+          add(`Assignment to "${statement.name}" expects ${describeDeclaredType(expected)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
+        }
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, 'function return expression', locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
@@ -544,8 +557,8 @@ export function analyze(program) {
         }
       } else if (statement.type === 'IfStatement') {
         checkReferences(statement.condition, statement, false, 'function condition', locals, scope);
-        checkFunctionStatements(fn, statement.consequent, new Map(scope));
-        checkFunctionStatements(fn, statement.alternate, new Map(scope));
+        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals));
+        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals));
       } else if (statement.type === 'ExpressionStatement') {
         checkReferences(statement.value, statement, false, 'function expression', locals, scope);
       }
