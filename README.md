@@ -3,7 +3,7 @@
 > **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
 
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.6: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.7: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
 ## Earlier compiler source milestone — 0.10.3-alpha.3
 
@@ -53,7 +53,7 @@ The source-first frontend runtime now supports server-side rendering with `rende
 
 **Archived baseline: Vundeka 0.8.5-alpha.1**
 
-The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.3-alpha.6.
+The repository retains a reproducible historical source chain: the 0.6.1 baseline followed by versioned patches through 0.8.5. This archived chain is not the active compiler/CLI version; the directly editable compiler source track is 0.10.3-alpha.7.
 
 The `frontend/` directory is a separately versioned, source-first frontend runtime track. Its release number is not the compiler/source-chain version shown above. See [`frontend/README.md`](frontend/README.md) for the runtime package APIs, setup and current scope.
 
@@ -494,3 +494,10 @@ Type annotations remain compile-time metadata and are erased from generated Java
 
 
 Collection loops infer item types from declared array states and typed array component props. For inferred object collections, only compatible properties shared by all items are considered safe. See [Collection, Union and Optional Types](docs/STATIC-TYPE-SYSTEM-0.10.3-alpha.6.md).
+
+
+## Active compiler source milestone — 0.10.3-alpha.7
+
+The type checker supports explicit type guards using `if value is Type { ... } else { ... }`. Within the guarded branch, union and nullable values are narrowed to compatible members; the alternate branch excludes those members. Narrowing is branch-local and does not change the declared type.
+
+The compiler emits runtime predicates for supported primitive, nullable, union, array and structural-object types. A guarded value is evaluated once. Structural predicates inspect own data-property descriptors and reject accessor properties; reflective exceptions fail the guard. These checks do not establish trust or replace validation of untrusted external data. See [Union Type Narrowing](docs/TYPE-NARROWING-0.10.3-alpha.7.md).
