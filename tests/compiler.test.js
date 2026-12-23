@@ -742,3 +742,67 @@ app ExcessiveUnion {
     item.message.includes('Type unions exceed the maximum supported member count')
   ));
 });
+
+
+test('Vundeka infers collection item types for each blocks', () => {
+  const valid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app TypedEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: "Growth" }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+app InvalidEach {
+  state products = [{ id: 1, name: "Starter" }, { id: 2, name: 3 }]
+  page Home { each product in products key product.id { ProductCard(product) } }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductCard" expects/.test(item.message)));
+});
+
+test('Vundeka rejects unsafe inferred collection item properties', () => {
+  const missing = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app MissingCommonProperty {
+  state records = [{ id: 1 }, { name: "no title" }]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(missing.success, false);
+  assert.ok(missing.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+
+  const mixed = compile(`import UI from "vundeka/ui"
+component NeedsTitle(record: { title: string }) { text(record.title) }
+app UnknownCollectionItems {
+  state records = [{ title: "valid" }, "not a record"]
+  page Home { each record in records { NeedsTitle(record) } }
+}`);
+  assert.equal(mixed.success, false);
+  assert.ok(mixed.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
+
+test('Vundeka infers collection items from typed array component props', () => {
+  const result = compile(`import UI from "vundeka/ui"
+component ProductCard(product: { id: number, name: string }) { text(product.name) }
+component ProductList(products: { id: number, name: string }[]) {
+  each product in products key product.id { ProductCard(product) }
+}
+app TypedComponentCollection {
+  state products: { id: number, name: string }[] = [{ id: 1, name: "Starter" }]
+  page Home { ProductList(products) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('Vundeka rejects typed component props with incompatible array element types', () => {
+  const invalid = compile(`import UI from "vundeka/ui"
+component ProductList(products: number[]) { text("products") }
+app InvalidTypedArrayProp {
+  state labels: string[] = ["Starter"]
+  page Home { ProductList(labels) }
+}`);
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\\[\\], received string\\[\\]/.test(item.message)));
+});
