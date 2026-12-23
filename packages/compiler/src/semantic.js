@@ -182,7 +182,7 @@ export function analyze(program) {
     const seenParams = new Set();
     const paramTypes = component.paramTypes || {};
     for (const param of component.params) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || states.has(param) || seenParams.has(param)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(param) || JS_RESERVED.has(param) || param.startsWith('__') || param === 'children' || seenParams.has(param)) {
         add(`Invalid, duplicate or conflicting component parameter "${param}"`, component, 'PAXI2062');
       }
       if (Object.hasOwn(paramTypes, param) && !isValidDeclaredType(paramTypes[param])) {
