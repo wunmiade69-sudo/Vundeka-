@@ -1,0 +1,241 @@
+import { authorizeToolCall } from './policy.js';
+import { resolveToolBinding } from './bindings.js';
+
+const MAX_TYPE_DEPTH = 32;
+const MAX_ARRAY_ITEMS = 10000;
+const MAX_OBJECT_PROPERTIES = 256;
+
+const dataProperty = (value, key) => {
+  if (!value || typeof value !== 'object') return { found: false };
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return { found: false };
+    return { found: true, value: descriptor.value };
+  } catch {
+    return { found: false };
+  }
+};
+
+const normalizeValue = (value, type, depth = 0) => {
+  if (depth > MAX_TYPE_DEPTH) return { valid: false };
+  if (typeof type === 'string') {
+    if (type === 'null') return { valid: value === null, value };
+    if (type === 'string' || type === 'number' || type === 'boolean') {
+      return { valid: typeof value === type && (type !== 'number' || Number.isFinite(value)), value };
+    }
+    return { valid: false };
+  }
+  if (!type || typeof type !== 'object') return { valid: false };
+  if (type.kind === 'union' && Array.isArray(type.types) && type.types.length <= 32) {
+    for (const member of type.types) {
+      const result = normalizeValue(value, member, depth + 1);
+      if (result.valid) return result;
+    }
+    return { valid: false };
+  }
+  if (type.kind === 'array') {
+    if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return { valid: false };
+    const result = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const item = dataProperty(value, String(index));
+      if (!item.found) return { valid: false };
+      const normalized = normalizeValue(item.value, type.elementType, depth + 1);
+      if (!normalized.valid) return { valid: false };
+      result.push(normalized.value);
+    }
+    return { valid: true, value: result };
+  }
+  if (type.kind === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { valid: false };
+    const entries = Object.entries(type.properties || {});
+    if (entries.length > MAX_OBJECT_PROPERTIES) return { valid: false };
+    const optional = new Set(type.optionalProperties || []);
+    const normalized = Object.create(null);
+    for (const [key, propertyType] of entries) {
+      const property = dataProperty(value, key);
+      if (!property.found) {
+        if (optional.has(key)) continue;
+        return { valid: false };
+      }
+      const item = normalizeValue(property.value, propertyType, depth + 1);
+      if (!item.valid) return { valid: false };
+      normalized[key] = item.value;
+    }
+    return { valid: true, value: normalized };
+  }
+  return { valid: false };
+};
+
+const byteLength = value => Buffer.byteLength(JSON.stringify(value), 'utf8');
+const emit = (onEvent, type, details = {}) => {
+  if (typeof onEvent !== 'function') return;
+  try {
+    onEvent(Object.freeze({ type, ...details }));
+  } catch {
+    // Observability callbacks must not alter execution decisions.
+  }
+};
+
+const abortable = (promise, signal) => new Promise((resolve, reject) => {
+  if (signal.aborted) {
+    reject(signal.reason || new Error('Execution aborted'));
+    return;
+  }
+  const onAbort = () => {
+    signal.removeEventListener('abort', onAbort);
+    reject(signal.reason || new Error('Execution aborted'));
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  Promise.resolve(promise).then(
+    value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+    error => { signal.removeEventListener('abort', onAbort); reject(error); }
+  );
+});
+
+const finish = (status, reason, trace, extra = {}) => Object.freeze({
+  status, reason, trace: Object.freeze([...trace]), ...extra
+});
+
+/**
+ * Run one bounded agent turn using an injected provider-neutral model adapter.
+ * Only trusted host code should supply the adapter, grants, resource resolver
+ * and binding registry. No model credentials are read or passed by this package.
+ */
+export async function runAgentTurn(options) {
+  const trace = [];
+  if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
+  const { agent, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
+  if (!agent || typeof agent !== 'object' || !Array.isArray(agent.tools) ||
+      !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
+      !principal || typeof principal !== 'object' ||
+      !modelAdapter || typeof modelAdapter.next !== 'function' ||
+      typeof resourceResolver !== 'function' || !bindingRegistry) {
+    return finish('failed', 'invalid_request', trace);
+  }
+  if (agent.memory !== 'turn') return finish('failed', 'unsupported_memory_scope', trace);
+  const limits = agent.limits || {};
+  const { maxSteps, timeoutMs, maxOutputBytes } = limits;
+  if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 100 ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000 ||
+      !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 1048576) {
+    return finish('failed', 'invalid_execution_limits', trace);
+  }
+  const normalizedInput = normalizeValue(input, agent.inputType);
+  if (!normalizedInput.valid) return finish('failed', 'invalid_agent_input', trace);
+  if (byteLength(normalizedInput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const forwardAbort = () => controller.abort(signal?.reason || new Error('Execution cancelled'));
+  if (signal?.aborted) forwardAbort();
+  else signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('Execution timed out'));
+  }, timeoutMs);
+  const toolByName = new Map(agent.tools.map(tool => [tool.name, tool]));
+  const messages = [];
+  const publicTools = agent.tools.map(tool => Object.freeze({
+    name: tool.name,
+    params: [...(tool.params || [])],
+    paramTypes: tool.paramTypes || {},
+    returnType: tool.returnType
+  }));
+
+  try {
+    emit(onEvent, 'agent.started', { agent: agent.name });
+    for (let step = 1; step <= maxSteps; step += 1) {
+      if (controller.signal.aborted) throw controller.signal.reason || new Error('Execution aborted');
+      emit(onEvent, 'model.requested', { step });
+      const response = await abortable(modelAdapter.next({
+        profile: agent.model,
+        agentName: agent.name,
+        input: normalizedInput.value,
+        tools: publicTools,
+        messages: [...messages],
+        step,
+        signal: controller.signal
+      }), controller.signal);
+
+      const kind = dataProperty(response, 'type');
+      if (!kind.found || typeof kind.value !== 'string') return finish('failed', 'invalid_model_response', trace);
+      if (kind.value === 'final') {
+        const outputField = dataProperty(response, 'output');
+        if (!outputField.found) return finish('failed', 'invalid_model_output', trace);
+        const normalizedOutput = normalizeValue(outputField.value, agent.outputType);
+        if (!normalizedOutput.valid) return finish('failed', 'invalid_model_output', trace);
+        if (byteLength(normalizedOutput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+        emit(onEvent, 'agent.completed', { step });
+        trace.push(Object.freeze({ type: 'completed', step }));
+        return finish('completed', 'ok', trace, { output: normalizedOutput.value });
+      }
+      if (kind.value !== 'tool_call') return finish('failed', 'invalid_model_response', trace);
+
+      const nameField = dataProperty(response, 'toolName');
+      const argsField = dataProperty(response, 'arguments');
+      if (!nameField.found || typeof nameField.value !== 'string' || !argsField.found) {
+        return finish('failed', 'invalid_tool_call', trace);
+      }
+      const tool = toolByName.get(nameField.value);
+      if (!tool) return finish('denied', 'tool_not_declared', trace);
+      const inputType = { kind: 'object', properties: tool.paramTypes || {}, optionalProperties: [] };
+      const normalizedArgs = normalizeValue(argsField.value, inputType);
+      if (!normalizedArgs.valid) return finish('failed', 'invalid_tool_input', trace);
+
+      const resource = await abortable(resourceResolver({
+        tool,
+        input: normalizedArgs.value,
+        principal,
+        signal: controller.signal
+      }), controller.signal);
+      const decision = authorizeToolCall({
+        agent,
+        tool,
+        principal,
+        resource,
+        hostGrants,
+        principalGrants
+      });
+      if (decision.requiresApproval) {
+        trace.push(Object.freeze({ type: 'approval_required', step, tool: tool.name }));
+        emit(onEvent, 'tool.approval_required', { step, tool: tool.name });
+        return finish('approval_required', decision.reason, trace, { tool: tool.name });
+      }
+      if (!decision.allowed) {
+        trace.push(Object.freeze({ type: 'denied', step, tool: tool.name, reason: decision.reason }));
+        emit(onEvent, 'tool.denied', { step, tool: tool.name, reason: decision.reason });
+        return finish('denied', decision.reason, trace, { tool: tool.name });
+      }
+
+      const handler = resolveToolBinding(tool, bindingRegistry);
+      if (!handler) return finish('denied', 'host_binding_not_registered', trace, { tool: tool.name });
+      emit(onEvent, 'tool.started', { step, tool: tool.name });
+      const rawResult = await abortable(handler(normalizedArgs.value, Object.freeze({
+        agentName: agent.name,
+        toolName: tool.name,
+        principal,
+        resource,
+        signal: controller.signal
+      })), controller.signal);
+      const normalizedResult = normalizeValue(rawResult, tool.returnType);
+      if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });
+      if (byteLength(normalizedResult.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      trace.push(Object.freeze({ type: 'tool.completed', step, tool: tool.name }));
+      emit(onEvent, 'tool.completed', { step, tool: tool.name });
+      messages.push(Object.freeze({
+        role: 'tool',
+        toolName: tool.name,
+        result: normalizedResult.value
+      }));
+    }
+    return finish('limit_exceeded', 'max_steps_exceeded', trace);
+  } catch (error) {
+    if (timedOut) return finish('timed_out', 'timeout', trace);
+    if (signal?.aborted || controller.signal.aborted) return finish('cancelled', 'aborted', trace);
+    emit(onEvent, 'agent.failed', { reason: 'execution_error' });
+    return finish('failed', 'execution_error', trace);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+}
