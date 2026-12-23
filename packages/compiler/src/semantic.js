@@ -412,7 +412,9 @@ export function analyze(program) {
   for (const fn of functions) {
     const inferred = inferFunctionReturnType(fn);
     if (fn.returnType && inferred && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, inferred)) {
-      add(`Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expressions infer ${describeDeclaredType(inferred)}.`, fn, 'VDKC0008');
+      add(fn.value !== null
+        ? `Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expression has type ${describeDeclaredType(inferred)}.`
+        : `Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expressions infer ${describeDeclaredType(inferred)}.`, fn, 'VDKC0008');
     }
     if (!fn.inferredReturnType) fn.inferredReturnType = inferred || null;
   }
