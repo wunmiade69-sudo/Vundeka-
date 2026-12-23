@@ -1203,3 +1203,34 @@ app ConflictingLoopLocal { page Home { text("x") } }`);
   assert.equal(conflict.success, false);
   assert.ok(conflict.diagnostics.some(item => item.code === 'PAXI2083'));
 });
+
+
+test('Vundeka shares one loop execution budget across nested array loops', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function sumGrid(values: number[][]): number {
+  let total = 0;
+  for row in values {
+    for item in row {
+      total = total + item;
+    }
+  }
+  return total
+}
+app NestedFunctionLoops { page Home { text("ready") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.equal((result.code.match(/__vdk_total_loop_iterations > 100000/g) || []).length, 2);
+  assert.equal((result.code.match(/let __vdk_total_loop_iterations = 0/g) || []).length, 1);
+});
+
+test('Vundeka rejects reserved compiler identifiers as loop variables', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function broken(values: number[]): number {
+  for __vdk_total_loop_iterations in values {
+    return __vdk_total_loop_iterations
+  }
+  return 0
+}
+app ReservedLoopVariable { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2083' && /reserved compiler prefixes/.test(item.message)));
+});
