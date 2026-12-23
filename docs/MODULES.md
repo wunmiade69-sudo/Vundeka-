@@ -55,10 +55,14 @@ Declarations without export remain private to their module. Components, function
 
 ## Function and constant grammar
 
-- A function has named parameters and exactly one return expression.
+- A function has named parameters, an optional return annotation and a block body.
+- Function blocks support multiple statements, `let` and `const` locals, expression statements, `return`, and nested `if/else` blocks.
+- Local declarations require a semicolon. Return statements may omit a trailing semicolon before the next statement or closing block.
+- Local variable annotations are checked against inferred initializer types. Function return annotations are checked against inferred return expressions.
+- Branches have independent local scopes; declarations inside a branch do not escape that branch. Duplicate declarations in the same function scope are rejected.
 - A constant uses const NAME = expression and can be exported with export const.
 - Current expressions include supported literals, arrays, object records, identifiers, safe property access and function calls.
-- Function bodies do not yet support local variables, multiple statements, loops, conditionals, arithmetic operators, async/await or type annotations.
+- Arithmetic/comparison operators, loops, assignment statements, async/await, lambdas and closures are not yet implemented in function bodies.
 - Constant initializers may reference constants declared earlier in the combined module graph. Forward/self references produce PAXI2090.
 - Known local and standard-library function arities are checked; this is not a full static type system.
 - Standard-library callbacks can receive a named Vundeka function reference; inline lambda/arrow syntax is not implemented.

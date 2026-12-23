@@ -158,7 +158,7 @@ function tokenizeInternal(source, recover, options = {}) {
       push('string', value, startLine, startColumn, startOffset);
       continue;
     }
-    if ('{}(),:[]=.?|'.includes(char)) {
+    if ('{}(),:[]=.?|;'.includes(char)) {
       push(char, advance(), startLine, startColumn, startOffset);
       continue;
     }

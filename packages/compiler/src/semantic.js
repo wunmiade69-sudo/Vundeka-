@@ -376,13 +376,32 @@ export function analyze(program) {
   };
 
   const functions = program.functions || [];
+  const inferFunctionReturnType = fn => {
+    const returns = [];
+    const walk = (statements, scope) => {
+      for (const statement of statements || []) {
+        if (statement.type === 'VariableDeclaration') {
+          const inferred = inferTypeDescriptor(statement.value, scope);
+          scope.set(statement.name, statement.annotation || inferred || null);
+        } else if (statement.type === 'ReturnStatement') {
+          const inferred = inferTypeDescriptor(statement.value, scope);
+          if (inferred) returns.push(inferred);
+        } else if (statement.type === 'IfStatement') {
+          walk(statement.consequent, new Map(scope));
+          walk(statement.alternate, new Map(scope));
+        }
+      }
+    };
+    walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
+    return returns.length ? unionType(returns.filter(Boolean)) : null;
+  };
   for (const fn of functions) fn.inferredReturnType = fn.returnType || null;
   // Resolve inferred return descriptors through local function calls, including forward references.
   for (let pass = 0; pass < functions.length; pass += 1) {
     let changed = false;
     for (const fn of functions) {
       if (fn.inferredReturnType) continue;
-      const inferred = inferTypeDescriptor(fn.value, new Map(Object.entries(fn.paramTypes || {})));
+      const inferred = inferFunctionReturnType(fn);
       if (inferred) {
         fn.inferredReturnType = inferred;
         changed = true;
@@ -391,9 +410,11 @@ export function analyze(program) {
     if (!changed) break;
   }
   for (const fn of functions) {
-    const inferred = inferTypeDescriptor(fn.value, new Map(Object.entries(fn.paramTypes || {})));
+    const inferred = inferFunctionReturnType(fn);
     if (fn.returnType && inferred && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, inferred)) {
-      add(`Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expression has type ${describeDeclaredType(inferred)}.`, fn, 'VDKC0008');
+      add(fn.value !== null
+        ? `Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expression has type ${describeDeclaredType(inferred)}.`
+        : `Function "${fn.name}" declares return type ${describeDeclaredType(fn.returnType)}, but its return expressions infer ${describeDeclaredType(inferred)}.`, fn, 'VDKC0008');
     }
     if (!fn.inferredReturnType) fn.inferredReturnType = inferred || null;
   }
@@ -467,7 +488,39 @@ export function analyze(program) {
   };
 
   for (const constant of program.constants || []) checkReferences(constant.value, constant, false, 'constant initializer');
-  for (const fn of program.functions || []) checkReferences(fn.value, fn, false, 'function return expression', new Set(fn.params), new Map(Object.entries(fn.paramTypes || {})));
+  const checkFunctionStatements = (fn, statements, scope) => {
+    for (const statement of statements || []) {
+      const locals = new Set(scope.keys());
+      if (statement.type === 'VariableDeclaration') {
+        if (scope.has(statement.name) || fn.params.includes(statement.name)) {
+          add(`Duplicate local variable "${statement.name}" in function "${fn.name}".`, statement, 'PAXI2083');
+        }
+        checkReferences(statement.value, statement, false, 'function local initializer', locals, scope);
+        const actual = inferTypeDescriptor(statement.value, scope);
+        if (statement.annotation && !isValidDeclaredType(statement.annotation)) {
+          add(`Unsupported type "${describeDeclaredType(statement.annotation)}" for local variable "${statement.name}".`, statement, 'VDKC0008');
+        } else if (statement.annotation && actual && !isTypeAssignable(statement.annotation, actual)) {
+          add(`Local variable "${statement.name}" expects ${describeDeclaredType(statement.annotation)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
+        }
+        scope.set(statement.name, statement.annotation || actual || null);
+      } else if (statement.type === 'ReturnStatement') {
+        checkReferences(statement.value, statement, false, 'function return expression', locals, scope);
+        const actual = inferTypeDescriptor(statement.value, scope);
+        if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
+          add(`Return value in function "${fn.name}" expects ${describeDeclaredType(fn.returnType)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
+        }
+      } else if (statement.type === 'IfStatement') {
+        checkReferences(statement.condition, statement, false, 'function condition', locals, scope);
+        checkFunctionStatements(fn, statement.consequent, new Map(scope));
+        checkFunctionStatements(fn, statement.alternate, new Map(scope));
+      } else if (statement.type === 'ExpressionStatement') {
+        checkReferences(statement.value, statement, false, 'function expression', locals, scope);
+      }
+    }
+  };
+  for (const fn of program.functions || []) {
+    checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
+  }
 
   const validateRequest = (handler, node) => {
     const [reference, method, path, body, errorReference] = handler.args;

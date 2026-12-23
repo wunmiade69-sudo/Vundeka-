@@ -83,6 +83,23 @@ function mapValue(value, symbols, locals = new Set()) {
   return value;
 }
 
+function mapFunctionStatements(statements, symbols, inheritedLocals = new Set()) {
+  const locals = new Set(inheritedLocals);
+  for (const statement of statements || []) {
+    if (statement.type === 'VariableDeclaration') {
+      statement.value = mapValue(statement.value, symbols, locals);
+      locals.add(statement.name);
+    } else if (statement.type === 'ReturnStatement' || statement.type === 'ExpressionStatement') {
+      statement.value = mapValue(statement.value, symbols, locals);
+    } else if (statement.type === 'IfStatement') {
+      statement.condition = mapValue(statement.condition, symbols, locals);
+      statement.consequent = mapFunctionStatements(statement.consequent, symbols, locals);
+      statement.alternate = mapFunctionStatements(statement.alternate, symbols, locals);
+    }
+  }
+  return statements;
+}
+
 function mapNodes(nodes, symbols, locals = new Set()) {
   for (const node of nodes || []) {
     if (node.type === 'If') {
@@ -785,6 +802,7 @@ export async function compileProject(entryFile, options = {}) {
       for (const fn of moduleAst.functions) {
         fn.name = symbolMap.get(fn.name);
         fn.value = mapValue(fn.value, symbolMap, new Set(fn.params));
+        fn.body = mapFunctionStatements(fn.body, symbolMap, new Set(fn.params));
         if (addedSymbols.has(fn.name)) throw new ModuleResolutionError(`Internal module symbol collision for ${fn.name}.`, fn, 'PAXI3012');
         addedSymbols.add(fn.name);
         fn.moduleId = relativeFile;
@@ -867,7 +885,10 @@ export async function compileProject(entryFile, options = {}) {
     }
 
     for (const component of program.components) mapNodes(component.children, rootSymbols, new Set(component.params));
-    for (const fn of program.functions) fn.value = mapValue(fn.value, rootSymbols);
+    for (const fn of program.functions) {
+      fn.value = mapValue(fn.value, rootSymbols, new Set(fn.params));
+      fn.body = mapFunctionStatements(fn.body, rootSymbols, new Set(fn.params));
+    }
     for (const constant of program.constants) constant.value = mapValue(constant.value, rootSymbols);
     for (const page of program.app.pages) mapNodes(page.children, rootSymbols);
 
