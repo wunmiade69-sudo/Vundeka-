@@ -64,3 +64,23 @@ export function isExactCapabilityGrant(
   grant: unknown,
   options?: { requireSubject?: boolean }
 ): boolean;
+
+export type HostToolBinding = {
+  binding: string;
+  handler: (input: unknown, context?: unknown) => unknown | Promise<unknown>;
+};
+
+export type ToolBindingRegistry = Readonly<{
+  has(binding: string): boolean;
+  resolve(binding: string): HostToolBinding['handler'] | null;
+  list(): readonly string[];
+}>;
+
+export function createToolBindingRegistry(
+  entries: readonly HostToolBinding[]
+): ToolBindingRegistry;
+
+export function resolveToolBinding(
+  tool: { host: string },
+  registry: ToolBindingRegistry
+): HostToolBinding['handler'] | null;
