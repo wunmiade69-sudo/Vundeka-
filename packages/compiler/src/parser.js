@@ -325,14 +325,80 @@ class Parser {
       if (!this.match(',')) break;
     }
     this.expect(')', undefined, 'Expected ) after function parameters');
-    const returnType = this.match(':')
-      ? this.parseTypeAnnotation()
-      : null;
+    const returnType = this.match(':') ? this.parseTypeAnnotation() : null;
     this.expect('{', undefined, 'Expected { before function body');
-    this.expect('identifier', 'return', 'Function bodies must contain one return expression in this release');
-    const value = this.parseValue();
-    this.expect('}', undefined, 'Expected } after function return expression');
-    return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, exported, line: token.line, column: token.column };
+    const body = this.parseFunctionStatements('}');
+    this.expect('}', undefined, 'Expected } after function body');
+    const returns = [];
+    const collectReturns = statements => {
+      for (const statement of statements) {
+        if (statement.type === 'ReturnStatement') returns.push(statement.value);
+        else if (statement.type === 'IfStatement') {
+          collectReturns(statement.consequent);
+          collectReturns(statement.alternate);
+        }
+      }
+    };
+    collectReturns(body);
+    if (returns.length === 0) throw this.syntaxError('A function must contain at least one return statement', token, 'PAXI1010');
+    const value = body.length === 1 && body[0].type === 'ReturnStatement' ? body[0].value : null;
+    return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, body, exported, line: token.line, column: token.column };
+  }
+
+  parseFunctionStatements(endToken) {
+    const statements = [];
+    while (!this.is(endToken) && !this.is('eof')) {
+      const token = this.peek();
+      if (this.match('identifier', 'let') || this.match('identifier', 'const')) {
+        const declarationKind = this.tokens[this.current - 1].value;
+        const name = this.identifier('Expected a local variable name');
+        const annotation = this.match(':') ? this.parseTypeAnnotation() : null;
+        this.expect('=', undefined, 'Expected = after local variable name');
+        const value = this.parseValue();
+        this.expect(';', undefined, 'Expected ; after local variable declaration');
+        statements.push({ type: 'VariableDeclaration', kind: declarationKind, name, annotation, value, line: token.line, column: token.column });
+        continue;
+      }
+      if (this.match('identifier', 'return')) {
+        const value = this.parseValue();
+        this.match(';');
+        statements.push({ type: 'ReturnStatement', value, line: token.line, column: token.column });
+        continue;
+      }
+      if (this.match('identifier', 'if')) {
+        const condition = this.parseValue();
+        this.expect('{', undefined, 'Expected { after if condition');
+        const consequent = this.parseFunctionStatements('}');
+        this.expect('}', undefined, 'Expected } after if block');
+        let alternate = [];
+        if (this.match('identifier', 'else')) {
+          if (this.match('identifier', 'if')) {
+            const nestedToken = this.tokens[this.current - 1];
+            const nestedCondition = this.parseValue();
+            this.expect('{', undefined, 'Expected { after else if condition');
+            const nestedConsequent = this.parseFunctionStatements('}');
+            this.expect('}', undefined, 'Expected } after else if block');
+            let nestedAlternate = [];
+            if (this.match('identifier', 'else')) {
+              this.expect('{', undefined, 'Expected { after else');
+              nestedAlternate = this.parseFunctionStatements('}');
+              this.expect('}', undefined, 'Expected } after else block');
+            }
+            alternate = [{ type: 'IfStatement', condition: nestedCondition, consequent: nestedConsequent, alternate: nestedAlternate, line: nestedToken.line, column: nestedToken.column }];
+          } else {
+            this.expect('{', undefined, 'Expected { after else');
+            alternate = this.parseFunctionStatements('}');
+            this.expect('}', undefined, 'Expected } after else block');
+          }
+        }
+        statements.push({ type: 'IfStatement', condition, consequent, alternate, line: token.line, column: token.column });
+        continue;
+      }
+      const value = this.parseValue();
+      this.expect(';', undefined, 'Expected ; after function expression statement');
+      statements.push({ type: 'ExpressionStatement', value, line: token.line, column: token.column });
+    }
+    return statements;
   }
 
   parseConstantDeclaration(exported = false) {
