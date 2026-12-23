@@ -38,6 +38,13 @@ const emitValue = (value, states = new Map(), locals = new Set()) => {
     const guarded = emitValue(value.value, states, locals);
     return emitTypePredicate(guarded, value.targetType);
   }
+  if (value && typeof value === 'object' && value.type === 'BinaryExpression') {
+    const operator = value.operator === '==' ? '===' : value.operator === '!=' ? '!==' : value.operator;
+    return `(${emitValue(value.left, states, locals)} ${operator} ${emitValue(value.right, states, locals)})`;
+  }
+  if (value && typeof value === 'object' && value.type === 'UnaryExpression') {
+    return `(${value.operator}${emitValue(value.argument, states, locals)})`;
+  }
   if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
     if (locals.has(value.name) || !states.has(value.name)) return value.name;
     return `__vdkState.getState()[${json(value.name)}]`;
