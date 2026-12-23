@@ -1,5 +1,8 @@
 # Vundeka
 
+> **Agent-native direction:** Vundeka is being designed around first-class, permission-bounded agents, typed tools, host-enforced capabilities and shared application contracts. See the [Agent-Native Language Model RFC](docs/AGENT-NATIVE-LANGUAGE-DESIGN.md) for the proposed architecture and staged implementation plan.
+
+
 > **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
 
 
