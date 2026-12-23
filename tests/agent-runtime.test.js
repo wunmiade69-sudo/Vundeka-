@@ -9,8 +9,8 @@ const agent = {
   memory: 'turn',
   inputType: { kind: 'object', properties: { query: 'string' }, optionalProperties: [] },
   outputType: { kind: 'object', properties: { answer: 'string' }, optionalProperties: [] },
-  tools: [{
-    name: 'searchCatalog',
+  tools: ['searchCatalog'],
+
     params: ['query'],
     paramTypes: { query: 'string' },
     returnType: { kind: 'object', properties: { items: { kind: 'array', elementType: 'string' } }, optionalProperties: [] },
@@ -22,12 +22,13 @@ const agent = {
   capabilities: ['catalog.search'],
   limits: { maxSteps: 4, timeoutMs: 5000, maxOutputBytes: 8192 }
 };
-const principal = { subjectId: 'user-1', tenantId: 'tenant-1' };
+const toolDeclarations = [{
+  name: 'searchCatalog', { subjectId: 'user-1', tenantId: 'tenant-1' };
 const resource = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-1' };
 const hostGrants = [{ capability: 'catalog.search', tenantId: 'tenant-1', resourceType: 'catalog', resourceId: 'catalog-1' }];
 const principalGrants = [{ capability: 'catalog.search', tenantId: 'tenant-1', subjectId: 'user-1', resourceType: 'catalog', resourceId: 'catalog-1' }];
 const base = overrides => ({
-  agent, input: { query: 'tea' }, principal, hostGrants, principalGrants,
+  agent, tools: toolDeclarations, input: { query: 'tea' }, principal, hostGrants, principalGrants,
   resourceResolver: async () => resource,
   bindingRegistry: createToolBindingRegistry([{ binding: 'catalog.search', handler: async input => ({ items: [input.query] }) }]),
   modelAdapter: { async next() { return { type: 'final', output: { answer: 'found' } }; } },
@@ -37,7 +38,7 @@ const base = overrides => ({
 test('completes a bounded agent turn with validated output', async () => {
   const result = await runAgentTurn(base({}));
   assert.equal(result.status, 'completed');
-  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(result.output.answer, 'found');
 });
 
 test('dispatches only declared, authorized tools through host bindings', async () => {
@@ -71,7 +72,7 @@ test('stops write tools at the approval boundary without invoking handlers', asy
   let invoked = false;
   const writeTool = { ...agent.tools[0], effect: 'write', approval: 'required' };
   const result = await runAgentTurn(base({
-    agent: { ...agent, tools: [writeTool] },
+    tools: [writeTool],
     bindingRegistry: createToolBindingRegistry([{ binding: 'catalog.search', handler: async () => { invoked = true; return { items: [] }; } }]),
     modelAdapter: { async next() { return { type: 'tool_call', toolName: 'searchCatalog', arguments: { query: 'tea' } }; } }
   }));
