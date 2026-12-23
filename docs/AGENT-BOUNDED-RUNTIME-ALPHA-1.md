@@ -6,6 +6,7 @@ The first `runAgentTurn()` runtime executes one bounded agent turn through an in
 
 The host supplies:
 - The compiled agent declaration and input.
+- The corresponding top-level tool declarations, resolved by the agent's declared tool names.
 - A model adapter implementing `next()`.
 - An authenticated principal and current host/principal grants.
 - A trusted resource resolver that derives the exact resource scope for each tool call.
