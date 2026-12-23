@@ -114,6 +114,7 @@ test('rejects malformed policy contexts and malformed grants', () => {
   assert.equal(authorizeToolCall(request({ principal: {} })).reason, 'invalid_scope');
   assert.equal(isExactCapabilityGrant(hostGrants[0]), true);
   assert.equal(isExactCapabilityGrant(principalGrants[0], { requireSubject: true }), true);
-  assert.equal(isExactCapabilityGrant({ ...hostGrants[0], resourceId: '*' }), true);
+  assert.equal(isExactCapabilityGrant({ ...hostGrants[0], resourceId: '*' }), false);
+  assert.equal(authorizeToolCall(request({ resource: { ...resource, id: '*' } })).reason, 'invalid_scope');
   assert.equal(isExactCapabilityGrant({ ...principalGrants[0], subjectId: '' }, { requireSubject: true }), false);
 });
