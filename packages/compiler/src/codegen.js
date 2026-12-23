@@ -1,6 +1,30 @@
 const json = value => JSON.stringify(value);
 
+const emitTypePredicate = (expression, type) => {
+  if (typeof type === 'string') {
+    if (type === 'null') return `(${expression} === null)`;
+    if (type === 'string' || type === 'number' || type === 'boolean') return `(typeof ${expression} === ${json(type)})`;
+    return 'false';
+  }
+  if (!type || typeof type !== 'object') return 'false';
+  if (type.kind === 'union') return `(${type.types.map(item => emitTypePredicate(expression, item)).join(' || ')})`;
+  if (type.kind === 'array') return `(Array.isArray(${expression}) && ${expression}.every(__item => ${emitTypePredicate('__item', type.elementType)}))`;
+  if (type.kind === 'object') {
+    const required = Object.entries(type.properties || {}).filter(([key]) => !(type.optionalProperties || []).includes(key));
+    const optional = Object.entries(type.properties || {}).filter(([key]) => (type.optionalProperties || []).includes(key));
+    const checks = required.map(([key, value]) => `(Object.prototype.hasOwnProperty.call(${expression}, ${json(key)}) && ${emitTypePredicate(`${expression}[${json(key)}]`, value)})`);
+    checks.unshift(`(${expression} !== null && typeof ${expression} === 'object' && !Array.isArray(${expression}))`);
+    for (const [key, value] of optional) checks.push(`(!Object.prototype.hasOwnProperty.call(${expression}, ${json(key)}) || ${emitTypePredicate(`${expression}[${json(key)}]`, value)})`);
+    return `(${checks.join(' && ')})`;
+  }
+  return 'false';
+};
+
 const emitValue = (value, states = new Map(), locals = new Set()) => {
+  if (value && typeof value === 'object' && value.type === 'TypeGuardExpression') {
+    const guarded = emitValue(value.value, states, locals);
+    return emitTypePredicate(guarded, value.targetType);
+  }
   if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
     if (locals.has(value.name) || !states.has(value.name)) return value.name;
     return `__vdkState.getState()[${json(value.name)}]`;
