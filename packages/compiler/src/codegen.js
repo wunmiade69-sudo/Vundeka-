@@ -21,7 +21,7 @@ const emitTypePredicate = (expression, type) => {
 };
 
 const emitValue = (value, states = new Map(), locals = new Set()) => {
-  if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
+  if (value && typeof value === 'object' && value.type === 'TypeGuardExpression') {\n    const guarded = emitValue(value.value, states, locals);\n    return emitTypePredicate(guarded, value.targetType);\n  }\n  if (value && typeof value === 'object' && value.type === 'IdentifierReference') {
     if (locals.has(value.name) || !states.has(value.name)) return value.name;
     return `__vdkState.getState()[${json(value.name)}]`;
   }
