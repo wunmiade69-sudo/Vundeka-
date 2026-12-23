@@ -804,5 +804,5 @@ app InvalidTypedArrayProp {
   page Home { ProductList(labels) }
 }`);
   assert.equal(invalid.success, false);
-  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\\[\\], received string\\[\\]/.test(item.message)));
+  assert.ok(invalid.diagnostics.some(item => item.diagnosticCode === 'VDKC0008' && /Prop 1 of "ProductList" expects number\[\], received string\[\]/.test(item.message)));
 });
