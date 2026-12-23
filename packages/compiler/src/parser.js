@@ -336,7 +336,7 @@ class Parser {
         else if (statement.type === 'IfStatement') {
           collectReturns(statement.consequent);
           collectReturns(statement.alternate);
-        }
+        } else if (statement.type === 'ForEachStatement') collectReturns(statement.body);
       }
     };
     collectReturns(body);
@@ -365,6 +365,16 @@ class Parser {
         const value = this.parseValue();
         this.expect(';', undefined, 'Expected ; after local assignment');
         statements.push({ type: 'AssignmentStatement', name: target.value, value, line: target.line, column: target.column });
+        continue;
+      }
+      if (this.match('identifier', 'for')) {
+        const item = this.identifier('Expected a loop variable after for');
+        this.expect('identifier', 'in', 'Expected in after the loop variable');
+        const source = this.parseValue();
+        this.expect('{', undefined, 'Expected { after the loop collection');
+        const body = this.parseFunctionStatements('}');
+        this.expect('}', undefined, 'Expected } after the for loop body');
+        statements.push({ type: 'ForEachStatement', name: item, source, body, line: token.line, column: token.column });
         continue;
       }
       if (this.match('identifier', 'return')) {
