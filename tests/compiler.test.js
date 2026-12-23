@@ -1006,3 +1006,50 @@ app UnsafeProfileApp { page Home { text("x") } }`);
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => /logical host-configured model profile/.test(item.message)));
 });
+
+
+test('Vundeka functions support local variables, multiple statements and if/else returns', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(value: number, enabled: boolean): number {
+  let selected: number = value;
+  if enabled {
+    return selected
+  } else {
+    const fallback: number = 0;
+    return fallback
+  }
+}
+const answer = choose(7, true)
+app FunctionBlocks {
+  page Home { text(answer) }
+}`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /function choose\(value, enabled\) \{/);
+  assert.match(result.code, /let selected = value;/);
+  assert.match(result.code, /if \(enabled\)/);
+  assert.match(result.code, /const fallback = 0;/);
+  assert.match(result.code, /return selected;/);
+  assert.match(result.code, /return fallback;/);
+});
+
+test('Vundeka function blocks validate local references and declared local types', () => {
+  const unknown = compile(`import UI from "vundeka/ui"
+function broken(value: number): number {
+  let result = missingValue;
+  return result
+}
+app UnknownLocal { page Home { text("x") } }`);
+  assert.equal(unknown.success, false);
+  assert.ok(unknown.diagnostics.some(item =>
+    item.diagnosticCode === 'PAXI2028' && /missingValue/.test(item.message)
+  ));
+
+  const wrongType = compile(`import UI from "vundeka/ui"
+function broken(): number {
+  let result: number = "not a number";
+  return 1
+}
+app WrongLocalType { page Home { text("x") } }`);
+  assert.equal(wrongType.success, false);
+  assert.ok(wrongType.diagnostics.some(item => item.diagnosticCode === 'VDKC0008'));
+});
