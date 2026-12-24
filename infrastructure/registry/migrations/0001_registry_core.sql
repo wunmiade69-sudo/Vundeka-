@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS vundeka_registry_uploads (
   artifact_size bigint NOT NULL CHECK (artifact_size BETWEEN 1 AND 52428800),
   publisher_id text NOT NULL,
   idempotency_key text NOT NULL,
-  status text NOT NULL CHECK (status IN ('reserved', 'validating', 'published', 'rejected')),
+  status text NOT NULL CHECK (status IN ('reserved', 'validating', 'published', 'rejected', 'expired')),
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   completion_key text,
@@ -15,10 +15,13 @@ CREATE TABLE IF NOT EXISTS vundeka_registry_uploads (
   provenance_key_id char(64),
   rejection_code text,
   result jsonb,
-  UNIQUE (namespace, package_name, version),
   UNIQUE (publisher_id, idempotency_key),
   CHECK (artifact_digest IS NULL OR artifact_digest ~ '^[a-f0-9]{64}$')
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS vundeka_registry_uploads_coordinate_idx
+  ON vundeka_registry_uploads (namespace, package_name, version)
+  WHERE status IN ('reserved', 'validating', 'published');
 
 CREATE INDEX IF NOT EXISTS vundeka_registry_uploads_publisher_idx
   ON vundeka_registry_uploads (publisher_id, created_at DESC);
