@@ -145,3 +145,15 @@ test('rejects sparse and accessor-backed grant arrays', () => {
   assert.equal(authorizeToolCall(request({ hostGrants: [grant] })).reason, 'invalid_request');
   assert.equal(invoked, false);
 });
+
+
+test('rejects accessor-backed request envelopes without invoking getters', () => {
+  let invoked = false;
+  const hostileRequest = {};
+  Object.defineProperty(hostileRequest, 'agent', {
+    enumerable: true,
+    get() { invoked = true; return agent; }
+  });
+  assert.equal(authorizeToolCall(hostileRequest).reason, 'invalid_request');
+  assert.equal(invoked, false);
+});
