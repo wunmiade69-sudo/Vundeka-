@@ -179,11 +179,11 @@ test('expired reservations release unpublished coordinates for a new idempotent 
   };
   const old = await repository.reserveVersion({
     ...base, idempotencyKey: 'expired-reservation-123456',
-    expiresAt: '2026-12-24T11:00:00.000Z'
+    expiresAt: new Date(Date.now() - 60_000).toISOString()
   });
   const fresh = await repository.reserveVersion({
     ...base, idempotencyKey: 'fresh-reservation-123456',
-    expiresAt: '2026-12-24T13:00:00.000Z'
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString()
   });
   assert.notEqual(fresh.id, old.id);
   assert.equal((await repository.getUpload(old.id)).status, 'expired');
