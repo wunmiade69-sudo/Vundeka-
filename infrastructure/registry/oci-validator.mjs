@@ -103,29 +103,27 @@ export function createOciArtifactValidator({
       throw error;
     }
     active += 1;
+    let work;
     try {
       await mkdir(root, { recursive: true, mode: 0o700 });
-    const rootInfo = await lstat(root);
-    if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Quarantine root must be a real directory.');
-    const work = await mkdtemp(join(root, 'upload-'));
-    const inputDir = join(work, 'input');
-    const outputDir = join(work, 'output');
-    try {
+      const rootInfo = await lstat(root);
+      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Quarantine root must be a real directory.');
+      work = await mkdtemp(join(root, 'upload-'));
+      const inputDir = join(work, 'input');
+      const outputDir = join(work, 'output');
       await mkdir(inputDir, { mode: 0o755 });
       await chmod(work, 0o755);
       await chmod(inputDir, 0o755);
       await writeFile(join(inputDir, 'package.tar'), artifact, { flag: 'wx', mode: 0o444 });
-      await runValidator({
-        image, inputDir, outputDir, docker, timeoutMs, memory, cpus, pids
-      });
+      await runValidator({ image, inputDir, outputDir, docker, timeoutMs, memory, cpus, pids });
       return Object.freeze({ valid: true });
     } finally {
-      await rm(work, { recursive: true, force: true });
-      active -= 1;
-    }
-    } catch (error) {
-      active -= 1;
-      throw error;
+      try {
+        if (work) await rm(work, { recursive: true, force: true });
+      } finally {
+        active -= 1;
+      }
     }
   };
+}
 }
