@@ -179,16 +179,17 @@ export function createRegistryService(ports) {
           (reservation.status === 'reserved' && Date.parse(reservation.expiresAt) <= now())) {
         fail(410, 'upload_expired', 'Upload reservation has expired.');
       }
+      const bytes = new Uint8Array(assertBytes(artifact, maxArtifactBytes));
+      if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
+      const digest = sha256(bytes);
       if (reservation.status === 'published') {
-        if (reservation.completion?.idempotencyKey !== idempotencyKey) {
-          fail(409, 'completion_conflict', 'Upload was already published with a different completion idempotency key.');
+        if (reservation.completion?.idempotencyKey !== idempotencyKey ||
+            reservation.completion?.digest !== digest) {
+          fail(409, 'completion_conflict', 'Published upload retries must match the original idempotency key and artifact digest.');
         }
         return reservation.result;
       }
       if (reservation.status !== 'reserved' && reservation.status !== 'validating') fail(409, 'upload_not_completable', 'Upload is not in a completable state.');
-      const bytes = new Uint8Array(assertBytes(artifact, maxArtifactBytes));
-      if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
-      const digest = sha256(bytes);
       const subject = { name: '@' + reservation.namespace + '/' + reservation.packageName, version: reservation.version, sha256: digest };
       if (reservation.status === 'validating' &&
           (reservation.completion?.idempotencyKey !== idempotencyKey || reservation.completion?.digest !== digest)) {
