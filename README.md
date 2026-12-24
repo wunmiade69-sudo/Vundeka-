@@ -565,3 +565,10 @@ The registry infrastructure now includes a provenance-enforced service layer: ex
 The agent package now includes a trusted host boundary that verifies short-lived Ed25519 principal tokens, loads grants from authoritative stores, persists write approvals, prevents self/cross-tenant approval, and permits one-time execution only when the exact action fingerprint matches and current grants still authorize it. The production approval store must provide transactional single-use consumption; see [Agent Bounded Runtime](docs/AGENT-BOUNDED-RUNTIME-ALPHA-1.md).
 
 The static checker now rejects ill-typed logical/comparison operands and object literals with unknown property types instead of inferring unsafe partial types.
+
+
+## Native targets and editor tooling
+
+A shared Vundeka application now lives in `platforms/shared` and is compiled as the input for both native shells. `platforms/mobile` provides Capacitor Android/iOS packaging and explicitly injected camera/local-notification adapters; `platforms/desktop` provides a Tauri Windows/macOS/Linux shell with a minimal app-info command and default-deny native permissions. The compiler CI builds the shared Vundeka app. Native SDK builds, signed release artifacts and physical-device/emulator verification remain required before publishing mobile or desktop binaries.
+
+The Language Server now supports built-in and open-document declaration completion, document symbols, same-file definition/reference navigation and open-workspace symbol search. It remains document-local for compilation and does not yet provide cross-file semantic navigation, rename, full type hovers or debugger support. External JavaScript source maps are emitted, but complete original `.vdk` instruction-to-source mappings remain outstanding.
