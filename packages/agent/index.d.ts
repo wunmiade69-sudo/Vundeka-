@@ -118,3 +118,45 @@ export function runAgentTurn<T = unknown>(options: {
   signal?: AbortSignal;
   onEvent?: (event: Readonly<Record<string, unknown>>) => void;
 }): Promise<AgentRuntimeResult<T>>;
+
+
+export interface PrincipalTokenClaims {
+  iss: string;
+  sub: string;
+  tenant: string;
+  aud: string;
+  iat: number;
+  exp: number;
+  jti: string;
+  scopes: string[];
+}
+
+export interface AgentHostPorts {
+  trustedKeys: Map<string, unknown> | Record<string, unknown>;
+  audience: string;
+  agentStore: { get(agentId: string, principal: unknown): Promise<{ agent: unknown; tools: unknown[] } | null> };
+  grantStore: { load(input: { principal: unknown; agent: unknown }): Promise<{ hostGrants: unknown[]; principalGrants: unknown[] }> };
+  approvalStore: {
+    createPending(record: unknown): Promise<{ approvalId: string }>;
+    getPending(approvalId: string): Promise<unknown>;
+    approvePending(approvalId: string, input: unknown): Promise<{ status: string }>;
+    /** Atomically matches the full action fingerprint and consumes one approved request. */
+    consumeApproved(approvalId: string, expected: unknown): Promise<unknown>;
+  };
+  modelAdapterResolver(input: unknown): Promise<{ next(input: unknown): Promise<unknown> }>;
+  resourceResolver(input: unknown): Promise<unknown>;
+  bindingRegistry: unknown;
+  now?: () => number;
+}
+
+export function signPrincipalToken(claims: PrincipalTokenClaims, privateKey: unknown): string;
+export function verifyPrincipalToken(token: string, options: {
+  trustedKeys: Map<string, unknown> | Record<string, unknown>;
+  audience: string;
+  now?: number;
+  maxLifetimeSeconds?: number;
+}): Readonly<{ subjectId: string; tenantId: string; issuer: string; tokenId: string; scopes: readonly string[]; issuedAt: number; expiresAt: number }> | null;
+export function createAgentHost(ports: AgentHostPorts): Readonly<{
+  runTurn(input: { token: string; agentId: string; input: unknown; approvalId?: string; signal?: AbortSignal; onEvent?: (event: unknown) => void }): Promise<unknown>;
+  approve(input: { token: string; approvalId: string }): Promise<unknown>;
+}>;
