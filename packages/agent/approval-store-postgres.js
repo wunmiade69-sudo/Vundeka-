@@ -30,6 +30,10 @@ export function createPostgresApprovalStore({ pool } = {}) {
     async createPending(record) {
       validatePending(record);
       const approvalId = randomUUID();
+      await pool.query(
+        "UPDATE vundeka_agent_approvals SET status = 'expired' WHERE status IN ('pending', 'approved') AND expires_at <= $1::timestamptz",
+        [record.createdAt]
+      );
       try {
         await pool.query(
           'INSERT INTO vundeka_agent_approvals ' +
