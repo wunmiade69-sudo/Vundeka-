@@ -119,6 +119,9 @@ export function createRegistryHttpHandler({ service } = {}) {
       typeof service.completePublish !== 'function' ||
       typeof service.getUploadStatus !== 'function' ||
       typeof service.getVersion !== 'function' ||
+      typeof service.getPackageSummary !== 'function' ||
+      typeof service.listVersions !== 'function' ||
+      typeof service.searchPackages !== 'function' ||
       typeof service.downloadArtifact !== 'function') {
     throw new TypeError('A complete Vundeka registry service is required.');
   }
@@ -164,12 +167,40 @@ export function createRegistryHttpHandler({ service } = {}) {
         return response(200, result);
       }
 
+      if (method === 'GET' && parts.length === 3 &&
+          parts[0] === 'packages') {
+        const summary = await service.getPackageSummary({ namespace: parts[1], packageName: parts[2] });
+        return response(200, summary, { 'cache-control': 'public, max-age=60' });
+      }
+
+      if (method === 'GET' && parts.length === 4 &&
+          parts[0] === 'packages' && parts[3] === 'versions') {
+        const url = new URL(request.url);
+        const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : 25;
+        const result = await service.listVersions({
+          namespace: parts[1], packageName: parts[2],
+          cursor: url.searchParams.get('cursor'), limit
+        });
+        return response(200, result, { 'cache-control': 'public, max-age=60' });
+      }
+
       if (method === 'GET' && parts.length === 5 &&
           parts[0] === 'packages' && parts[3] === 'versions') {
         const metadata = await service.getVersion({
           namespace: parts[1], packageName: parts[2], version: parts[4]
         });
         return response(200, metadata, { 'cache-control': 'public, max-age=300' });
+      }
+
+      if (method === 'GET' && parts.length === 1 && parts[0] === 'search') {
+        const url = new URL(request.url);
+        const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : 25;
+        const result = await service.searchPackages({
+          query: url.searchParams.get('q'),
+          cursor: url.searchParams.get('cursor'),
+          limit
+        });
+        return response(200, result, { 'cache-control': 'public, max-age=60' });
       }
 
       if (method === 'GET' && parts.length === 3 &&
