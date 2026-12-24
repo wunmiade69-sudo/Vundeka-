@@ -122,15 +122,21 @@ export function createAgentHost(ports) {
     if (!text(agentId) || !principal.scopes.includes('agent:run:' + agentId)) {
       return Object.freeze({ status: 'denied', reason: 'agent_scope_required', trace: Object.freeze([]) });
     }
-    const config = await agentStore.get(agentId, principal);
+    let config;
+    try { config = await agentStore.get(agentId, principal); }
+    catch { return Object.freeze({ status: 'denied', reason: 'agent_store_unavailable', trace: Object.freeze([]) }); }
     if (!isRecord(config) || !isRecord(config.agent) || !Array.isArray(config.tools)) {
       return Object.freeze({ status: 'denied', reason: 'agent_not_found', trace: Object.freeze([]) });
     }
-    const grants = await grantStore.load({ principal, agent: config.agent });
+    let grants;
+    try { grants = await grantStore.load({ principal, agent: config.agent }); }
+    catch { return Object.freeze({ status: 'denied', reason: 'grant_store_unavailable', trace: Object.freeze([]) }); }
     if (!isRecord(grants) || !Array.isArray(grants.hostGrants) || !Array.isArray(grants.principalGrants)) {
       return Object.freeze({ status: 'denied', reason: 'grant_store_unavailable', trace: Object.freeze([]) });
     }
-    const modelAdapter = await modelAdapterResolver({ agent: config.agent, principal });
+    let modelAdapter;
+    try { modelAdapter = await modelAdapterResolver({ agent: config.agent, principal }); }
+    catch { return Object.freeze({ status: 'failed', reason: 'model_adapter_unavailable', trace: Object.freeze([]) }); }
     const approvalResolver = approvalId === undefined ? undefined : async request => {
       const record = await approvalStore.consumeApproved(approvalId, {
         subjectId: principal.subjectId,
@@ -160,12 +166,17 @@ export function createAgentHost(ports) {
       ...(approvalId !== undefined ? { approvalId, approvalResolver } : {})
     });
     if (result.status !== 'approval_required' || !result.approvalRequest) return result;
-    const pending = await approvalStore.createPending({
-      ...result.approvalRequest,
-      status: 'pending',
-      createdAt: new Date(now()).toISOString(),
-      expiresAt: new Date(now() + 10 * 60 * 1000).toISOString()
-    });
+    let pending;
+    try {
+      pending = await approvalStore.createPending({
+        ...result.approvalRequest,
+        status: 'pending',
+        createdAt: new Date(now()).toISOString(),
+        expiresAt: new Date(now() + 10 * 60 * 1000).toISOString()
+      });
+    } catch {
+      return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable', trace: result.trace });
+    }
     if (!isRecord(pending) || !text(pending.approvalId)) {
       return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable', trace: result.trace });
     }
@@ -179,18 +190,25 @@ export function createAgentHost(ports) {
     if (!text(approvalId) || !approver.scopes.includes('agent:approve:' + approver.tenantId)) {
       return Object.freeze({ status: 'denied', reason: 'approval_scope_required' });
     }
-    const pending = await approvalStore.getPending(approvalId);
+    let pending;
+    try { pending = await approvalStore.getPending(approvalId); }
+    catch { return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable' }); }
     const expiresAt = isRecord(pending) ? Date.parse(pending.expiresAt) : NaN;
     if (!isRecord(pending) || pending.status !== 'pending' ||
         pending.tenantId !== approver.tenantId || pending.subjectId === approver.subjectId ||
         !Number.isFinite(expiresAt) || expiresAt <= now()) {
       return Object.freeze({ status: 'denied', reason: 'approval_not_available' });
     }
-    const updated = await approvalStore.approvePending(approvalId, {
-      expectedStatus: 'pending',
-      approvedBy: approver.subjectId,
-      approvedAt: new Date(now()).toISOString()
-    });
+    let updated;
+    try {
+      updated = await approvalStore.approvePending(approvalId, {
+        expectedStatus: 'pending',
+        approvedBy: approver.subjectId,
+        approvedAt: new Date(now()).toISOString()
+      });
+    } catch {
+      return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable' });
+    }
     return updated?.status === 'approved'
       ? Object.freeze({ status: 'approved', approvalId })
       : Object.freeze({ status: 'denied', reason: 'approval_state_conflict' });
