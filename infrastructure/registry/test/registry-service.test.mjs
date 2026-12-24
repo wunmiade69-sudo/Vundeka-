@@ -74,7 +74,7 @@ test('publisher reservation requires exact scope, manifest coordinates and idemp
   const request = {
     token: 'valid-token', namespace: 'studio', packageName: 'ui', version: '1.2.3',
     idempotencyKey: 'publish-key-123456', artifactSize: bytes.byteLength,
-    manifest: { name: '@studio/ui', version: '1.2.3' }
+    manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': './index.vdk' } }
   };
   const reserved = await service.reservePublish(request);
   assert.equal(reserved.id, 'upload-123');
@@ -162,4 +162,24 @@ test('rejects artifact size mismatch and unauthorized upload ownership', async (
     artifact: bytes, provenance: signedProvenance()
   }), error => error instanceof RegistryServiceError && error.status === 403);
   assert.equal(state.stored, null);
+});
+
+
+test('rejects a conflicting retry while an upload is already validating', async () => {
+  const { service, state } = setup();
+  state.reservation.status = 'validating';
+  state.reservation.completion = { idempotencyKey: 'original-key-123456', digest: digest(bytes) };
+  await assert.rejects(() => service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'different-key-123456',
+    artifact: bytes, provenance: signedProvenance()
+  }), error => error instanceof RegistryServiceError && error.code === 'completion_conflict');
+});
+
+test('rejects unsafe source export paths before reserving a package version', async () => {
+  const { service } = setup();
+  await assert.rejects(() => service.reservePublish({
+    token: 'valid-token', namespace: 'studio', packageName: 'ui', version: '1.2.3',
+    idempotencyKey: 'publish-key-123456', artifactSize: bytes.byteLength,
+    manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': '../outside.vdk' } }
+  }), /safe relative/);
 });
