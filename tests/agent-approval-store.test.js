@@ -25,7 +25,7 @@ test('PostgreSQL approval adapter persists pending records and approves by condi
         row = { approval_id: params[0], tenant_id: params[1], subject_id: params[2],
           agent_name: params[3], tool_name: params[4], capability: params[5],
           arguments: JSON.parse(params[6]), arguments_digest: params[7],
-          resource: JSON.parse(params[8]), status: 'pending',
+          resource: JSON.parse(params[8]), resource_type: params[9], resource_id: params[10], status: 'pending',
           created_at: params[11], expires_at: params[12] };
         return { rows: [] };
       }
