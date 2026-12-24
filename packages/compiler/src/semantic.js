@@ -435,6 +435,38 @@ export function analyze(program) {
     return null;
   };
 
+  const narrowBranchesForCondition = (condition, localTypes = new Map()) => {
+    const consequent = new Map(localTypes);
+    const alternate = new Map(localTypes);
+    if (condition?.type === 'TypeGuardExpression') {
+      if (!isReference(condition.value) || !isValidDeclaredType(condition.targetType)) return null;
+      const sourceType = inferTypeDescriptor(condition.value, localTypes);
+      if (!sourceType) return null;
+      consequent.set(condition.value.name, narrowType(sourceType, condition.targetType, true));
+      alternate.set(condition.value.name, narrowType(sourceType, condition.targetType, false));
+      return { consequent, alternate };
+    }
+    if (!isBinary(condition) || !['==', '!='].includes(condition.operator)) return null;
+    const reference = isReference(condition.left) && condition.right === null
+      ? condition.left
+      : isReference(condition.right) && condition.left === null
+        ? condition.right
+        : null;
+    if (!reference) return null;
+    const sourceType = inferTypeDescriptor(reference, localTypes);
+    if (!sourceType) return null;
+    const nullType = narrowType(sourceType, 'null', true);
+    const nonNullType = narrowType(sourceType, 'null', false);
+    if (condition.operator === '==') {
+      consequent.set(reference.name, nullType);
+      alternate.set(reference.name, nonNullType);
+    } else {
+      consequent.set(reference.name, nonNullType);
+      alternate.set(reference.name, nullType);
+    }
+    return { consequent, alternate };
+  };
+
   const functions = program.functions || [];
   const inferFunctionReturnType = fn => {
     const returns = [];
@@ -447,8 +479,9 @@ export function analyze(program) {
           const inferred = inferTypeDescriptor(statement.value, scope);
           if (inferred) returns.push(inferred);
         } else if (statement.type === 'IfStatement') {
-          walk(statement.consequent, new Map(scope));
-          walk(statement.alternate, new Map(scope));
+          const narrowed = narrowBranchesForCondition(statement.condition, scope);
+          walk(statement.consequent, narrowed?.consequent || new Map(scope));
+          walk(statement.alternate, narrowed?.alternate || new Map(scope));
         } else if (statement.type === 'ForEachStatement') {
           const sourceType = inferTypeDescriptor(statement.source, scope);
           if (isArrayType(sourceType)) {
@@ -631,15 +664,26 @@ export function analyze(program) {
           add(`Return value in function "${fn.name}" expects ${describeDeclaredType(fn.returnType)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
       } else if (statement.type === 'IfStatement') {
-        checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
-        const conditionType = inferTypeDescriptor(statement.condition, scope);
+        const isTypeGuard = statement.condition?.type === 'TypeGuardExpression';
+        if (isTypeGuard) {
+          checkReferences(statement.condition.value, statement, false, `${functionContext} type guard`, locals, scope);
+          if (!isValidDeclaredType(statement.condition.targetType)) {
+            add('Type guards require a supported declared type', statement, 'VDKC0008');
+          } else if (!inferTypeDescriptor(statement.condition.value, scope)) {
+            add('The guarded value must have a statically known type', statement, 'VDKC0008');
+          }
+        } else {
+          checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
+        }
+        const narrowed = narrowBranchesForCondition(statement.condition, scope);
+        const conditionType = isTypeGuard ? 'boolean' : inferTypeDescriptor(statement.condition, scope);
         if (conditionType && conditionType !== 'boolean') {
           add(`An if condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
         } else if (!conditionType && fn.returnType) {
           add('A typed function if condition must have a statically known boolean type.', statement, 'VDKC0008');
         }
-        checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals), loopDepth);
-        checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals), loopDepth);
+        checkFunctionStatements(fn, statement.consequent, narrowed?.consequent || new Map(scope), new Set(mutableLocals), loopDepth);
+        checkFunctionStatements(fn, statement.alternate, narrowed?.alternate || new Map(scope), new Set(mutableLocals), loopDepth);
       } else if (statement.type === 'WhileStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} while condition`, locals, scope);
         const conditionType = inferTypeDescriptor(statement.condition, scope);
@@ -784,6 +828,12 @@ export function analyze(program) {
           add(`if condition must be boolean; received ${describeDeclaredType(conditionType)}`, node, 'PAXI2064');
         } else if (!conditionType && typeof node.condition !== 'boolean') {
           add('if condition must have a statically verifiable boolean type', node, 'PAXI2064');
+        }
+        const narrowed = narrowBranchesForCondition(node.condition, localTypes);
+        if (narrowed) {
+          node.consequent.forEach(child => visit(child, locals, narrowed.consequent));
+          node.alternate.forEach(child => visit(child, locals, narrowed.alternate));
+          return;
         }
       }
       node.consequent.forEach(child => visit(child, locals, localTypes));
