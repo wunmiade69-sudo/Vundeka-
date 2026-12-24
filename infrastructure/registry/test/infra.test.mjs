@@ -1,6 +1,9 @@
 import test from "node:test";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-import { migrationChecksum, runMigrations } from "../migrations.mjs";
+import { loadMigrations, migrationChecksum, runMigrations } from "../migrations.mjs";
 import { RedisRateLimiter } from "../redis-rate-limit.mjs";
 import { S3ArtifactStore } from "../s3-object-store.mjs";
 import { validatorArgs } from "../oci-validator.mjs";
@@ -80,4 +83,33 @@ test("S3 adapter requires an explicit KMS key when KMS encryption is selected", 
     client: { async send() {} },
     serverSideEncryption: 'aws:kms'
   }), /KMS key ID/);
+});
+
+
+test('migration loader accepts only bounded numbered SQL files and rejects symlinks', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'vundeka-migrations-'));
+  try {
+    await writeFile(join(directory, '0001_registry.sql'), 'CREATE TABLE registry_test(id int);');
+    await writeFile(join(directory, 'README.md'), 'not a migration');
+    const loaded = await loadMigrations(directory);
+    assert.deepEqual(loaded.map(item => item.name), ['0001_registry.sql']);
+    assert.equal(loaded[0].sql, 'CREATE TABLE registry_test(id int);');
+    await symlink(join(directory, '0001_registry.sql'), join(directory, '0002_link.sql'));
+    await assert.rejects(() => loadMigrations(directory), /unsafe SQL entry/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('migration runner refuses to remove an already-applied migration', async () => {
+  const pool = { async connect() {
+    return {
+      async query(sql) {
+        if (sql.startsWith('SELECT name, checksum')) return { rows: [{ name: '0001_applied.sql', checksum: 'a'.repeat(64) }] };
+        return { rows: [] };
+      },
+      release() {}
+    };
+  } };
+  await assert.rejects(() => runMigrations(pool, []), /Applied migration is missing/);
 });
