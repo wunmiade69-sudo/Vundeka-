@@ -12,7 +12,11 @@ export function createCapacitorAdapters({ Camera, LocalNotifications } = {}) {
         source: 'camera',
         saveToGallery: false
       });
-      if (!photo || typeof photo.webPath !== 'string' || !photo.webPath.startsWith('capacitor://')) {
+      let localPhotoUrl;
+      try { localPhotoUrl = new URL(photo?.webPath); } catch {}
+      if (!localPhotoUrl || localPhotoUrl.hostname !== 'localhost' ||
+          !['capacitor:', 'http:', 'https:'].includes(localPhotoUrl.protocol) ||
+          !localPhotoUrl.pathname.startsWith('/_capacitor_file_')) {
         throw new Error('The camera adapter returned an unsupported local URI.');
       }
       return { webPath: photo.webPath, format: String(photo.format || 'jpeg') };
