@@ -32,3 +32,8 @@ This does **not** yet make registry publish or download provenance-enforced. The
 ## Archive validator assembly
 
 Use `createOciArtifactValidator()` from `oci-validator.mjs` as the registry service's `validateArtifact` adapter. It stages the bounded archive without extracting it on the host, invokes a digest-pinned container with no network, read-only root filesystem, dropped capabilities, no-new-privileges, a non-root UID, CPU/memory/PID limits and bounded temporary storage, then removes the staging directory on success or failure. The validator image itself must be built, signed, scanned and pinned by digest. The service must not publish unless the isolated validator exits successfully.
+
+
+## HTTP edge requirements
+
+`createRegistryHttpHandler()` requires both a shared rate-limiter adapter and a trusted `clientAddress(request)` resolver. The resolver must read the peer address from the hosting platform's authenticated request metadata; do not trust arbitrary `X-Forwarded-For` values supplied by clients. The handler hashes the resolved address into a bounded Redis rate-limit key and limits all API routes, including public search and downloads. Publisher-scoped write limits are enforced separately by the service.
