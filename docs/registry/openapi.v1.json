@@ -232,6 +232,9 @@
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
           }
@@ -265,6 +268,9 @@
             "description": "Upload and validation state"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -326,6 +332,9 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
             "$ref": "#/components/responses/Error"
           },
           "413": {
