@@ -25,14 +25,19 @@ test('PostgreSQL approval adapter persists pending records and approves by condi
         row = { approval_id: params[0], tenant_id: params[1], subject_id: params[2],
           agent_name: params[3], tool_name: params[4], capability: params[5],
           arguments: JSON.parse(params[6]), arguments_digest: params[7],
-          resource: JSON.parse(params[8]), status: 'pending',
+          resource: JSON.parse(params[8]), resource_type: params[9], resource_id: params[10], status: 'pending',
           created_at: params[11], expires_at: params[12] };
         return { rows: [] };
       }
       if (sql.startsWith('SELECT')) return { rows: row ? [row] : [] };
       if (sql.startsWith('UPDATE') && sql.includes("status = 'approved'")) {
-        if (!row || row.status !== 'pending' || row.subject_id === params[1]) return { rows: [] };
-        row.status = 'approved'; row.approved_by = params[1]; row.approved_at = params[2];
+        if (!row || row.status !== 'pending' || row.tenant_id !== params[1] ||
+            row.subject_id !== params[2] || row.agent_name !== params[3] ||
+            row.tool_name !== params[4] || row.capability !== params[5] ||
+            row.resource_type !== params[6] || row.resource_id !== params[7] ||
+            row.arguments_digest !== params[8] || row.subject_id === params[9] ||
+            Date.parse(row.expires_at) <= Date.parse(params[10])) return { rows: [] };
+        row.status = 'approved'; row.approved_by = params[9]; row.approved_at = params[10];
         return { rows: [{ approval_id: row.approval_id }] };
       }
       return { rows: [] };
@@ -44,10 +49,22 @@ test('PostgreSQL approval adapter persists pending records and approves by condi
   const pending = await store.getPending(created.approvalId);
   assert.equal(pending.status, 'pending');
   assert.equal(pending.arguments.query, 'tea');
-  assert.equal((await store.approvePending(created.approvalId, {
-    expectedStatus: 'pending', approvedBy: 'reviewer-1', approvedAt: '2026-12-24T12:01:00.000Z'
-  })).status, 'approved');
-  assert.ok(calls.some(call => call.sql.includes("status = 'pending'") && call.sql.includes('subject_id <> $2')));
+  const expected = {
+    expectedStatus: 'pending', tenantId: 'tenant-a', subjectId: 'user-1',
+    agentName: 'CatalogAgent', toolName: 'updateCatalog', capability: 'catalog.write',
+    resourceType: 'catalog', resourceId: 'catalog-1', argumentsDigest: 'a'.repeat(64),
+    approvedBy: 'reviewer-1', approvedAt: '2026-12-24T12:01:00.000Z'
+  };
+  assert.equal((await store.approvePending(created.approvalId, expected)).status, 'approved');
+  const update = calls.find(call => call.sql.includes("status = 'approved'"));
+  assert.ok(update.sql.includes('tenant_id = $2 AND subject_id = $3'));
+  assert.ok(update.sql.includes('agent_name = $4 AND tool_name = $5 AND capability = $6'));
+  assert.ok(update.sql.includes('resource_type = $7 AND resource_id = $8 AND arguments_digest = $9'));
+  assert.ok(update.sql.includes("subject_id <> $10 AND expires_at > $11"));
+  assert.deepEqual(update.params.slice(1, 9), [
+    'tenant-a', 'user-1', 'CatalogAgent', 'updateCatalog', 'catalog.write',
+    'catalog', 'catalog-1', 'a'.repeat(64)
+  ]);
 });
 
 test('consumption is a one-use compare-and-set bound to exact identity and action digest', async () => {
@@ -110,4 +127,39 @@ test('PostgreSQL approval store reuses a pending request with the same action fi
   const created = await store.createPending(record());
   assert.equal(created.approvalId, existingId);
   assert.equal(calls.length, 3);
+});
+
+
+test('PostgreSQL approval compare-and-set fails closed when any request identity field changed', async () => {
+  const rows = [];
+  const store = createPostgresApprovalStore({
+    pool: {
+      async query(sql, params = []) {
+        if (!sql.startsWith('UPDATE')) return { rows: [] };
+        rows.push({ sql, params });
+        return { rows: [] };
+      }
+    }
+  });
+  const update = {
+    expectedStatus: 'pending', tenantId: 'tenant-a', subjectId: 'user-1',
+    agentName: 'CatalogAgent', toolName: 'updateCatalog', capability: 'catalog.write',
+    resourceType: 'catalog', resourceId: 'catalog-1', argumentsDigest: 'a'.repeat(64),
+    approvedBy: 'reviewer-1', approvedAt: '2026-12-24T12:01:00.000Z'
+  };
+  const changedFields = [
+    { tenantId: 'tenant-b' },
+    { subjectId: 'user-2' },
+    { agentName: 'OtherAgent' },
+    { toolName: 'deleteCatalog' },
+    { capability: 'catalog.delete' },
+    { resourceType: 'account' },
+    { resourceId: 'catalog-2' },
+    { argumentsDigest: 'b'.repeat(64) }
+  ];
+  for (const change of changedFields) {
+    const result = await store.approvePending('4e0c8d1a-67e1-4c56-8f8a-4cfe21d9a123', { ...update, ...change });
+    assert.equal(result.status, 'conflict');
+  }
+  assert.equal(rows.length, changedFields.length);
 });
