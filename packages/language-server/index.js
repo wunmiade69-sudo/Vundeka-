@@ -3,6 +3,52 @@ import { fileURLToPath } from 'node:url';
 
 const KEYWORDS = ['app','page','component','function','async','await','const','let','if','else','for','in','while','break','continue','return','state','import','export','tool','agent'];
 
+const BUILTINS = ['text','heading','button','card','column','row','grid','input','form','each','set','increment','decrement','formatCurrency','slugify','clamp'];
+const DECLARATION = /^\s*(?:export\s+)?(?:(?:async)\s+)?(function|component|app|page|state)\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const isWordCharacter = value => typeof value === 'string' && /[A-Za-z0-9_]/.test(value);
+
+function symbols(document) {
+  return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
+    const match = DECLARATION.exec(line);
+    if (!match) return [];
+    const kind = match[1] === 'function' ? 12 : match[1] === 'component' ? 5 :
+      match[1] === 'app' ? 2 : match[1] === 'page' ? 3 : 13;
+    const start = line.indexOf(match[2]);
+    const range = {
+      start: { line: index, character: start },
+      end: { line: index, character: start + match[2].length }
+    };
+    return [{ name: match[2], kind, range, selectionRange: range, declaration: line.trim() }];
+  });
+}
+
+function wordAt(document, position) {
+  const line = document?.text.split(/\r\n|\r|\n/)[position?.line] || '';
+  const offset = Math.max(0, Math.min(line.length, position?.character || 0));
+  let start = offset, end = offset;
+  while (start > 0 && isWordCharacter(line[start - 1])) start -= 1;
+  while (end < line.length && isWordCharacter(line[end])) end += 1;
+  return start === end ? null : { word: line.slice(start, end), line, start, end };
+}
+
+function occurrences(document, word) {
+  return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
+    const locations = [];
+    let offset = 0;
+    while ((offset = line.indexOf(word, offset)) >= 0) {
+      const before = line[offset - 1], after = line[offset + word.length];
+      if (!isWordCharacter(before) && !isWordCharacter(after)) {
+        locations.push({
+          uri: document.uri,
+          range: { start: { line: index, character: offset }, end: { line: index, character: offset + word.length } }
+        });
+      }
+      offset += word.length;
+    }
+    return locations;
+  });
+}
+
 function fileName(uri) {
   try { const url = new URL(uri); return url.protocol === 'file:' ? fileURLToPath(url) : uri; }
   catch { return uri; }
@@ -31,7 +77,7 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     const params = message.params || {};
-    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.1' } }); return; }
+    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.1' } }); return; }
     if (message.method === 'initialized') return;
     if (message.method === 'shutdown') { shutdown = true; respond(message.id, null); return; }
     if (message.method === 'exit') { stop(); return; }
@@ -53,10 +99,43 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
       if (typeof uri === 'string') { documents.delete(uri); send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [] } }); }
       return;
     }
-    if (message.method === 'textDocument/completion' && hasId) { respond(message.id, { isIncomplete: false, items: KEYWORDS.map(label => ({ label, kind: 14, detail: 'Vundeka language keyword' })) }); return; }
+    if (message.method === 'textDocument/completion' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const declared = doc ? symbols(doc).map(item => ({ label: item.name, kind: item.kind, detail: item.declaration })) : [];
+      const items = [...KEYWORDS.map(label => ({ label, kind: 14, detail: 'Vundeka language keyword' })),
+        ...BUILTINS.map(label => ({ label, kind: 3, detail: 'Vundeka standard UI/runtime function' })), ...declared];
+      respond(message.id, { isIncomplete: false, items: [...new Map(items.map(item => [item.label, item])).values()] }); return;
+    }
+    if (message.method === 'textDocument/documentSymbol' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      respond(message.id, doc ? symbols(doc).map(({ declaration, ...item }) => item) : []); return;
+    }
+    if (message.method === 'textDocument/definition' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const word = doc && wordAt(doc, params.position)?.word;
+      const found = word && symbols(doc).find(item => item.name === word);
+      respond(message.id, found ? [{ uri: doc.uri, range: found.selectionRange }] : null); return;
+    }
+    if (message.method === 'textDocument/references' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const word = doc && wordAt(doc, params.position)?.word;
+      respond(message.id, word ? occurrences(doc, word) : []); return;
+    }
+    if (message.method === 'workspace/symbol' && hasId) {
+      const query = typeof params.query === 'string' ? params.query.toLowerCase() : '';
+      const items = [...documents.values()].flatMap(doc => symbols(doc).map(item => ({
+        name: item.name, kind: item.kind, location: { uri: doc.uri, range: item.selectionRange }
+      }))).filter(item => item.name.toLowerCase().includes(query));
+      respond(message.id, items); return;
+    }
     if (message.method === 'textDocument/hover' && hasId) {
-      const uri = params.textDocument?.uri, doc = documents.get(uri), line = doc?.text.split(/\r\n|\r|\n/)[params.position?.line] || '', character = params.position?.character || 0, word = /[A-Za-z_][A-Za-z0-9_]*$/.exec(line.slice(0, character))?.[0];
-      respond(message.id, word && KEYWORDS.includes(word) ? { contents: { kind: 'markdown', value: '**Vundeka keyword**: ' + word } } : null); return;
+      const uri = params.textDocument?.uri, doc = documents.get(uri);
+      const word = doc && wordAt(doc, params.position)?.word;
+      const found = word && symbols(doc).find(item => item.name === word);
+      const value = found
+        ? '**Vundeka declaration**\n\n' + found.declaration
+        : word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
+      respond(message.id, value ? { contents: { kind: 'markdown', value } } : null); return;
     }
     if (hasId) respond(message.id, null, { code: -32601, message: 'Method not found: ' + message.method });
   }
