@@ -114,7 +114,8 @@
       "type": "object",
       "required": [
         "keyId",
-        "builderId"
+        "builderId",
+        "envelope"
       ],
       "properties": {
         "keyId": {
@@ -124,6 +125,36 @@
         "builderId": {
           "type": "string",
           "minLength": 1
+        },
+        "envelope": {
+          "type": "object",
+          "required": [
+            "format",
+            "algorithm",
+            "keyId",
+            "attestation",
+            "signature"
+          ],
+          "properties": {
+            "format": {
+              "const": "vundeka.provenance.signature.v1"
+            },
+            "algorithm": {
+              "const": "ed25519"
+            },
+            "keyId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "attestation": {
+              "type": "object"
+            },
+            "signature": {
+              "type": "string",
+              "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
