@@ -5,6 +5,33 @@ const MAX_TYPE_DEPTH = 32;
 const MAX_ARRAY_ITEMS = 10000;
 const MAX_OBJECT_PROPERTIES = 256;
 
+const immutableDataCopy = (value, seen = new Set(), depth = 0) => {
+  if (depth > MAX_TYPE_DEPTH) throw new RangeError('Agent contract data exceeds maximum nesting depth.');
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    if (!isPlainDataArray(value) || seen.has(value)) throw new TypeError('Agent contract arrays must be dense and acyclic.');
+    seen.add(value);
+    const result = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      result.push(immutableDataCopy(descriptor.value, seen, depth + 1));
+    }
+    seen.delete(value);
+    return Object.freeze(result);
+  }
+  if (!isPlainDataRecord(value) || seen.has(value)) {
+    throw new TypeError('Agent contract objects must be plain, accessor-free and acyclic.');
+  }
+  seen.add(value);
+  const result = Object.create(null);
+  for (const key of Object.keys(value)) {
+    result[key] = immutableDataCopy(Object.getOwnPropertyDescriptor(value, key).value, seen, depth + 1);
+  }
+  seen.delete(value);
+  return Object.freeze(result);
+};
+
 const isSafeTypeDescriptor = (type, depth = 0) => {
   if (depth > MAX_TYPE_DEPTH) return false;
   if (typeof type === 'string') return ['string', 'number', 'boolean', 'null'].includes(type);
@@ -56,7 +83,7 @@ const normalizeValue = (value, type, depth = 0) => {
     return { valid: false };
   }
   if (type.kind === 'array') {
-    if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return { valid: false };
+    if (!isPlainDataArray(value) || value.length > MAX_ARRAY_ITEMS) return { valid: false };
     const result = [];
     for (let index = 0; index < value.length; index += 1) {
       const item = dataProperty(value, String(index));
@@ -68,8 +95,10 @@ const normalizeValue = (value, type, depth = 0) => {
     return { valid: true, value: result };
   }
   if (type.kind === 'object') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return { valid: false };
-    const entries = Object.entries(type.properties || {});
+    if (!isPlainDataRecord(value)) return { valid: false };
+    const properties = type.properties || {};
+    if (Object.keys(value).some(key => !Object.hasOwn(properties, key))) return { valid: false };
+    const entries = Object.entries(properties);
     if (entries.length > MAX_OBJECT_PROPERTIES) return { valid: false };
     const optional = new Set(type.optionalProperties || []);
     const normalized = Object.create(null);
@@ -126,27 +155,43 @@ const finish = (status, reason, trace, extra = {}) => Object.freeze({
  */
 export async function runAgentTurn(options) {
   const trace = [];
-  if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
-  const { agent, tools, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
-  if (!isPlainDataRecord(agent) || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
-      !isPlainDataArray(agent.tools) || !agent.tools.every(name => typeof name === 'string' && name.length > 0) ||
-      new Set(agent.tools).size !== agent.tools.length ||
-      !isPlainDataArray(agent.capabilities) || !agent.capabilities.every(name => typeof name === 'string' && name.length > 0) ||
-      !isPlainDataRecord(agent.limits) ||
-      !isSafeTypeDescriptor(agent.inputType) || !isSafeTypeDescriptor(agent.outputType) ||
-      !isPlainDataArray(tools) ||
-      tools.some(tool => !isPlainDataRecord(tool) || typeof tool.name !== 'string' ||
+  if (!isPlainDataRecord(options)) return finish('failed', 'invalid_request', trace);
+  const {
+    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
+    principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
+    principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
+    signal, onEvent
+  } = options;
+  if (!isPlainDataRecord(suppliedAgent) || typeof suppliedAgent.name !== 'string' || typeof suppliedAgent.model !== 'string' ||
+      !isPlainDataArray(suppliedAgent.tools) || !suppliedAgent.tools.every(name => typeof name === 'string' && name.length > 0) ||
+      new Set(suppliedAgent.tools).size !== suppliedAgent.tools.length ||
+      !isPlainDataArray(suppliedAgent.capabilities) || !suppliedAgent.capabilities.every(name => typeof name === 'string' && name.length > 0) ||
+      !isPlainDataRecord(suppliedAgent.limits) ||
+      !isSafeTypeDescriptor(suppliedAgent.inputType) || !isSafeTypeDescriptor(suppliedAgent.outputType) ||
+      !isPlainDataArray(suppliedTools) ||
+      suppliedTools.some(tool => !isPlainDataRecord(tool) || typeof tool.name !== 'string' ||
         !isPlainDataArray(tool.params) || !tool.params.every(name => typeof name === 'string' && name.length > 0) ||
         !isPlainDataRecord(tool.paramTypes) || !isSafeTypeDescriptor(tool.returnType) ||
         !isSafeTypeDescriptor({ kind: 'object', properties: tool.paramTypes, optionalProperties: [] }) ||
         !['read', 'write'].includes(tool.effect) || !['required', 'none'].includes(tool.approval) ||
         typeof tool.capability !== 'string' || typeof tool.host !== 'string') ||
-      new Set(tools.map(tool => tool.name)).size !== tools.length ||
-      !isPlainDataArray(hostGrants) || !isPlainDataArray(principalGrants) ||
-      !isPlainDataRecord(principal) ||
+      new Set(suppliedTools.map(tool => tool.name)).size !== suppliedTools.length ||
+      !isPlainDataArray(suppliedHostGrants) || !isPlainDataArray(suppliedPrincipalGrants) ||
+      !isPlainDataRecord(suppliedPrincipal) ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
       typeof resourceResolver !== 'function' || !bindingRegistry ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
+    return finish('failed', 'invalid_request', trace);
+  }
+  let agent, tools, input, principal, hostGrants, principalGrants;
+  try {
+    agent = immutableDataCopy(suppliedAgent);
+    tools = immutableDataCopy(suppliedTools);
+    input = immutableDataCopy(suppliedInput);
+    principal = immutableDataCopy(suppliedPrincipal);
+    hostGrants = immutableDataCopy(suppliedHostGrants);
+    principalGrants = immutableDataCopy(suppliedPrincipalGrants);
+  } catch {
     return finish('failed', 'invalid_request', trace);
   }
   if (agent.memory !== 'turn') return finish('failed', 'unsupported_memory_scope', trace);
@@ -163,8 +208,8 @@ export async function runAgentTurn(options) {
   const publicTools = [...toolByName.values()].map(tool => Object.freeze({
     name: tool.name,
     params: [...(tool.params || [])],
-    paramTypes: tool.paramTypes || {},
-    returnType: tool.returnType
+    paramTypes: immutableDataCopy(tool.paramTypes || {}),
+    returnType: immutableDataCopy(tool.returnType)
   }));
 
   const normalizedInput = normalizeValue(input, agent.inputType);
