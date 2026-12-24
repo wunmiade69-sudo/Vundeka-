@@ -148,7 +148,7 @@ test('rejects an approver from another tenant even with their own tenant approva
   const otherTenant = signPrincipalToken({
     iss: issuer, sub: 'reviewer-b', tenant: 'tenant-b', aud: audience,
     iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
-    jti: 'token-reviewer-b', scopes: ['agent:approve:tenant-b']
+    jti: 'token-reviewer-b', scopes: ['agent:approve:tenant-a', 'agent:approve:tenant-b']
   }, pair.privateKey);
   const result = await host.approve({ token: otherTenant, approvalId: pending.approvalId });
   assert.equal(result.reason, 'approval_scope_required');
