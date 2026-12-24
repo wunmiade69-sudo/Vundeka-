@@ -1,9 +1,9 @@
 {
   "name": "@vundeka/agent",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "type": "module",
   "private": true,
-  "description": "Vundeka agent capability authorization primitives",
+  "description": "Vundeka agent runtime, signed identity and capability authorization",
   "exports": {
     ".": "./index.js",
     "./policy": "./policy.js",
