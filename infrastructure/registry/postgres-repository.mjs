@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { canonicalizeProvenance } from './provenance.mjs';
 
 export class RegistryRepositoryConflict extends Error {
   constructor(message) {
@@ -8,7 +9,7 @@ export class RegistryRepositoryConflict extends Error {
   }
 }
 
-const sameJson = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const sameJson = (left, right) => canonicalizeProvenance(left) === canonicalizeProvenance(right);
 const mapUpload = row => row ? ({
   id: row.upload_id, namespace: row.namespace, packageName: row.package_name,
   version: row.version, manifest: row.manifest, artifactSize: Number(row.artifact_size),
@@ -61,7 +62,17 @@ export function createPostgresRegistryRepository({ pool } = {}) {
         return mapUpload(inserted.rows[0]);
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
-        if (error?.code === '23505') throw new RegistryRepositoryConflict('Package version is already reserved or published.');
+        if (error?.code === '23505') {
+          const retry = await pool.query(
+            'SELECT * FROM vundeka_registry_uploads WHERE publisher_id = $1 AND idempotency_key = $2',
+            [input.publisherId, input.idempotencyKey]
+          );
+          const row = retry.rows?.[0];
+          if (row && row.namespace === input.namespace && row.package_name === input.packageName &&
+              row.version === input.version && Number(row.artifact_size) === input.artifactSize &&
+              sameJson(row.manifest, input.manifest)) return mapUpload(row);
+          throw new RegistryRepositoryConflict('Package version is already reserved or published.');
+        }
         throw error;
       } finally {
         client.release();
