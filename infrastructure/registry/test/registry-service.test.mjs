@@ -79,7 +79,7 @@ test('publisher reservation requires exact scope, manifest coordinates and idemp
   const reserved = await service.reservePublish(request);
   assert.equal(reserved.id, 'upload-123');
   await assert.rejects(() => service.reservePublish({ ...request, token: 'invalid-token' }),
-    error => error instanceof RegistryServiceError && error.status === 403);
+    error => error instanceof RegistryServiceError && error.status === 401);
   await assert.rejects(() => service.reservePublish({
     ...request, manifest: { name: '@other/ui', version: '1.2.3', exports: { '.': './index.vdk' } }
   }), /match the reserved package coordinate/);
