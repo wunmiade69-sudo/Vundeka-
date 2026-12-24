@@ -145,7 +145,7 @@ export function createRegistryService(ports) {
       if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
       if (reservation.status === 'published') return reservation.result;
       if (reservation.status !== 'reserved' && reservation.status !== 'validating') fail(409, 'upload_not_completable', 'Upload is not in a completable state.');
-      const bytes = assertBytes(artifact, maxArtifactBytes);
+      const bytes = new Uint8Array(assertBytes(artifact, maxArtifactBytes));
       if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
       const digest = sha256(bytes);
       const subject = { name: '@' + reservation.namespace + '/' + reservation.packageName, version: reservation.version, sha256: digest };
@@ -197,7 +197,7 @@ export function createRegistryService(ports) {
           sha256(bytes) !== digest) {
         fail(502, 'artifact_integrity_failure', 'Stored artifact failed digest or size verification.');
       }
-      return Object.freeze({ bytes, metadata });
+      return Object.freeze({ bytes: new Uint8Array(bytes), metadata: Object.freeze({ ...metadata }) });
     },
 
     async getVersion({ namespace, packageName, version }) {
