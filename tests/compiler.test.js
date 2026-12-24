@@ -1425,3 +1425,61 @@ app IncompleteNestedReturns { page Home { text("x") } }`);
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
 });
+
+
+test('typed functions require typed parameters and statically verifiable return expressions', () => {
+  const untyped = compile([
+    'import UI from "vundeka/ui"',
+    'function unsafe(value): number {',
+    '  return value',
+    '}',
+    'app UnsafeTypedFunction { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(untyped.success, false);
+  assert.ok(untyped.diagnostics.some(item => /requires an explicit supported type annotation/.test(item.message)));
+  assert.ok(untyped.diagnostics.some(item => /no statically verifiable type/.test(item.message)));
+});
+
+test('typed function if and while conditions must have a known boolean type', () => {
+  const numericIf = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(value: number): number {',
+    '  if value {',
+    '    return 1',
+    '  } else {',
+    '    return 0',
+    '  }',
+    '}',
+    'app NumericIf { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(numericIf.success, false);
+  assert.ok(numericIf.diagnostics.some(item => /if condition must be boolean/.test(item.message)));
+
+  const unknownWhile = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(flag): number {',
+    '  while flag {',
+    '    return 1',
+    '  }',
+    '  return 0',
+    '}',
+    'app UnknownWhile { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(unknownWhile.success, false);
+  assert.ok(unknownWhile.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+});
+
+test('typed boolean conditions accept comparisons and logical expressions', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'function classify(value: number, enabled: boolean): number {',
+    '  if value > 0 && enabled {',
+    '    return 1',
+    '  } else {',
+    '    return 0',
+    '  }',
+    '}',
+    'app BooleanConditions { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
