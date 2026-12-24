@@ -71,7 +71,9 @@ function validateManifest(manifest) {
     fail(422, 'invalid_manifest', 'Manifest must declare between 1 and 64 source exports.');
   }
   for (const [key, target] of Object.entries(manifest.exports)) {
+    const keySegments = key === '.' ? [] : key.slice(2).split('/');
     if (!/^(?:\.|\.\/[a-z0-9][a-z0-9._/-]*)$/.test(key) ||
+        keySegments.some(part => part === '' || part === '.' || part === '..') ||
         typeof target !== 'string' || target.startsWith('/') || target.includes('\\') ||
         target.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.') ||
         !/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.(?:vdk|paxi)$/.test(target)) {
