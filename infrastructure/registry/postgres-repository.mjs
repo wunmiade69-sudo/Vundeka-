@@ -215,7 +215,7 @@ export function createPostgresRegistryRepository({ pool } = {}) {
         'SELECT metadata FROM (' +
         'SELECT DISTINCT ON (namespace, package_name) namespace, package_name, published_at, metadata ' +
         'FROM vundeka_registry_versions ' +
-        "WHERE (namespace || '/' || package_name) ILIKE '%' || $1 || '%' " +
+        "WHERE metadata->>'status' <> 'yanked' AND (namespace || '/' || package_name) ILIKE '%' || $1 || '%' " +
         'ORDER BY namespace, package_name, published_at DESC' +
         ') AS latest_packages ORDER BY published_at DESC, namespace, package_name LIMIT $2 OFFSET $3',
         [query, limit + 1, offset]
