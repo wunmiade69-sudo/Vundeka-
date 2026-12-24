@@ -18,9 +18,10 @@ test('exposes only explicitly granted capabilities on mobile and desktop targets
   assert.deepEqual(host.capabilities, ['device.camera']);
   assert.equal(host.hasCapability('device.camera'), true);
   assert.equal(host.hasCapability('device.location'), false);
-  assert.deepEqual(await host.invoke('device.camera', { quality: 'high' }), {
-    captured: true, quality: 'high'
-  });
+  const cameraResult = await host.invoke('device.camera', { quality: 'high' });
+  assert.equal(cameraResult.captured, true);
+  assert.equal(cameraResult.quality, 'high');
+  assert.equal(Object.getPrototypeOf(cameraResult), null);
   assert.equal(invoked, 1);
   await assert.rejects(() => host.invoke('device.location'), /not granted/);
 });
