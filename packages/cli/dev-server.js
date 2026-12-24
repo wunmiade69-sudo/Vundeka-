@@ -82,18 +82,47 @@ const initialUrl = new URL(applicationUrl);
 initialUrl.searchParams.set('__vundeka', '1');
 const initialModule = await import(initialUrl.href);
 
+let appliedVersion = 1;
+let updateQueue = Promise.resolve();
 globalThis.__VUNDEKA_HMR_APP__ = {
   current: initialModule,
-  async update(version) {
-    const previous = this.current;
-    if (!previous || typeof previous.__paxiDispose !== 'function') {
-      location.reload();
-      return;
-    }
-    previous.__paxiDispose();
-    const updateUrl = new URL(applicationUrl);
-    updateUrl.searchParams.set('__vundeka', String(version));
-    this.current = await import(updateUrl.href);
+  update(version, details = {}) {
+    // Serialize replacements so rapid edits cannot dispose a newer module
+    // or allow an older import to overwrite the latest successful build.
+    updateQueue = updateQueue.catch(() => {}).then(async () => {
+      const nextVersion = Number(version);
+      if (!Number.isSafeInteger(nextVersion) || nextVersion <= appliedVersion) return;
+      if (details.graphVersion !== undefined && Number(details.graphVersion) !== nextVersion) {
+        location.reload();
+        return;
+      }
+      if (details.changedModules !== undefined &&
+          (!Array.isArray(details.changedModules) ||
+           !details.changedModules.every(path => typeof path === 'string'))) {
+        location.reload();
+        return;
+      }
+      const previous = this.current;
+      if (!previous || typeof previous.__paxiDispose !== 'function') {
+        location.reload();
+        return;
+      }
+      try {
+        previous.__paxiDispose();
+        const updateUrl = new URL(applicationUrl);
+        updateUrl.searchParams.set('__vundeka', String(nextVersion));
+        const replacement = await import(updateUrl.href);
+        if (!replacement || typeof replacement !== 'object') throw new Error('Invalid HMR replacement module.');
+        this.current = replacement;
+        appliedVersion = nextVersion;
+      } catch (error) {
+        // A failed replacement leaves the old app disposed; recover through a
+        // full navigation instead of continuing in a partially updated state.
+        location.reload();
+        throw error;
+      }
+    });
+    return updateQueue;
   }
 };
 `;

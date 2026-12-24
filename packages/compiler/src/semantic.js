@@ -87,6 +87,22 @@ const narrowType = (sourceType, guardType, keepMatching) => {
   if (narrowed.length === 0) return 'never';
   return unionType(narrowed);
 };
+
+const inferBinaryOperatorType = (operator, left, right) => {
+  if (!left || !right) return null;
+  if (operator === '&&' || operator === '||') {
+    return left === 'boolean' && right === 'boolean' ? 'boolean' : null;
+  }
+  if (operator === '==' || operator === '!=') {
+    return isTypeAssignable(left, right) || isTypeAssignable(right, left) ? 'boolean' : null;
+  }
+  if (['<', '<=', '>', '>='].includes(operator)) {
+    return left === right && (left === 'number' || left === 'string') ? 'boolean' : null;
+  }
+  if (operator === '+' && left === 'string' && right === 'string') return 'string';
+  if (['+', '-', '*', '/', '%'].includes(operator) && left === 'number' && right === 'number') return 'number';
+  return null;
+};
 const inferLiteralType = (value, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
@@ -132,6 +148,17 @@ export function analyze(program) {
   const diagnostics = [];
   const add = (message, node, code = 'PAXI2xxx') => diagnostics.push(createCompilerDiagnostic({
     severity: 'error',
+    code,
+    message,
+    line: node?.line ?? 1,
+    column: node?.column ?? 1,
+    file: node?.sourceFile,
+    sourceText: node?.sourceText,
+    startOffset: node?.startOffset,
+    endOffset: node?.endOffset
+  }));
+  const addWarning = (message, node, code) => diagnostics.push(createCompilerDiagnostic({
+    severity: 'warning',
     code,
     message,
     line: node?.line ?? 1,
@@ -221,6 +248,13 @@ export function analyze(program) {
     if (fn.returnType && !isValidDeclaredType(fn.returnType)) {
       add(`Unsupported return type "${describeDeclaredType(fn.returnType)}" for function "${fn.name}". Supported types are string, number, boolean and nested object records.`, fn, 'VDKC0008');
     }
+    if (fn.returnType) {
+      for (const parameter of fn.params) {
+        if (!isValidDeclaredType(fn.paramTypes?.[parameter])) {
+          add(`Parameter "${parameter}" in typed function "${fn.name}" requires an explicit supported type annotation.`, fn, 'VDKC0008');
+        }
+      }
+    }
     functionDefinitions.set(fn.name, fn);
   }
   for (const constant of program.constants || []) {
@@ -307,20 +341,7 @@ export function analyze(program) {
       return constant ? valueType(constant.value) : null;
     }
     if (isCall(value)) return callSignature(value)?.returns || null;
-    if (isBinary(value)) {
-      const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
-      const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
-      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
-      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
-      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
-      return null;
-    }
-    if (isUnary(value)) {
-      const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
-      if (value.operator === '!' && argument === 'boolean') return 'boolean';
-      if (value.operator === '-' && argument === 'number') return 'number';
-      return null;
-    }
+    if (isBinary(value) || isUnary(value)) return inferTypeDescriptor(value);
     return null;
   };
   const memberRootBinding = value => {
@@ -365,13 +386,16 @@ export function analyze(program) {
       if (value.length === 0) return { kind: 'array', elementType: 'never' };
       const elements = value.map(item => inferTypeDescriptor(item, localTypes, depth + 1));
       if (elements.some(item => !item)) return null;
-      return { kind: 'array', elementType: unionType(elements) };
+      const elementType = unionType(elements);
+      if (!elementType) return null;
+      return { kind: 'array', elementType };
     }
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
         const inferred = inferTypeDescriptor(item, localTypes, depth + 1);
-        if (inferred) properties[key] = inferred;
+        if (!inferred) return null;
+        properties[key] = inferred;
       }
       return { kind: 'object', properties, optionalProperties: [] };
     }
@@ -379,10 +403,7 @@ export function analyze(program) {
     if (isBinary(value)) {
       const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
       const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
-      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
-      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
-      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
-      return null;
+      return inferBinaryOperatorType(value.operator, left, right);
     }
     if (isUnary(value)) {
       const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
@@ -604,17 +625,26 @@ export function analyze(program) {
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} return expression`, locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
-        if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
+        if (fn.returnType && !actual) {
+          add(`The return expression in typed function "${fn.name}" has no statically verifiable type.`, statement, 'VDKC0008');
+        } else if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
           add(`Return value in function "${fn.name}" expects ${describeDeclaredType(fn.returnType)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
       } else if (statement.type === 'IfStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
+        const conditionType = inferTypeDescriptor(statement.condition, scope);
+        if (conditionType && conditionType !== 'boolean') {
+          add(`An if condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        } else if (!conditionType && fn.returnType) {
+          add('A typed function if condition must have a statically known boolean type.', statement, 'VDKC0008');
+        }
         checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals), loopDepth);
         checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals), loopDepth);
       } else if (statement.type === 'WhileStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} while condition`, locals, scope);
         const conditionType = inferTypeDescriptor(statement.condition, scope);
         if (conditionType && conditionType !== 'boolean') add(`A while condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        else if (!conditionType && fn.returnType) add('A typed function while condition must have a statically known boolean type.', statement, 'VDKC0008');
         checkFunctionStatements(fn, statement.body, new Map(scope), new Set(mutableLocals), loopDepth + 1);
       } else if (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement') {
         if (loopDepth === 0) add(`${statement.type === 'BreakStatement' ? 'break' : 'continue'} is only valid inside a loop.`, statement, 'PAXI2092');
@@ -627,16 +657,45 @@ export function analyze(program) {
     checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
   }
 
-  const statementsAlwaysReturn = statements => (statements || []).some(statement => {
-    if (statement.type === 'ReturnStatement') return true;
-    if (statement.type === 'IfStatement') {
-      return Array.isArray(statement.alternate) && statement.alternate.length > 0 &&
-        statementsAlwaysReturn(statement.consequent) && statementsAlwaysReturn(statement.alternate);
+  // A conservative, structured control-flow pass. Loops are deliberately
+  // considered capable of executing zero times; break/continue only terminate
+  // the current loop body, never prove that the function returns.
+  const analyzeControlFlow = (statements, loopDepth = 0) => {
+    let canFallThrough = true;
+    const unreachable = [];
+    for (const statement of statements || []) {
+      if (!canFallThrough) {
+        unreachable.push(statement);
+        continue;
+      }
+      if (statement.type === 'ReturnStatement') {
+        canFallThrough = false;
+      } else if (statement.type === 'IfStatement') {
+        const consequent = analyzeControlFlow(statement.consequent, loopDepth);
+        const hasAlternate = Array.isArray(statement.alternate) && statement.alternate.length > 0;
+        const alternate = hasAlternate
+          ? analyzeControlFlow(statement.alternate, loopDepth)
+          : { canFallThrough: true, unreachable: [] };
+        unreachable.push(...consequent.unreachable, ...alternate.unreachable);
+        canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
+      } else if (statement.type === 'ForEachStatement' || statement.type === 'WhileStatement') {
+        const body = analyzeControlFlow(statement.body, loopDepth + 1);
+        unreachable.push(...body.unreachable);
+        // The loop may execute zero times, so it cannot prove a function return.
+      } else if (loopDepth > 0 &&
+          (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement')) {
+        canFallThrough = false;
+      }
     }
-    return false;
-  });
+    return { canFallThrough, unreachable };
+  };
+
   for (const fn of program.functions || []) {
-    if (fn.returnType && !statementsAlwaysReturn(fn.body || [])) {
+    const flow = analyzeControlFlow(fn.body || []);
+    for (const statement of flow.unreachable) {
+      addWarning('Unreachable statement after a guaranteed return or loop-control transfer.', statement, 'PAXI2094');
+    }
+    if (fn.returnType && flow.canFallThrough) {
       add(`Function "${fn.name}" does not return a value on every control-flow path.`, fn, 'PAXI2093');
     }
   }
@@ -713,10 +772,19 @@ export function analyze(program) {
         }
       } else {
         checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
-        if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
+        const stateCondition = isReference(node.condition) ? states.get(node.condition.name) : null;
+        const stateConditionType = stateCondition
+          ? (stateCondition.annotation || inferLiteralType(stateCondition.initial))
+          : null;
+        const conditionType = inferTypeDescriptor(node.condition, localTypes) || stateConditionType;
+        if (conditionType && conditionType !== 'boolean' &&
+            isReference(node.condition) && states.has(node.condition.name)) {
           add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+        } else if (conditionType && conditionType !== 'boolean') {
+          add(`if condition must be boolean; received ${describeDeclaredType(conditionType)}`, node, 'PAXI2064');
+        } else if (!conditionType && typeof node.condition !== 'boolean') {
+          add('if condition must have a statically verifiable boolean type', node, 'PAXI2064');
         }
-        if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
       }
       node.consequent.forEach(child => visit(child, locals, localTypes));
       node.alternate.forEach(child => visit(child, locals, localTypes));

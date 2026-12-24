@@ -6,11 +6,11 @@
 > **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
 
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.15: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.16: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
-## Compiler source milestone — 0.10.3-alpha.15
+## Compiler source milestone — 0.10.3-alpha.16
 
-Typed functions now require a return value on every statically provable control-flow path. Conditional branches are analyzed conservatively, and loops are not assumed to execute. See [Typed Function Returns](docs/FUNCTION-RETURNS-0.10.3-alpha.15.md).
+Typed functions now require a return value on every statically provable control-flow path. Conditional branches are analyzed conservatively, and loops are not assumed to execute. See [Typed Function Returns](docs/FUNCTION-RETURNS-0.10.3-alpha.16.md).
 
 ## Compiler source milestone — 0.10.3-alpha.14
 
@@ -550,3 +550,28 @@ The `@vundeka/agent` package also provides a closure-backed host tool-binding re
 ## Agent runtime milestone — bounded turn execution alpha 1
 
 The `@vundeka/agent` package now includes a provider-neutral `runAgentTurn()` execution loop with typed input/tool/output normalization, per-call capability authorization, trusted host binding resolution, step/time/output limits, cancellation and redacted trace events. It supports turn-scoped memory only. Write tools stop at approval-required; persistent memory, provider implementations and a process sandbox remain unimplemented. See [Bounded Agent Runtime](docs/AGENT-BOUNDED-RUNTIME-ALPHA-1.md).
+
+
+## Developer tooling — alpha 16
+
+The CLI exposes `node packages/cli/index.mjs language-server` for initial LSP diagnostics, keyword completion and hover. Production bundles emit external JavaScript source maps. These maps do not yet compose generated code back to every original `.vdk` source span; see [Editor Tooling](docs/EDITOR-TOOLING-0.10.3-alpha.16.md).
+
+
+
+## Platform hardening continuation — registry and agent authority
+
+The registry infrastructure now includes a provenance-enforced service layer: exact package-scoped publisher authorization, idempotent reservations, archive path validation, independently computed artifact digests, mandatory Ed25519 provenance verification, immutable content-addressed storage, retry-safe completion and verified downloads. See [Registry Service Security](infrastructure/registry/SECURITY.md). The service is adapter-driven and is not yet a deployed HTTP registry.
+
+The agent package now includes a trusted host boundary that verifies short-lived Ed25519 principal tokens, loads grants from authoritative stores, persists write approvals, prevents self/cross-tenant approval, and permits one-time execution only when the exact action fingerprint matches and current grants still authorize it. The production approval store must provide transactional single-use consumption; see [Agent Bounded Runtime](docs/AGENT-BOUNDED-RUNTIME-ALPHA-1.md).
+
+The static checker now rejects ill-typed logical/comparison operands and object literals with unknown property types instead of inferring unsafe partial types.
+
+
+## Native targets and editor tooling
+
+A shared Vundeka application now lives in `platforms/shared` and is compiled as the input for both native shells. `platforms/mobile` provides Capacitor Android/iOS packaging and explicitly injected camera/local-notification adapters; `platforms/desktop` provides a Tauri Windows/macOS/Linux shell with a minimal app-info command and default-deny native permissions. The compiler CI builds the shared Vundeka app. Native SDK builds, signed release artifacts and physical-device/emulator verification remain required before publishing mobile or desktop binaries.
+
+The Language Server now supports built-in and open-document declaration completion, document symbols, same-file definition/reference navigation and open-workspace symbol search. It remains document-local for compilation and does not yet provide cross-file semantic navigation, rename, full type hovers or debugger support. External JavaScript source maps are emitted, but complete original `.vdk` instruction-to-source mappings remain outstanding.
+
+
+The registry hardening work now also includes a Fetch-compatible `/v1` API handler, trusted edge rate limiting, safe SQL migration loading, a transactional PostgreSQL metadata repository, immutable version-row triggers, expiring reservations, S3-compatible encrypted content-addressed storage and a digest-pinned isolated OCI archive validator. The API is still an alpha assembly layer: production identity-provider wiring, real PostgreSQL/Redis/S3 concurrency and failover tests, KMS/HSM key lifecycle and deployment operations are not yet complete.

@@ -3,18 +3,162 @@
   "$id": "https://vundeka.invalid/schemas/registry/package-version.schema.json",
   "title": "Vundeka Registry Package Version",
   "type": "object",
-  "required": ["name", "version", "format", "type", "exports", "artifact", "status", "publishedAt"],
+  "required": [
+    "name",
+    "version",
+    "format",
+    "type",
+    "exports",
+    "artifact",
+    "status",
+    "publishedAt",
+    "provenance",
+    "publisher"
+  ],
   "properties": {
-    "name": {"type": "string", "pattern": "^@[a-z][a-z0-9-]{0,38}/[a-z][a-z0-9-]{0,38}$"},
-    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"},
-    "format": {"const": 1},
-    "type": {"const": "source"},
-    "exports": {"type": "object", "minProperties": 1, "additionalProperties": false, "patternProperties": {"^(\\.|\\./[a-z0-9][a-z0-9._/-]*)$": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+\\.(vdk|paxi)$"}}},
-    "artifact": {"type": "object", "required": ["mediaType", "size", "sha256", "integrity"], "properties": {"mediaType": {"const": "application/vnd.vundeka.source-package+tar"}, "size": {"type": "integer", "minimum": 1, "maximum": 52428800}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "integrity": {"type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$"}}, "additionalProperties": false},
-    "status": {"enum": ["available", "deprecated", "yanked"]},
-    "publishedAt": {"type": "string", "format": "date-time"},
-    "publisher": {"type": "object", "required": ["id", "namespace"], "properties": {"id": {"type": "string", "minLength": 1}, "namespace": {"type": "string", "minLength": 1}}, "additionalProperties": false},
-    "compatibility": {"type": "object", "properties": {"vundeka": {"type": "string"}, "compiler": {"type": "string"}}, "additionalProperties": false}
+    "name": {
+      "type": "string",
+      "pattern": "^@[a-z][a-z0-9-]{0,38}/[a-z][a-z0-9-]{0,38}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "format": {
+      "const": 1
+    },
+    "type": {
+      "const": "source"
+    },
+    "exports": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(\\.|\\./[a-z0-9][a-z0-9._/-]*)$": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+\\.(vdk|paxi)$"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": [
+        "mediaType",
+        "size",
+        "sha256",
+        "integrity"
+      ],
+      "properties": {
+        "mediaType": {
+          "const": "application/vnd.vundeka.source-package+tar"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 52428800
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "integrity": {
+          "type": "string",
+          "pattern": "^sha256-[A-Za-z0-9+/]{43}=$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "status": {
+      "enum": [
+        "available",
+        "deprecated",
+        "yanked"
+      ]
+    },
+    "publishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "publisher": {
+      "type": "object",
+      "required": [
+        "id",
+        "namespace"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "vundeka": {
+          "type": "string"
+        },
+        "compiler": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "keyId",
+        "builderId",
+        "envelope"
+      ],
+      "properties": {
+        "keyId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "builderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "envelope": {
+          "type": "object",
+          "required": [
+            "format",
+            "algorithm",
+            "keyId",
+            "attestation",
+            "signature"
+          ],
+          "properties": {
+            "format": {
+              "const": "vundeka.provenance.signature.v1"
+            },
+            "algorithm": {
+              "const": "ed25519"
+            },
+            "keyId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "attestation": {
+              "type": "object"
+            },
+            "signature": {
+              "type": "string",
+              "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

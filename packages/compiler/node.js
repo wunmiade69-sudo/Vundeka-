@@ -196,7 +196,7 @@ async function resolveStandardModule(specifier, declaration, runtimeBase, packag
 
 
 
-const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.2-alpha.4';
+const INCREMENTAL_PARSER_CACHE_VERSION = '0.10.3-alpha.16';
 const INCREMENTAL_PARSER_CACHE_SCHEMA = 1;
 const MAX_PARSER_CACHE_ENTRY_BYTES = 8 * 1024 * 1024;
 const MAX_PROGRAM_CACHE_ENTRY_BYTES = 32 * 1024 * 1024;

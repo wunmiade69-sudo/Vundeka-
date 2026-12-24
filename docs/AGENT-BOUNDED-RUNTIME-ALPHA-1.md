@@ -46,3 +46,16 @@ Run:
 ```bash
 node --test tests/agent-runtime.test.js
 ```
+
+## Trusted identity and one-time approval host
+
+`packages/agent/authority.js` adds a server-side host boundary around `runAgentTurn()`:
+- Principal identity is accepted only from short-lived Ed25519 tokens verified against independently provisioned issuer keys and an exact API audience.
+- The host loads agent declarations and host/principal grants from trusted stores; callers cannot submit their own principal or grant arrays through this API.
+- Agent execution requires the exact `agent:run:<agentId>` scope.
+- Write-tool requests create durable pending approval records containing the exact resource and a SHA-256 fingerprint of the normalized arguments.
+- A different principal in the same tenant with `agent:approve:<tenantId>` may approve the request. Self-approval and cross-tenant approval are rejected.
+- Execution must be retried through the trusted host with the approval ID. The approval-store adapter must atomically consume a still-valid approval only when the subject, tenant, agent, tool, capability, resource and argument fingerprint all match. The runtime re-evaluates current grants before dispatch.
+
+The package now includes `createPostgresApprovalStore()` and `packages/agent/sql/0001_agent_approvals.sql`. The adapter uses conditional SQL state transitions for pending → approved → consumed, checks expiry and exact action identity/digest, and makes concurrent/replayed consumption fail closed. Apply the SQL migration to the trusted application database and use a dedicated least-privilege database role. The approval store is a security-critical persistence adapter: `consumeApproved()` must retain its atomic single-use guarantee. The process-local Map in tests is not a production substitute. The token signing key belongs in an identity provider or KMS/HSM, never in the Vundeka runtime or browser. Session/user memory remains unsupported by the bounded runtime.
+

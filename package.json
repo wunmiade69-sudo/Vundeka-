@@ -1,11 +1,11 @@
 {
   "name": "vundeka-compiler-source",
-  "version": "0.10.3-alpha.15",
+  "version": "0.10.3-alpha.16",
   "private": true,
   "type": "module",
   "description": "Directly editable Vundeka compiler, project compiler and CLI source.",
   "scripts": {
-    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js tests/diagnostics-integration.test.js tests/build.test.js tests/resource-limits.test.js tests/isolation.test.js tests/dev-server.test.js tests/hmr-codegen.test.js tests/incremental-compiler.test.js tests/agent-policy.test.js tests/agent-bindings.test.js tests/agent-runtime.test.js",
+    "test": "node --test tests/compiler.test.js tests/modules.test.js tests/packages.test.js tests/core.test.js tests/config.test.js tests/diagnostics-integration.test.js tests/build.test.js tests/resource-limits.test.js tests/isolation.test.js tests/dev-server.test.js tests/hmr-codegen.test.js tests/incremental-compiler.test.js tests/agent-policy.test.js tests/agent-bindings.test.js tests/agent-runtime.test.js packages/platform/test/host.test.js packages/language-server/test/server.test.js infrastructure/registry/test/provenance.test.mjs tests/agent-authority.test.js infrastructure/registry/test/registry-service.test.mjs tests/agent-approval-store.test.js tests/platform-targets.test.js infrastructure/registry/test/postgres-repository.test.mjs infrastructure/registry/test/http-handler.test.mjs infrastructure/registry/test/oci-validator.test.mjs",
     "test:compiler": "node --test tests/compiler.test.js tests/modules.test.js tests/diagnostics-integration.test.js",
     "vundeka": "node packages/cli/index.mjs",
     "vundeka:check:modules": "node packages/cli/index.mjs check examples/module-demo/main.vdk",

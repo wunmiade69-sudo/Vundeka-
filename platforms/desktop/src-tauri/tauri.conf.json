@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Vundeka",
+  "version": "0.1.0",
+  "identifier": "dev.vundeka.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../../shared/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Vundeka",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 520
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all"
+  }
+}

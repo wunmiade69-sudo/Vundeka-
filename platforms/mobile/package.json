@@ -1,0 +1,23 @@
+{
+  "name": "@vundeka/mobile-shell",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "npm run build:web && cap sync",
+    "open:android": "cap open android",
+    "open:ios": "cap open ios",
+    "add:android": "cap add android",
+    "add:ios": "cap add ios",
+    "build:web": "cd ../shared && node ../../packages/cli/index.mjs build",
+    "build:android": "npm run sync && cd android && ./gradlew assembleDebug",
+    "build:ios": "npm run sync && cd ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/camera": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0"
+  }
+}

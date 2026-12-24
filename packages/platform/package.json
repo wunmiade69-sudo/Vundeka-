@@ -1,0 +1,17 @@
+{
+  "name": "@vundeka/platform",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Capability-scoped host adapters for Vundeka web, mobile and desktop targets",
+  "exports": {
+    ".": "./index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

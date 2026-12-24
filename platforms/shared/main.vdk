@@ -1,0 +1,18 @@
+import UI from "vundeka/ui"
+
+app VundekaNativeShell {
+  state status = "Ready to build with Vundeka"
+  page Home("/") {
+    column {
+      heading("Vundeka", level: 1)
+      text("One Vundeka application, packaged for mobile and desktop.")
+      card {
+        heading("Native target preview", level: 2)
+        text(status)
+        button("Check native shell", variant: "primary") {
+          onClick { set(status, "The Vundeka application is running inside its native host.") }
+        }
+      }
+    }
+  }
+}

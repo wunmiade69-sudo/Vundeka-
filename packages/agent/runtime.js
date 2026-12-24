@@ -1,9 +1,58 @@
-import { authorizeToolCall } from './policy.js';
+import { createHash } from 'node:crypto';
+import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { resolveToolBinding } from './bindings.js';
 
 const MAX_TYPE_DEPTH = 32;
 const MAX_ARRAY_ITEMS = 10000;
 const MAX_OBJECT_PROPERTIES = 256;
+
+const immutableDataCopy = (value, seen = new Set(), depth = 0) => {
+  if (depth > MAX_TYPE_DEPTH) throw new RangeError('Agent contract data exceeds maximum nesting depth.');
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    if (!isPlainDataArray(value) || seen.has(value)) throw new TypeError('Agent contract arrays must be dense and acyclic.');
+    seen.add(value);
+    const result = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      result.push(immutableDataCopy(descriptor.value, seen, depth + 1));
+    }
+    seen.delete(value);
+    return Object.freeze(result);
+  }
+  if (!isPlainDataRecord(value) || seen.has(value)) {
+    throw new TypeError('Agent contract objects must be plain, accessor-free and acyclic.');
+  }
+  seen.add(value);
+  const result = Object.create(null);
+  for (const key of Object.keys(value)) {
+    result[key] = immutableDataCopy(Object.getOwnPropertyDescriptor(value, key).value, seen, depth + 1);
+  }
+  seen.delete(value);
+  return Object.freeze(result);
+};
+
+const isSafeTypeDescriptor = (type, depth = 0) => {
+  if (depth > MAX_TYPE_DEPTH) return false;
+  if (typeof type === 'string') return ['string', 'number', 'boolean', 'null'].includes(type);
+  if (!isPlainDataRecord(type)) return false;
+  if (type.kind === 'union') {
+    return isPlainDataArray(type.types) && type.types.length >= 2 &&
+      type.types.length <= 32 && type.types.every(item => isSafeTypeDescriptor(item, depth + 1));
+  }
+  if (type.kind === 'array') return isSafeTypeDescriptor(type.elementType, depth + 1);
+  if (type.kind === 'object') {
+    if (!isPlainDataRecord(type.properties) ||
+        Object.keys(type.properties).length > MAX_OBJECT_PROPERTIES ||
+        (type.optionalProperties !== undefined && !isPlainDataArray(type.optionalProperties))) return false;
+    const optional = type.optionalProperties || [];
+    return optional.every(key => typeof key === 'string' && Object.hasOwn(type.properties, key)) &&
+      new Set(optional).size === optional.length &&
+      Object.values(type.properties).every(item => isSafeTypeDescriptor(item, depth + 1));
+  }
+  return false;
+};
 
 const dataProperty = (value, key) => {
   if (!value || typeof value !== 'object') return { found: false };
@@ -35,7 +84,7 @@ const normalizeValue = (value, type, depth = 0) => {
     return { valid: false };
   }
   if (type.kind === 'array') {
-    if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return { valid: false };
+    if (!isPlainDataArray(value) || value.length > MAX_ARRAY_ITEMS) return { valid: false };
     const result = [];
     for (let index = 0; index < value.length; index += 1) {
       const item = dataProperty(value, String(index));
@@ -47,8 +96,10 @@ const normalizeValue = (value, type, depth = 0) => {
     return { valid: true, value: result };
   }
   if (type.kind === 'object') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return { valid: false };
-    const entries = Object.entries(type.properties || {});
+    if (!isPlainDataRecord(value)) return { valid: false };
+    const properties = type.properties || {};
+    if (Object.keys(value).some(key => !Object.hasOwn(properties, key))) return { valid: false };
+    const entries = Object.entries(properties);
     if (entries.length > MAX_OBJECT_PROPERTIES) return { valid: false };
     const optional = new Set(type.optionalProperties || []);
     const normalized = Object.create(null);
@@ -105,20 +156,45 @@ const finish = (status, reason, trace, extra = {}) => Object.freeze({
  */
 export async function runAgentTurn(options) {
   const trace = [];
-  if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
-  const { agent, tools, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
-  if (!agent || typeof agent !== 'object' || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
-      !Array.isArray(agent.tools) || !agent.tools.every(name => typeof name === 'string') ||
-      new Set(agent.tools).size !== agent.tools.length ||
-      !Array.isArray(agent.capabilities) || !Array.isArray(tools) ||
-      tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
-        !Array.isArray(tool.params) || !tool.paramTypes || typeof tool.paramTypes !== 'object') ||
-      new Set(tools.map(tool => tool.name)).size !== tools.length ||
-      !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
-      !principal || typeof principal !== 'object' ||
+  if (!isPlainDataRecord(options)) return finish('failed', 'invalid_request', trace);
+  const {
+    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
+    principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
+    principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
+    signal, onEvent, approvalId, approvalResolver
+  } = options;
+  if (!isPlainDataRecord(suppliedAgent) || typeof suppliedAgent.name !== 'string' || typeof suppliedAgent.model !== 'string' ||
+      !isPlainDataArray(suppliedAgent.tools) || !suppliedAgent.tools.every(name => typeof name === 'string' && name.length > 0) ||
+      new Set(suppliedAgent.tools).size !== suppliedAgent.tools.length ||
+      !isPlainDataArray(suppliedAgent.capabilities) || !suppliedAgent.capabilities.every(name => typeof name === 'string' && name.length > 0) ||
+      !isPlainDataRecord(suppliedAgent.limits) ||
+      !isSafeTypeDescriptor(suppliedAgent.inputType) || !isSafeTypeDescriptor(suppliedAgent.outputType) ||
+      !isPlainDataArray(suppliedTools) ||
+      suppliedTools.some(tool => !isPlainDataRecord(tool) || typeof tool.name !== 'string' ||
+        !isPlainDataArray(tool.params) || !tool.params.every(name => typeof name === 'string' && name.length > 0) ||
+        !isPlainDataRecord(tool.paramTypes) || !isSafeTypeDescriptor(tool.returnType) ||
+        !isSafeTypeDescriptor({ kind: 'object', properties: tool.paramTypes, optionalProperties: [] }) ||
+        !['read', 'write'].includes(tool.effect) || !['required', 'none'].includes(tool.approval) ||
+        typeof tool.capability !== 'string' || typeof tool.host !== 'string') ||
+      new Set(suppliedTools.map(tool => tool.name)).size !== suppliedTools.length ||
+      !isPlainDataArray(suppliedHostGrants) || !isPlainDataArray(suppliedPrincipalGrants) ||
+      !isPlainDataRecord(suppliedPrincipal) ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
       typeof resourceResolver !== 'function' || !bindingRegistry ||
+      (approvalResolver !== undefined && typeof approvalResolver !== 'function') ||
+      (approvalId !== undefined && (typeof approvalId !== 'string' || approvalId.length > 128)) ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
+    return finish('failed', 'invalid_request', trace);
+  }
+  let agent, tools, input, principal, hostGrants, principalGrants;
+  try {
+    agent = immutableDataCopy(suppliedAgent);
+    tools = immutableDataCopy(suppliedTools);
+    input = immutableDataCopy(suppliedInput);
+    principal = immutableDataCopy(suppliedPrincipal);
+    hostGrants = immutableDataCopy(suppliedHostGrants);
+    principalGrants = immutableDataCopy(suppliedPrincipalGrants);
+  } catch {
     return finish('failed', 'invalid_request', trace);
   }
   if (agent.memory !== 'turn') return finish('failed', 'unsupported_memory_scope', trace);
@@ -132,16 +208,17 @@ export async function runAgentTurn(options) {
   const allToolsByName = new Map(tools.map(tool => [tool.name, tool]));
   if (agent.tools.some(name => !allToolsByName.has(name))) return finish('failed', 'invalid_agent_contract', trace);
   const toolByName = new Map(agent.tools.map(name => [name, allToolsByName.get(name)]));
-  const publicTools = [...toolByName.values()].map(tool => Object.freeze({
+  const publicTools = Object.freeze([...toolByName.values()].map(tool => Object.freeze({
     name: tool.name,
-    params: [...(tool.params || [])],
-    paramTypes: tool.paramTypes || {},
-    returnType: tool.returnType
-  }));
+    params: immutableDataCopy([...(tool.params || [])]),
+    paramTypes: immutableDataCopy(tool.paramTypes || {}),
+    returnType: immutableDataCopy(tool.returnType)
+  })));
 
   const normalizedInput = normalizeValue(input, agent.inputType);
   if (!normalizedInput.valid) return finish('failed', 'invalid_agent_input', trace);
   if (byteLength(normalizedInput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+  const safeInput = immutableDataCopy(normalizedInput.value);
 
   const controller = new AbortController();
   let timedOut = false;
@@ -163,7 +240,7 @@ export async function runAgentTurn(options) {
       const response = await abortable(modelAdapter.next({
         profile: agent.model,
         agentName: agent.name,
-        input: normalizedInput.value,
+        input: safeInput,
         tools: publicTools,
         messages: [...messages],
         step,
@@ -179,9 +256,10 @@ export async function runAgentTurn(options) {
         if (!normalizedOutput.valid) return finish('failed', 'invalid_model_output', trace);
         outputBytesUsed += byteLength(normalizedOutput.value);
         if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+        const safeOutput = immutableDataCopy(normalizedOutput.value);
         emit(onEvent, 'agent.completed', { step });
         trace.push(Object.freeze({ type: 'completed', step }));
-        return finish('completed', 'ok', trace, { output: normalizedOutput.value });
+        return finish('completed', 'ok', trace, { output: safeOutput });
       }
       if (kind.value !== 'tool_call') return finish('failed', 'invalid_model_response', trace);
 
@@ -196,25 +274,56 @@ export async function runAgentTurn(options) {
       const normalizedArgs = normalizeValue(argsField.value, inputType);
       if (!normalizedArgs.valid) return finish('failed', 'invalid_tool_input', trace);
       if (byteLength(normalizedArgs.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      const safeArgs = immutableDataCopy(normalizedArgs.value);
 
-      const resource = await abortable(resourceResolver({
+      const resolvedResource = await abortable(resourceResolver({
         tool,
-        input: normalizedArgs.value,
+        input: safeArgs,
         principal,
         signal: controller.signal
       }), controller.signal);
+      if (!isPlainDataRecord(resolvedResource)) return finish('denied', 'invalid_resource_scope', trace, { tool: tool.name });
+      let safeResource;
+      try { safeResource = immutableDataCopy(resolvedResource); }
+      catch { return finish('denied', 'invalid_resource_scope', trace, { tool: tool.name }); }
+      const argumentsDigest = createHash('sha256').update(JSON.stringify(safeArgs)).digest('hex');
+      let approvedAction = null;
+      if (approvalId !== undefined) {
+        if (typeof approvalResolver !== 'function') return finish('denied', 'approval_verifier_unavailable', trace, { tool: tool.name });
+        try {
+          approvedAction = await abortable(approvalResolver({
+            approvalId, agent, tool, argumentsDigest, resource: safeResource, principal,
+            signal: controller.signal
+          }), controller.signal);
+        } catch {
+          return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+        }
+        if (!isPlainDataRecord(approvedAction)) return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+      }
       const decision = authorizeToolCall({
         agent,
         tool,
         principal,
-        resource,
+        resource: safeResource,
         hostGrants,
-        principalGrants
+        principalGrants,
+        approval: approvedAction,
+        argumentsDigest
       });
       if (decision.requiresApproval) {
+        const approvalRequest = Object.freeze({
+          agentName: agent.name,
+          toolName: tool.name,
+          capability: tool.capability,
+          arguments: safeArgs,
+          argumentsDigest,
+          resource: safeResource,
+          subjectId: principal.subjectId,
+          tenantId: principal.tenantId
+        });
         trace.push(Object.freeze({ type: 'approval_required', step, tool: tool.name }));
         emit(onEvent, 'tool.approval_required', { step, tool: tool.name });
-        return finish('approval_required', decision.reason, trace, { tool: tool.name });
+        return finish('approval_required', decision.reason, trace, { tool: tool.name, approvalRequest });
       }
       if (!decision.allowed) {
         trace.push(Object.freeze({ type: 'denied', step, tool: tool.name, reason: decision.reason }));
@@ -225,23 +334,24 @@ export async function runAgentTurn(options) {
       const handler = resolveToolBinding(tool, bindingRegistry);
       if (!handler) return finish('denied', 'host_binding_not_registered', trace, { tool: tool.name });
       emit(onEvent, 'tool.started', { step, tool: tool.name });
-      const rawResult = await abortable(handler(normalizedArgs.value, Object.freeze({
+      const rawResult = await abortable(handler(safeArgs, Object.freeze({
         agentName: agent.name,
         toolName: tool.name,
         principal,
-        resource,
+        resource: safeResource,
         signal: controller.signal
       })), controller.signal);
       const normalizedResult = normalizeValue(rawResult, tool.returnType);
       if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });
       outputBytesUsed += byteLength(normalizedResult.value);
       if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      const safeResult = immutableDataCopy(normalizedResult.value);
       trace.push(Object.freeze({ type: 'tool.completed', step, tool: tool.name }));
       emit(onEvent, 'tool.completed', { step, tool: tool.name });
       messages.push(Object.freeze({
         role: 'tool',
         toolName: tool.name,
-        result: normalizedResult.value
+        result: safeResult
       }));
     }
     return finish('limit_exceeded', 'max_steps_exceeded', trace);

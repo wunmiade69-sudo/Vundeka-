@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Vundeka accesses the camera only when you explicitly request a photo capture.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>Vundeka accesses your photo library only when you explicitly choose a photo.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>Vundeka saves photos only when you explicitly request it.</string>
+</dict>
+</plist>

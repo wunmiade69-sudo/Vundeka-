@@ -1378,3 +1378,169 @@ app LoopReturnPath { page Home { text("x") } }`);
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
 });
+
+
+test('control-flow analysis handles nested return branches and reports unreachable statements', () => {
+  const complete = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean, nested: boolean): number {
+  if flag {
+    if nested {
+      return 1
+    } else {
+      return 2
+    }
+  } else {
+    return 3
+  }
+}
+app NestedReturns { page Home { text("ok") } }`);
+  assert.equal(complete.success, true, JSON.stringify(complete.diagnostics));
+
+  const unreachable = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  if flag {
+    return 1
+  } else {
+    return 2
+  }
+  return 3
+}
+app UnreachableReturn { page Home { text("ok") } }`);
+  assert.equal(unreachable.success, true, JSON.stringify(unreachable.diagnostics));
+  assert.ok(unreachable.diagnostics.some(item => item.code === 'PAXI2094' && item.severity === 'warning'));
+});
+
+test('control-flow analysis rejects a nested branch that can fall through', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean, nested: boolean): number {
+  if flag {
+    if nested {
+      return 1
+    }
+  } else {
+    return 2
+  }
+}
+app IncompleteNestedReturns { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
+});
+
+
+test('typed functions require typed parameters and statically verifiable return expressions', () => {
+  const untyped = compile([
+    'import UI from "vundeka/ui"',
+    'function unsafe(value): number {',
+    '  return value',
+    '}',
+    'app UnsafeTypedFunction { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(untyped.success, false);
+  assert.ok(untyped.diagnostics.some(item => /requires an explicit supported type annotation/.test(item.message)));
+  assert.ok(untyped.diagnostics.some(item => /no statically verifiable type/.test(item.message)));
+});
+
+test('typed function if and while conditions must have a known boolean type', () => {
+  const numericIf = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(value: number): number {',
+    '  if value {',
+    '    return 1',
+    '  } else {',
+    '    return 0',
+    '  }',
+    '}',
+    'app NumericIf { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(numericIf.success, false);
+  assert.ok(numericIf.diagnostics.some(item => /if condition must be boolean/.test(item.message)));
+
+  const unknownWhile = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(flag): number {',
+    '  while flag {',
+    '    return 1',
+    '  }',
+    '  return 0',
+    '}',
+    'app UnknownWhile { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(unknownWhile.success, false);
+  assert.ok(unknownWhile.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+});
+
+test('typed boolean conditions accept comparisons and logical expressions', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'function classify(value: number, enabled: boolean): number {',
+    '  if value > 0 && enabled {',
+    '    return 1',
+    '  } else {',
+    '    return 0',
+    '  }',
+    '}',
+    'app BooleanConditions { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+
+
+test('static typing rejects boolean operators and comparisons with invalid operands', () => {
+  const logical = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(): number {',
+    '  if 1 && true { return 1 } else { return 0 }',
+    '}',
+    'app InvalidLogicalOperands { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(logical.success, false);
+  assert.ok(logical.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+
+  const comparison = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(): number {',
+    '  if 1 < "one" { return 1 } else { return 0 }',
+    '}',
+    'app InvalidComparisonOperands { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(comparison.success, false);
+  assert.ok(comparison.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+});
+
+test('object return inference fails closed when any property has an unknown type', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(value): { name: string } {',
+    '  return { name: value }',
+    '}',
+    'app UnknownObjectProperty { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /no statically verifiable type/.test(item.message)));
+});
+
+
+test('application if statements accept statically typed boolean expressions and reject invalid operands', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'app TypedApplicationIf {',
+    '  state count = 2',
+    '  page Home {',
+    '    if count > 0 { text("positive") } else { text("zero") }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile([
+    'import UI from "vundeka/ui"',
+    'app InvalidApplicationIf {',
+    '  page Home {',
+    '    if 1 && true { text("bad") } else { text("also bad") }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => /Operator "&&" cannot be applied/.test(item.message)));
+});

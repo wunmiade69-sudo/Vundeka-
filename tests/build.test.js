@@ -103,6 +103,11 @@ test('production build emits a minified single-file ESM bundle and processed CSS
     assert.doesNotMatch(css, /@import/);
     assert.match(css, /user-select/);
     assert.ok(result.bundle.files.includes('app.js'));
+    assert.ok(result.bundle.files.includes('app.js.map'));
+    const sourceMap = JSON.parse(await readFile(resolve(output, 'app.js.map'), 'utf8'));
+    assert.equal(sourceMap.version, 3);
+    assert.ok(Array.isArray(sourceMap.sources) && sourceMap.sources.length > 0);
+    assert.ok(typeof sourceMap.mappings === 'string' && sourceMap.mappings.length > 0);
     assert.ok(result.bundle.files.includes('app.css'));
     assert.ok(result.bundle.files.some(path => path.startsWith('assets/') && path.endsWith('.svg')));
     assert.ok((await readFile(resolve(output, 'public/assets/mark.svg'), 'utf8')).includes('<svg'));

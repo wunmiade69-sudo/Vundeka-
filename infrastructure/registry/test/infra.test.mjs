@@ -1,6 +1,9 @@
 import test from "node:test";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-import { migrationChecksum, runMigrations } from "../migrations.mjs";
+import { loadMigrations, migrationChecksum, runMigrations } from "../migrations.mjs";
 import { RedisRateLimiter } from "../redis-rate-limit.mjs";
 import { S3ArtifactStore } from "../s3-object-store.mjs";
 import { validatorArgs } from "../oci-validator.mjs";
@@ -53,6 +56,8 @@ test("S3 adapter writes digest-addressed immutable objects and verifies existing
   const result = await store.putImmutable("a".repeat(64), new Uint8Array([1, 2, 3]), 3);
   assert.equal(result.created, true);
   assert.equal(sent[0].input.IfNoneMatch, "*");
+  assert.equal(sent[0].input.ContentType, "application/vnd.vundeka.source-package+tar");
+  assert.equal(sent[0].input.ServerSideEncryption, "AES256");
   assert.match(result.key, /^sha256\/aa\//);
   await assert.rejects(() => store.putImmutable("../bad", new Uint8Array(), 0), /SHA-256/);
 });
@@ -62,8 +67,49 @@ test("OCI validator requires pinned images and enforces container hardening", ()
     image: "registry.example/validator@sha256:" + "b".repeat(64),
     inputDir: "/srv/quarantine/input", outputDir: "/srv/quarantine/output"
   });
-  for (const required of ["--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit", "65532:65532"]) {
+  for (const required of ["--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit", "65532:65532", "/output:rw,noexec,nosuid,nodev,size=64m,mode=1777"]) {
     assert.ok(args.includes(required));
   }
+  assert.equal(args.some(value => value.includes("dst=/output")), false);
   assert.throws(() => validatorArgs({ image: "latest", inputDir: "/in", outputDir: "/out" }), /pinned/);
+});
+
+
+test("S3 adapter requires an explicit KMS key when KMS encryption is selected", () => {
+  class Command {}
+  assert.throws(() => new S3ArtifactStore({
+    bucket: 'vundeka-artifacts',
+    commands: { PutObjectCommand: Command, GetObjectCommand: Command, HeadObjectCommand: Command },
+    client: { async send() {} },
+    serverSideEncryption: 'aws:kms'
+  }), /KMS key ID/);
+});
+
+
+test('migration loader accepts only bounded numbered SQL files and rejects symlinks', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'vundeka-migrations-'));
+  try {
+    await writeFile(join(directory, '0001_registry.sql'), 'CREATE TABLE registry_test(id int);');
+    await writeFile(join(directory, 'README.md'), 'not a migration');
+    const loaded = await loadMigrations(directory);
+    assert.deepEqual(loaded.map(item => item.name), ['0001_registry.sql']);
+    assert.equal(loaded[0].sql, 'CREATE TABLE registry_test(id int);');
+    await symlink(join(directory, '0001_registry.sql'), join(directory, '0002_link.sql'));
+    await assert.rejects(() => loadMigrations(directory), /unsafe SQL entry/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('migration runner refuses to remove an already-applied migration', async () => {
+  const pool = { async connect() {
+    return {
+      async query(sql) {
+        if (sql.startsWith('SELECT name, checksum')) return { rows: [{ name: '0001_applied.sql', checksum: 'a'.repeat(64) }] };
+        return { rows: [] };
+      },
+      release() {}
+    };
+  } };
+  await assert.rejects(() => runMigrations(pool, []), /Applied migration is missing/);
 });

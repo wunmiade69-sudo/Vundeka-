@@ -4,6 +4,45 @@ const nonEmptyString = value => typeof value === 'string' && value.length > 0 &&
 const exactScopeString = value => nonEmptyString(value) && !value.includes('*') && !value.includes('?');
 const validCapability = value => nonEmptyString(value) && value.length <= 128 && CAPABILITY_PATTERN.test(value);
 
+/**
+ * Security-sensitive policy inputs must be plain data records. Accessors,
+ * inherited properties, sparse arrays and Proxy traps are not accepted.
+ * This prevents authorization checks from executing attacker-controlled code.
+ */
+export function isPlainDataRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    return Reflect.ownKeys(value).every(key => {
+      if (typeof key !== 'string') return false;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return Boolean(descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value'));
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function isPlainDataArray(value) {
+  if (!Array.isArray(value)) return false;
+  try {
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return false;
+    }
+    return Reflect.ownKeys(value).every(key =>
+      key === 'length' || (typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key) &&
+        Number(key) < value.length)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const validStringArray = value => isPlainDataArray(value) &&
+  value.every(item => nonEmptyString(item));
+
 const denied = reason => Object.freeze({
   allowed: false,
   requiresApproval: false,
@@ -35,20 +74,22 @@ const matchesResourceGrant = (grant, capability, principal, resource, requireSub
  * after loading the current principal and grants from authoritative systems.
  */
 export function authorizeToolCall(request) {
-  if (!request || typeof request !== 'object') return denied('invalid_request');
+  if (!isPlainDataRecord(request)) return denied('invalid_request');
 
-  const { agent, tool, principal, resource, hostGrants, principalGrants } = request;
+  const { agent, tool, principal, resource, hostGrants, principalGrants, approval, argumentsDigest } = request;
 
-  if (!agent || typeof agent !== 'object' ||
-      !tool || typeof tool !== 'object' ||
-      !principal || typeof principal !== 'object' ||
-      !resource || typeof resource !== 'object' ||
-      !Array.isArray(hostGrants) ||
-      !Array.isArray(principalGrants)) return denied('invalid_request');
+  if (!isPlainDataRecord(agent) ||
+      !isPlainDataRecord(tool) ||
+      !isPlainDataRecord(principal) ||
+      !isPlainDataRecord(resource) ||
+      !isPlainDataArray(hostGrants) ||
+      !hostGrants.every(isPlainDataRecord) ||
+      !isPlainDataArray(principalGrants) ||
+      !principalGrants.every(isPlainDataRecord)) return denied('invalid_request');
 
   if (!nonEmptyString(agent.name) ||
-      !Array.isArray(agent.tools) ||
-      !Array.isArray(agent.capabilities) ||
+      !validStringArray(agent.tools) ||
+      !validStringArray(agent.capabilities) ||
       !nonEmptyString(tool.name) ||
       !validCapability(tool.capability) ||
       !['read', 'write'].includes(tool.effect) ||
@@ -78,7 +119,21 @@ export function authorizeToolCall(request) {
   );
   if (!principalAllowed) return denied('principal_capability_not_granted');
 
-  if (tool.approval === 'required') return approvalRequired();
+  if (tool.approval === 'required') {
+    const approvalMatches = isPlainDataRecord(approval) &&
+      approval.status === 'approved' &&
+      approval.subjectId === principal.subjectId &&
+      approval.tenantId === principal.tenantId &&
+      approval.agentName === agent.name &&
+      approval.toolName === tool.name &&
+      approval.capability === tool.capability &&
+      approval.resourceType === resource.type &&
+      approval.resourceId === resource.id &&
+      typeof argumentsDigest === 'string' &&
+      approval.argumentsDigest === argumentsDigest &&
+      nonEmptyString(approval.approvalId);
+    if (!approvalMatches) return approvalRequired();
+  }
 
   return Object.freeze({
     allowed: true,
@@ -93,7 +148,7 @@ export function authorizeToolCall(request) {
  */
 export function isExactCapabilityGrant(grant, options = {}) {
   const requireSubject = options.requireSubject === true;
-  if (!grant || typeof grant !== 'object') return false;
+  if (!isPlainDataRecord(grant) || !isPlainDataRecord(options)) return false;
   return validCapability(grant.capability) &&
     exactScopeString(grant.tenantId) &&
     exactScopeString(grant.resourceType) &&

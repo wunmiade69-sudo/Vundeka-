@@ -1,0 +1,10 @@
+{
+  "identifier": "default",
+  "description": "Minimal Vundeka desktop capability set",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}
