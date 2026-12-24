@@ -770,10 +770,12 @@ export function analyze(program) {
         }
       } else {
         checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
-        if (isReference(node.condition) && states.has(node.condition.name) && typeof states.get(node.condition.name).initial !== 'boolean') {
-          add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+        const conditionType = inferTypeDescriptor(node.condition, localTypes);
+        if (conditionType && conditionType !== 'boolean') {
+          add(`if condition must be boolean; received ${describeDeclaredType(conditionType)}`, node, 'PAXI2064');
+        } else if (!conditionType && typeof node.condition !== 'boolean') {
+          add('if condition must have a statically verifiable boolean type', node, 'PAXI2064');
         }
-        if (typeof node.condition !== 'boolean' && !isReference(node.condition) && !isMember(node.condition)) add('if condition must be a boolean literal or a boolean state/property reference', node, 'PAXI2064');
       }
       node.consequent.forEach(child => visit(child, locals, localTypes));
       node.alternate.forEach(child => visit(child, locals, localTypes));
