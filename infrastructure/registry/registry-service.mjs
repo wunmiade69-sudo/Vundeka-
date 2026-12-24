@@ -172,35 +172,47 @@ export function createRegistryService(ports) {
       await rateLimit('complete:' + principal.subjectId, 60, 60 * 60 * 1000);
       await repository.markValidating(uploadId, { idempotencyKey, digest, provenanceKeyId: verified.keyId });
       try {
-        await validateArtifact(bytes, { namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version });
-        await objectStore.putImmutable(digest, bytes, bytes.byteLength);
-        const metadata = Object.freeze({
-          name: subject.name,
-          version: reservation.version,
-          format: 1,
-          type: 'source',
-          exports: reservation.manifest.exports || {},
-          artifact: Object.freeze({
-            mediaType: 'application/vnd.vundeka.source-package+tar',
-            sha256: digest, integrity: integrity(digest), size: bytes.byteLength
-          }),
-          provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId }),
-          publisher: Object.freeze({ id: principal.subjectId, namespace: reservation.namespace }),
-          status: 'available',
-          publishedAt: new Date(now()).toISOString()
+        await validateArtifact(bytes, {
+          namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version
         });
-        const result = await repository.publishVersion({
+      } catch {
+        await repository.markRejected(uploadId, { code: 'validation_failed' }).catch(() => {});
+        fail(422, 'validation_failed', 'Artifact archive validation failed.');
+      }
+
+      try {
+        await objectStore.putImmutable(digest, bytes, bytes.byteLength);
+      } catch {
+        // Keep the upload in validating state. A retry with the same digest and
+        // idempotency key is safe because storage uses conditional immutable writes.
+        fail(503, 'artifact_storage_unavailable', 'Artifact storage is temporarily unavailable.');
+      }
+
+      const metadata = Object.freeze({
+        name: subject.name,
+        version: reservation.version,
+        format: 1,
+        type: 'source',
+        exports: reservation.manifest.exports,
+        artifact: Object.freeze({
+          mediaType: 'application/vnd.vundeka.source-package+tar',
+          sha256: digest, integrity: integrity(digest), size: bytes.byteLength
+        }),
+        provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId }),
+        publisher: Object.freeze({ id: principal.subjectId, namespace: reservation.namespace }),
+        status: 'available',
+        publishedAt: new Date(now()).toISOString()
+      });
+      try {
+        return await repository.publishVersion({
           uploadId, namespace: reservation.namespace, packageName: reservation.packageName,
           version: reservation.version, publisherId: principal.subjectId, metadata,
           provenance, idempotencyKey
         });
-        return result;
-      } catch (error) {
-        await repository.markRejected(uploadId, {
-          code: error instanceof RegistryServiceError ? error.code : 'validation_failed'
-        }).catch(() => {});
-        if (error instanceof RegistryServiceError) throw error;
-        fail(422, 'validation_failed', 'Artifact validation or publication failed.');
+      } catch {
+        // Do not reject or unlock a version after a transient metadata-store
+        // failure. The repository must make this commit idempotent by upload ID.
+        fail(503, 'publication_store_unavailable', 'Package metadata storage is temporarily unavailable.');
       }
     },
 
