@@ -27,3 +27,8 @@ This does **not** yet make registry publish or download provenance-enforced. The
 ## Service assembly
 
 `registry-service.mjs` composes the PostgreSQL repository, private content-addressed object store, shared Redis rate limiter, scoped publisher authenticator, trusted Ed25519 key set and isolated archive validator. Publication verifies the exact archive digest and provenance before storage; downloads verify the stored bytes and signed provenance again. The service is an injectable application layer; a production HTTP deployment, quarantine upload endpoint and KMS/HSM key lifecycle are separate operational integrations.
+
+
+## Archive validator assembly
+
+Use `createOciArtifactValidator()` from `oci-validator.mjs` as the registry service's `validateArtifact` adapter. It stages the bounded archive without extracting it on the host, invokes a digest-pinned container with no network, read-only root filesystem, dropped capabilities, no-new-privileges, a non-root UID, CPU/memory/PID limits and bounded temporary storage, then removes the staging directory on success or failure. The validator image itself must be built, signed, scanned and pinned by digest. The service must not publish unless the isolated validator exits successfully.
