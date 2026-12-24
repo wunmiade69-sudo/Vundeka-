@@ -171,6 +171,9 @@ export function createRegistryService(ports) {
       validateCoordinates(reservation.namespace, reservation.packageName, reservation.version);
       const principal = await publisher(token, reservation.namespace, reservation.packageName);
       if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
+      if (reservation.status === 'reserved' && Date.parse(reservation.expiresAt) <= now()) {
+        fail(410, 'upload_expired', 'Upload reservation has expired.');
+      }
       if (reservation.status === 'published') {
         if (reservation.completion?.idempotencyKey !== idempotencyKey) {
           fail(409, 'completion_conflict', 'Upload was already published with a different completion idempotency key.');
@@ -277,9 +280,10 @@ export function createRegistryService(ports) {
       if (!reservation) fail(404, 'upload_not_found', 'Upload reservation was not found.');
       const principal = await publisher(token, reservation.namespace, reservation.packageName);
       if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
+      const expired = reservation.status === 'reserved' && Date.parse(reservation.expiresAt) <= now();
       return Object.freeze({
         uploadId: reservation.id,
-        status: reservation.status,
+        status: expired ? 'expired' : reservation.status,
         expiresAt: reservation.expiresAt,
         rejectionCode: reservation.rejectionCode || null,
         result: reservation.status === 'published' ? reservation.result : null
