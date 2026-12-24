@@ -76,7 +76,7 @@ const matchesResourceGrant = (grant, capability, principal, resource, requireSub
 export function authorizeToolCall(request) {
   if (!isPlainDataRecord(request)) return denied('invalid_request');
 
-  const { agent, tool, principal, resource, hostGrants, principalGrants } = request;
+  const { agent, tool, principal, resource, hostGrants, principalGrants, approval, argumentsDigest } = request;
 
   if (!isPlainDataRecord(agent) ||
       !isPlainDataRecord(tool) ||
@@ -119,7 +119,21 @@ export function authorizeToolCall(request) {
   );
   if (!principalAllowed) return denied('principal_capability_not_granted');
 
-  if (tool.approval === 'required') return approvalRequired();
+  if (tool.approval === 'required') {
+    const approvalMatches = isPlainDataRecord(approval) &&
+      approval.status === 'approved' &&
+      approval.subjectId === principal.subjectId &&
+      approval.tenantId === principal.tenantId &&
+      approval.agentName === agent.name &&
+      approval.toolName === tool.name &&
+      approval.capability === tool.capability &&
+      approval.resourceType === resource.type &&
+      approval.resourceId === resource.id &&
+      typeof argumentsDigest === 'string' &&
+      approval.argumentsDigest === argumentsDigest &&
+      nonEmptyString(approval.approvalId);
+    if (!approvalMatches) return approvalRequired();
+  }
 
   return Object.freeze({
     allowed: true,
