@@ -91,7 +91,7 @@ test('PostgreSQL repository reserves immutable coordinates and returns identical
     namespace: 'studio', packageName: 'ui', version: '1.2.3',
     manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': './index.vdk' } },
     artifactSize: 15, publisherId: 'publisher-1', idempotencyKey: 'reservation-key-123456',
-    expiresAt: '2026-12-24T12:30:00.000Z'
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString()
   };
   const first = await repository.reserveVersion(input);
   const second = await repository.reserveVersion(input);
@@ -108,7 +108,7 @@ test('publication is transactional, immutable and readable by exact version and 
     namespace: 'studio', packageName: 'ui', version: '1.2.3',
     manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': './index.vdk' } },
     artifactSize: 15, publisherId: 'publisher-1', idempotencyKey: 'reservation-key-123456',
-    expiresAt: '2026-12-24T12:30:00.000Z'
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString()
   });
   const digest = 'a'.repeat(64);
   await repository.markValidating(reservation.id, {
@@ -142,7 +142,7 @@ test('repository rejects completion fingerprints that change during validation',
     namespace: 'studio', packageName: 'ui', version: '1.2.3',
     manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': './index.vdk' } },
     artifactSize: 15, publisherId: 'publisher-1', idempotencyKey: 'reservation-key-123456',
-    expiresAt: '2026-12-24T12:30:00.000Z'
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString()
   });
   await repository.markValidating(reservation.id, {
     idempotencyKey: 'completion-key-123456', digest: 'a'.repeat(64), provenanceKeyId: 'b'.repeat(64)
