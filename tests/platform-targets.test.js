@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createCapacitorAdapters } from '../platforms/mobile/src/platform-adapters.js';
 import { createTauriAdapters } from '../platforms/desktop/src/platform-adapters.js';
 
@@ -54,4 +57,19 @@ test('Tauri adapter exposes only the explicit app.info.read command', async () =
   assert.deepEqual(calls, ['platform_info']);
   const invalid = createTauriAdapters(async () => ({ platform: 'web' }));
   await assert.rejects(() => invalid['app.info.read'](), /invalid platform information/);
+});
+
+
+test('Capacitor and Tauri configurations point to the same compiled Vundeka app', async () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const mobileConfig = await readFile(resolve(root, 'platforms/mobile/capacitor.config.ts'), 'utf8');
+  const mobilePackage = JSON.parse(await readFile(resolve(root, 'platforms/mobile/package.json'), 'utf8'));
+  const desktopConfig = JSON.parse(await readFile(resolve(root, 'platforms/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const desktopPackage = JSON.parse(await readFile(resolve(root, 'platforms/desktop/package.json'), 'utf8'));
+  assert.match(mobileConfig, /webDir: '\.\.\/shared\/dist'/);
+  assert.equal(mobilePackage.scripts['build:web'], 'cd ../shared && node ../../packages/cli/index.mjs build');
+  assert.equal(resolve(root, 'platforms/mobile', '../shared/dist'), resolve(root, 'platforms/shared/dist'));
+  assert.equal(resolve(root, 'platforms/desktop/src-tauri', desktopConfig.build.frontendDist), resolve(root, 'platforms/shared/dist'));
+  assert.equal(desktopPackage.scripts['build:web'], 'cd ../shared && node ../../packages/cli/index.mjs build');
+  assert.equal(desktopConfig.build.beforeBuildCommand, 'npm run build:web');
 });
