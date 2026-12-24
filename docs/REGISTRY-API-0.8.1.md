@@ -32,7 +32,7 @@ Publish requests require a short-lived bearer token with the exact namespace/pac
 
 ## Response and error rules
 
-Errors use a stable envelope: `code`, human-readable `message`, `requestId` and optional field-level `details`. Never include credentials, signed URLs, secret values, absolute filesystem paths, stack traces or raw archive-parser errors. Relevant statuses include 400 malformed request, 401 unauthenticated, 403 unauthorized, 404 unknown resource, 409 immutable-version/idempotency conflict, 413 request too large, 415 unsupported media type, 422 policy/schema rejection, 429 rate limited, and 5xx transient service failures.
+Errors use a stable envelope: `code`, human-readable `message`, `requestId` and optional field-level `details`. Never include credentials, signed URLs, secret values, absolute filesystem paths, stack traces or raw archive-parser errors. Relevant statuses include 400 malformed request, 401 unauthenticated, 403 unauthorized, 404 unknown resource, 409 immutable-version/idempotency conflict, 410 expired upload reservation, 413 request too large, 415 unsupported media type, 422 policy/schema rejection, 429 rate limited, and 5xx transient service failures.
 
 ## Required invariants
 
