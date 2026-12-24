@@ -87,6 +87,22 @@ const narrowType = (sourceType, guardType, keepMatching) => {
   if (narrowed.length === 0) return 'never';
   return unionType(narrowed);
 };
+
+const inferBinaryOperatorType = (operator, left, right) => {
+  if (!left || !right) return null;
+  if (operator === '&&' || operator === '||') {
+    return left === 'boolean' && right === 'boolean' ? 'boolean' : null;
+  }
+  if (operator === '==' || operator === '!=') {
+    return isTypeAssignable(left, right) || isTypeAssignable(right, left) ? 'boolean' : null;
+  }
+  if (['<', '<=', '>', '>='].includes(operator)) {
+    return left === right && (left === 'number' || left === 'string') ? 'boolean' : null;
+  }
+  if (operator === '+' && left === 'string' && right === 'string') return 'string';
+  if (['+', '-', '*', '/', '%'].includes(operator) && left === 'number' && right === 'number') return 'number';
+  return null;
+};
 const inferLiteralType = (value, depth = 0) => {
   if (depth > MAX_TYPE_ANNOTATION_DEPTH) return null;
   if (value === null) return 'null';
@@ -328,10 +344,7 @@ export function analyze(program) {
     if (isBinary(value)) {
       const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
       const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
-      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
-      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
-      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
-      return null;
+      return inferBinaryOperatorType(value.operator, left, right);
     }
     if (isUnary(value)) {
       const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
@@ -389,7 +402,8 @@ export function analyze(program) {
       const properties = Object.create(null);
       for (const [key, item] of Object.entries(value.value || {})) {
         const inferred = inferTypeDescriptor(item, localTypes, depth + 1);
-        if (inferred) properties[key] = inferred;
+        if (!inferred) return null;
+        properties[key] = inferred;
       }
       return { kind: 'object', properties, optionalProperties: [] };
     }
@@ -397,10 +411,7 @@ export function analyze(program) {
     if (isBinary(value)) {
       const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
       const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
-      if (['==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(value.operator)) return 'boolean';
-      if (value.operator === '+' && left === 'string' && right === 'string') return 'string';
-      if (['+', '-', '*', '/', '%'].includes(value.operator) && left === 'number' && right === 'number') return 'number';
-      return null;
+      return inferBinaryOperatorType(value.operator, left, right);
     }
     if (isUnary(value)) {
       const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
