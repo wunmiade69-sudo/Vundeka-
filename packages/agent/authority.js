@@ -194,17 +194,30 @@ export function createAgentHost(ports) {
     try { pending = await approvalStore.getPending(approvalId); }
     catch { return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable' }); }
     const expiresAt = isRecord(pending) ? Date.parse(pending.expiresAt) : NaN;
+    const resource = isRecord(pending?.resource) ? pending.resource : null;
     if (!isRecord(pending) || pending.status !== 'pending' ||
         pending.tenantId !== approver.tenantId || pending.subjectId === approver.subjectId ||
+        !text(pending.subjectId) || !text(pending.agentName) || !text(pending.toolName) ||
+        !text(pending.capability) || !resource || !text(resource.type) || !text(resource.id) ||
+        resource.tenantId !== pending.tenantId || !/^[a-f0-9]{64}$/.test(pending.argumentsDigest || '') ||
         !Number.isFinite(expiresAt) || expiresAt <= now()) {
       return Object.freeze({ status: 'denied', reason: 'approval_not_available' });
     }
     let updated;
     try {
+      const approvedAt = new Date(now()).toISOString();
       updated = await approvalStore.approvePending(approvalId, {
         expectedStatus: 'pending',
+        tenantId: approver.tenantId,
+        subjectId: pending.subjectId,
+        agentName: pending.agentName,
+        toolName: pending.toolName,
+        capability: pending.capability,
+        resourceType: resource.type,
+        resourceId: resource.id,
+        argumentsDigest: pending.argumentsDigest,
         approvedBy: approver.subjectId,
-        approvedAt: new Date(now()).toISOString()
+        approvedAt
       });
     } catch {
       return Object.freeze({ status: 'failed', reason: 'approval_store_unavailable' });
