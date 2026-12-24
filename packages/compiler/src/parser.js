@@ -347,6 +347,16 @@ class Parser {
     return { type: 'FunctionDeclaration', name, params, paramTypes, returnType, value, body, exported, async: isAsync, line: token.line, column: token.column };
   }
 
+  parseFunctionCondition() {
+    const value = this.parseValue();
+    if (!this.match('identifier', 'is')) return value;
+    if (!value || value.type !== 'IdentifierReference') {
+      throw this.syntaxError('A type guard must test a named value, for example: if selected is string', this.peek(), 'PAXI1002');
+    }
+    const targetType = this.parseTypeAnnotation();
+    return { type: 'TypeGuardExpression', value, targetType };
+  }
+
   parseFunctionStatements(endToken) {
     const statements = [];
     while (!this.is(endToken) && !this.is('eof')) {
@@ -400,7 +410,7 @@ class Parser {
         continue;
       }
       if (this.match('identifier', 'if')) {
-        const condition = this.parseValue();
+        const condition = this.parseFunctionCondition();
         this.expect('{', undefined, 'Expected { after if condition');
         const consequent = this.parseFunctionStatements('}');
         this.expect('}', undefined, 'Expected } after if block');
@@ -408,7 +418,7 @@ class Parser {
         if (this.match('identifier', 'else')) {
           if (this.match('identifier', 'if')) {
             const nestedToken = this.tokens[this.current - 1];
-            const nestedCondition = this.parseValue();
+            const nestedCondition = this.parseFunctionCondition();
             this.expect('{', undefined, 'Expected { after else if condition');
             const nestedConsequent = this.parseFunctionStatements('}');
             this.expect('}', undefined, 'Expected } after else if block');
