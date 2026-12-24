@@ -32,7 +32,7 @@ export function isPlainDataArray(value) {
       if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return false;
     }
     return Reflect.ownKeys(value).every(key =>
-      key === 'length' || (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key) &&
+      key === 'length' || (typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key) &&
         Number(key) < value.length)
     );
   } catch {
@@ -74,7 +74,7 @@ const matchesResourceGrant = (grant, capability, principal, resource, requireSub
  * after loading the current principal and grants from authoritative systems.
  */
 export function authorizeToolCall(request) {
-  if (!request || typeof request !== 'object') return denied('invalid_request');
+  if (!isPlainDataRecord(request)) return denied('invalid_request');
 
   const { agent, tool, principal, resource, hostGrants, principalGrants } = request;
 
@@ -134,7 +134,7 @@ export function authorizeToolCall(request) {
  */
 export function isExactCapabilityGrant(grant, options = {}) {
   const requireSubject = options.requireSubject === true;
-  if (!grant || typeof grant !== 'object') return false;
+  if (!isPlainDataRecord(grant) || !isPlainDataRecord(options)) return false;
   return validCapability(grant.capability) &&
     exactScopeString(grant.tenantId) &&
     exactScopeString(grant.resourceType) &&
