@@ -177,9 +177,10 @@ export function createAgentHost(ports) {
       return Object.freeze({ status: 'denied', reason: 'approval_scope_required' });
     }
     const pending = await approvalStore.getPending(approvalId);
+    const expiresAt = isRecord(pending) ? Date.parse(pending.expiresAt) : NaN;
     if (!isRecord(pending) || pending.status !== 'pending' ||
         pending.tenantId !== approver.tenantId || pending.subjectId === approver.subjectId ||
-        Date.parse(pending.expiresAt) <= now()) {
+        !Number.isFinite(expiresAt) || expiresAt <= now()) {
       return Object.freeze({ status: 'denied', reason: 'approval_not_available' });
     }
     const updated = await approvalStore.approvePending(approvalId, {
