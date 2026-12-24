@@ -270,6 +270,30 @@ export function createRegistryService(ports) {
       });
     },
 
+    async getPackageSummary({ namespace, packageName }) {
+      validateCoordinates(namespace, packageName, '0.0.0');
+      if (typeof repository.getPackageSummary !== 'function') fail(501, 'read_adapter_unavailable', 'Package summary reads are not configured.');
+      const result = await repository.getPackageSummary(namespace, packageName);
+      if (!result) fail(404, 'package_not_found', 'Package was not found.');
+      return result;
+    },
+
+    async listVersions({ namespace, packageName, cursor = null, limit = 25 }) {
+      validateCoordinates(namespace, packageName, '0.0.0');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(400, 'invalid_limit', 'Version page limit must be between 1 and 100.');
+      if (cursor !== null && !text(cursor, 256)) fail(400, 'invalid_cursor', 'Version cursor is invalid.');
+      if (typeof repository.listVersions !== 'function') fail(501, 'read_adapter_unavailable', 'Version listing is not configured.');
+      return repository.listVersions(namespace, packageName, { cursor, limit });
+    },
+
+    async searchPackages({ query, cursor = null, limit = 25 }) {
+      if (!text(query, 120)) fail(400, 'invalid_query', 'Search query must contain 1–120 characters.');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(400, 'invalid_limit', 'Search page limit must be between 1 and 100.');
+      if (cursor !== null && !text(cursor, 256)) fail(400, 'invalid_cursor', 'Search cursor is invalid.');
+      if (typeof repository.searchPackages !== 'function') fail(501, 'read_adapter_unavailable', 'Package search is not configured.');
+      return repository.searchPackages(query, { cursor, limit });
+    },
+
     async getVersion({ namespace, packageName, version }) {
       validateCoordinates(namespace, packageName, version);
       const metadata = await repository.getVersion(namespace, packageName, version);
