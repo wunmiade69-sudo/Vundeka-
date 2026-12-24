@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "description": "Production infrastructure adapters for the Vundeka package registry",
-  "scripts": { "test": "node --test test/*.test.mjs" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    "./provenance": "./provenance.mjs",
+    "./service": "./registry-service.mjs"
+  }
 }
