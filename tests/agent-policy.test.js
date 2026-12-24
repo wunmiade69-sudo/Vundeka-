@@ -118,3 +118,30 @@ test('rejects malformed policy contexts and malformed grants', () => {
   assert.equal(authorizeToolCall(request({ resource: { ...resource, id: '*' } })).reason, 'invalid_scope');
   assert.equal(isExactCapabilityGrant({ ...principalGrants[0], subjectId: '' }, { requireSubject: true }), false);
 });
+
+
+test('rejects accessor-backed authorization fields without invoking getters', () => {
+  let invoked = false;
+  const hostilePrincipal = { tenantId: 'tenant-a' };
+  Object.defineProperty(hostilePrincipal, 'subjectId', {
+    enumerable: true,
+    get() { invoked = true; return 'user-17'; }
+  });
+  const result = authorizeToolCall(request({ principal: hostilePrincipal }));
+  assert.equal(result.reason, 'invalid_request');
+  assert.equal(invoked, false);
+});
+
+test('rejects sparse and accessor-backed grant arrays', () => {
+  const sparse = new Array(1);
+  assert.equal(authorizeToolCall(request({ hostGrants: sparse })).reason, 'invalid_request');
+
+  let invoked = false;
+  const grant = { tenantId: 'tenant-a', resourceType: 'product', resourceId: 'product-42' };
+  Object.defineProperty(grant, 'capability', {
+    enumerable: true,
+    get() { invoked = true; return 'catalog.product.read'; }
+  });
+  assert.equal(authorizeToolCall(request({ hostGrants: [grant] })).reason, 'invalid_request');
+  assert.equal(invoked, false);
+});
