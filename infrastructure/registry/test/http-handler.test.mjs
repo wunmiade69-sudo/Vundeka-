@@ -31,7 +31,7 @@ function serviceStub() {
 
 test('HTTP handler routes scoped publisher reservation and package reads', async () => {
   const service = serviceStub();
-  const handle = createRegistryHttpHandler({ service });
+  const handle = createRegistryHttpHandler({ service, rateLimiter: { async consume() { return { allowed: true }; } }, clientAddress: () => '127.0.0.1' });
   const reserved = await handle(new Request('https://registry.test/v1/publishers/studio/packages/ui/versions', {
     method: 'POST',
     headers: { authorization: 'Bearer valid-publisher-token', 'idempotency-key': 'reservation-key-123456', 'content-type': 'application/json' },
@@ -77,7 +77,7 @@ test('HTTP handler completes binary uploads with signed provenance and serves di
 });
 
 test('HTTP handler rejects missing credentials, malformed bodies, oversized paths and unsupported methods safely', async () => {
-  const handle = createRegistryHttpHandler({ service: serviceStub() });
+  const handle = createRegistryHttpHandler({ service: serviceStub(), rateLimiter: { async consume() { return { allowed: true }; } }, clientAddress: () => '127.0.0.1' });
   const unauthorized = await handle(new Request('https://registry.test/v1/publishers/studio/packages/ui/versions', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
   }));
@@ -112,4 +112,19 @@ test('HTTP handler bounds provenance headers before JSON parsing', async () => {
   }));
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, 'missing_provenance');
+});
+
+
+test('HTTP handler rate-limits every client request using a trusted address adapter', async () => {
+  let keys = [];
+  const handle = createRegistryHttpHandler({
+    service: serviceStub(),
+    clientAddress: () => '203.0.113.9',
+    rateLimiter: { async consume(key, policy) { keys.push({ key, policy }); return { allowed: false }; } }
+  });
+  const response = await handle(new Request('https://registry.test/v1/search?q=ui'));
+  assert.equal(response.status, 429);
+  assert.equal(keys.length, 1);
+  assert.match(keys[0].key, /^registry:http:[a-f0-9]{64}$/);
+  assert.equal(keys[0].policy.limit, 120);
 });
