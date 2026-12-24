@@ -255,6 +255,21 @@ export function createRegistryService(ports) {
       return Object.freeze({ bytes: new Uint8Array(bytes), metadata: Object.freeze({ ...metadata }) });
     },
 
+    async getUploadStatus({ token, uploadId }) {
+      if (!text(uploadId, 128)) fail(400, 'invalid_upload_id', 'A valid upload ID is required.');
+      const reservation = await repository.getUpload(uploadId);
+      if (!reservation) fail(404, 'upload_not_found', 'Upload reservation was not found.');
+      const principal = await publisher(token, reservation.namespace, reservation.packageName);
+      if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
+      return Object.freeze({
+        uploadId: reservation.id,
+        status: reservation.status,
+        expiresAt: reservation.expiresAt,
+        rejectionCode: reservation.rejectionCode || null,
+        result: reservation.status === 'published' ? reservation.result : null
+      });
+    },
+
     async getVersion({ namespace, packageName, version }) {
       validateCoordinates(namespace, packageName, version);
       const metadata = await repository.getVersion(namespace, packageName, version);
