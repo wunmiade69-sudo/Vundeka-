@@ -215,8 +215,7 @@ export function createRegistryService(ports) {
           namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version
         });
       } catch (error) {
-        if (error?.validatorCode === 'VALIDATOR_BUSY' || error?.validatorCode === 'VALIDATOR_UNAVAILABLE' ||
-            error?.validatorCode === undefined) {
+        if (error?.validatorCode !== 'VALIDATION_REJECTED') {
           fail(503, 'validator_unavailable', 'Isolated package validation is temporarily unavailable; retry with the same completion key.');
         }
         await repository.markRejected(uploadId, { code: 'validation_failed' }).catch(() => {});
