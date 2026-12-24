@@ -10,7 +10,7 @@ The bridge copies and bounds JSON-compatible request and response data. It rejec
 
 ## Current scope
 
-This package is a portable adapter contract. It is not an Android APK builder, iOS application packager, Tauri/Electron desktop packager, native UI renderer or permission-prompt implementation. Those targets still require maintained host projects, signing/release pipelines, lifecycle adapters and device/emulator integration tests.
+Native shell scaffolds now exist under `platforms/mobile` (Capacitor Android/iOS) and `platforms/desktop` (Tauri Windows/macOS/Linux). The mobile shell includes injected camera and local-notification adapters; the desktop shell exposes only a minimal app-info command. These are buildable host foundations, not a claim of production release readiness: generated Android/iOS projects, platform SDK builds, signing/notarization, native lifecycle coverage, permission-prompt testing and physical-device/emulator QA remain required.
 
 ## Example
 
