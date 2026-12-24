@@ -10,9 +10,12 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
   Reflect.ownKeys(value).every(key => typeof key === 'string' &&
     Object.prototype.hasOwnProperty.call(Object.getOwnPropertyDescriptor(value, key) || {}, 'value'));
-const keyId = key => createHash('sha256').update(
-  createPublicKey(key).export({ type: 'spki', format: 'der' })
-).digest('hex');
+const keyId = key => {
+  const publicKey = key?.type === 'public' ? key : createPublicKey(key);
+  return createHash('sha256').update(
+    publicKey.export({ type: 'spki', format: 'der' })
+  ).digest('hex');
+};
 const encode = value => Buffer.from(value).toString('base64url');
 const decode = value => Buffer.from(value, 'base64url');
 
