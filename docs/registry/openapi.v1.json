@@ -308,7 +308,7 @@
             "description": "Base64url-encoded JSON Ed25519 provenance envelope.",
             "schema": {
               "type": "string",
-              "maxLength": 2097152
+              "maxLength": 8192
             }
           }
         ],
