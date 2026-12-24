@@ -42,3 +42,8 @@ Use `createOciArtifactValidator()` from `oci-validator.mjs` as the registry serv
 ## Immutable version records and reservation expiry
 
 The core migration uses a partial unique index for active reservations and published package coordinates. Expired, unstarted reservations are transitioned to `expired` before a coordinate can be reserved again; validation already in progress can retry only with the same completion fingerprint. Published version rows have a database trigger that rejects UPDATE and DELETE. If yanking or deprecation is added, implement it as a separate append-only status/audit overlay rather than mutating the signed metadata or artifact digest.
+
+
+## Object-store configuration
+
+`S3ArtifactStore` writes only digest-derived keys with conditional create (`If-None-Match: *`), the registry's exact source-package media type and server-side encryption. AES-256 is the safe default; selecting `aws:kms` requires an explicit KMS key ID. Reuse of an existing key verifies digest metadata, byte length, media type and encryption headers. The deployment must still enforce bucket-level public-access blocking, TLS-only access, least-privilege IAM, versioning/retention and KMS key rotation outside this adapter.
