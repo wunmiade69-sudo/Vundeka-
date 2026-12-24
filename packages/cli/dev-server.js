@@ -107,12 +107,20 @@ globalThis.__VUNDEKA_HMR_APP__ = {
         location.reload();
         return;
       }
-      previous.__paxiDispose();
-      const updateUrl = new URL(applicationUrl);
-      updateUrl.searchParams.set('__vundeka', String(nextVersion));
-      const replacement = await import(updateUrl.href);
-      this.current = replacement;
-      appliedVersion = nextVersion;
+      try {
+        previous.__paxiDispose();
+        const updateUrl = new URL(applicationUrl);
+        updateUrl.searchParams.set('__vundeka', String(nextVersion));
+        const replacement = await import(updateUrl.href);
+        if (!replacement || typeof replacement !== 'object') throw new Error('Invalid HMR replacement module.');
+        this.current = replacement;
+        appliedVersion = nextVersion;
+      } catch (error) {
+        // A failed replacement leaves the old app disposed; recover through a
+        // full navigation instead of continuing in a partially updated state.
+        location.reload();
+        throw error;
+      }
     });
     return updateQueue;
   }
