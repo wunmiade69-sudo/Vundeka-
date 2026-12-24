@@ -150,11 +150,16 @@ export function createRegistryService(ports) {
       if (safeManifest.name !== '@' + namespace + '/' + packageName || safeManifest.version !== version) {
         fail(422, 'manifest_coordinate_mismatch', 'Manifest name and version must match the reserved package coordinate.');
       }
-      return repository.reserveVersion({
-        namespace, packageName, version, manifest: safeManifest, artifactSize,
-        publisherId: principal.subjectId, idempotencyKey,
-        expiresAt: new Date(now() + 30 * 60 * 1000).toISOString()
-      });
+      try {
+        return await repository.reserveVersion({
+          namespace, packageName, version, manifest: safeManifest, artifactSize,
+          publisherId: principal.subjectId, idempotencyKey,
+          expiresAt: new Date(now() + 30 * 60 * 1000).toISOString()
+        });
+      } catch (error) {
+        if (error?.code === 'REGISTRY_CONFLICT') fail(409, 'version_conflict', 'Package version or reservation idempotency key conflicts with an existing record.');
+        throw error;
+      }
     },
 
     async completePublish({ token, uploadId, idempotencyKey, artifact, provenance }) {
@@ -166,7 +171,12 @@ export function createRegistryService(ports) {
       validateCoordinates(reservation.namespace, reservation.packageName, reservation.version);
       const principal = await publisher(token, reservation.namespace, reservation.packageName);
       if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
-      if (reservation.status === 'published') return reservation.result;
+      if (reservation.status === 'published') {
+        if (reservation.completion?.idempotencyKey !== idempotencyKey) {
+          fail(409, 'completion_conflict', 'Upload was already published with a different completion idempotency key.');
+        }
+        return reservation.result;
+      }
       if (reservation.status !== 'reserved' && reservation.status !== 'validating') fail(409, 'upload_not_completable', 'Upload is not in a completable state.');
       const bytes = new Uint8Array(assertBytes(artifact, maxArtifactBytes));
       if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
@@ -183,7 +193,12 @@ export function createRegistryService(ports) {
       });
       if (!verified.valid) fail(422, 'provenance_rejected', 'Artifact provenance could not be verified: ' + verified.reason + '.');
       await rateLimit('complete:' + principal.subjectId, 60, 60 * 60 * 1000);
-      await repository.markValidating(uploadId, { idempotencyKey, digest, provenanceKeyId: verified.keyId });
+      try {
+        await repository.markValidating(uploadId, { idempotencyKey, digest, provenanceKeyId: verified.keyId });
+      } catch (error) {
+        if (error?.code === 'REGISTRY_CONFLICT') fail(409, 'completion_conflict', 'Upload state conflicts with the requested completion.');
+        throw error;
+      }
       try {
         await validateArtifact(bytes, {
           namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version
@@ -223,7 +238,8 @@ export function createRegistryService(ports) {
           version: reservation.version, publisherId: principal.subjectId, metadata,
           provenance: signedEnvelope, idempotencyKey
         });
-      } catch {
+      } catch (error) {
+        if (error?.code === 'REGISTRY_CONFLICT') fail(409, 'publication_conflict', 'Package version publication conflicts with an existing immutable record.');
         // Do not reject or unlock a version after a transient metadata-store
         // failure. The repository must make this commit idempotent by upload ID.
         fail(503, 'publication_store_unavailable', 'Package metadata storage is temporarily unavailable.');
