@@ -74,6 +74,11 @@ export function createPostgresRegistryRepository({ pool } = {}) {
           await client.query('COMMIT');
           return mapUpload(row);
         }
+        await client.query(
+          "UPDATE vundeka_registry_uploads SET status = 'expired' " +
+          "WHERE namespace = $1 AND package_name = $2 AND version = $3 AND status = 'reserved' AND expires_at <= now()",
+          [input.namespace, input.packageName, input.version]
+        );
         const inserted = await client.query(
           'INSERT INTO vundeka_registry_uploads ' +
           '(upload_id, namespace, package_name, version, manifest, artifact_size, publisher_id, idempotency_key, status, expires_at) ' +
