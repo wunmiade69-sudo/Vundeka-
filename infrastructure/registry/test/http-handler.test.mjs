@@ -53,7 +53,7 @@ test('HTTP handler routes scoped publisher reservation and package reads', async
 
 test('HTTP handler completes binary uploads with signed provenance and serves digest artifacts', async () => {
   const service = serviceStub();
-  const handle = createRegistryHttpHandler({ service });
+  const handle = createRegistryHttpHandler({ service, rateLimiter: { async consume() { return { allowed: true }; } }, clientAddress: () => '127.0.0.1' });
   const completed = await handle(new Request('https://registry.test/v1/uploads/upload-123/complete', {
     method: 'POST',
     headers: {
@@ -99,7 +99,7 @@ test('HTTP handler rejects missing credentials, malformed bodies, oversized path
 
 
 test('HTTP handler bounds provenance headers before JSON parsing', async () => {
-  const handle = createRegistryHttpHandler({ service: serviceStub() });
+  const handle = createRegistryHttpHandler({ service: serviceStub(), rateLimiter: { async consume() { return { allowed: true }; } }, clientAddress: () => '127.0.0.1' });
   const response = await handle(new Request('https://registry.test/v1/uploads/upload-123/complete', {
     method: 'POST',
     headers: {
