@@ -39,9 +39,9 @@ export class S3ArtifactStore {
       if (error?.$metadata?.httpStatusCode !== 412 && error?.name !== "PreconditionFailed") throw error;
       const head = await this.client.send(new this.commands.HeadObjectCommand({ Bucket: this.bucket, Key }));
       if (head.Metadata?.sha256 !== sha256 || Number(head.ContentLength) !== contentLength ||
-          (head.ContentType && head.ContentType !== "application/vnd.vundeka.source-package+tar") ||
-          (head.ServerSideEncryption && head.ServerSideEncryption !== this.serverSideEncryption) ||
-          (this.kmsKeyId && head.SSEKMSKeyId && head.SSEKMSKeyId !== this.kmsKeyId)) {
+          head.ContentType !== "application/vnd.vundeka.source-package+tar" ||
+          head.ServerSideEncryption !== this.serverSideEncryption ||
+          (this.kmsKeyId && head.SSEKMSKeyId !== this.kmsKeyId)) {
         throw new Error("Existing content-addressed object failed immutable-object verification");
       }
       return { key: Key, created: false };
