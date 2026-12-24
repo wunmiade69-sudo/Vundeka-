@@ -41,6 +41,19 @@ const text = (value, max = 512) => typeof value === 'string' && value.length > 0
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const integrity = digest => 'sha256-' + Buffer.from(digest, 'hex').toString('base64');
 
+function freezeJson(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) freezeJson(item);
+  } else if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) freezeJson(value[key]);
+  }
+  return value && typeof value === 'object' ? Object.freeze(value) : value;
+}
+
+function immutableEnvelope(value) {
+  return freezeJson(JSON.parse(JSON.stringify(value)));
+}
+
 function validateCoordinates(namespace, packageName, version) {
   if (!IDENTIFIER.test(namespace) || namespace.length < 3 ||
       !IDENTIFIER.test(packageName) || !VERSION.test(version)) {
@@ -188,6 +201,7 @@ export function createRegistryService(ports) {
         fail(503, 'artifact_storage_unavailable', 'Artifact storage is temporarily unavailable.');
       }
 
+      const signedEnvelope = immutableEnvelope(provenance);
       const metadata = Object.freeze({
         name: subject.name,
         version: reservation.version,
@@ -198,7 +212,7 @@ export function createRegistryService(ports) {
           mediaType: 'application/vnd.vundeka.source-package+tar',
           sha256: digest, integrity: integrity(digest), size: bytes.byteLength
         }),
-        provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId, envelope: provenance }),
+        provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId, envelope: signedEnvelope }),
         publisher: Object.freeze({ id: principal.subjectId, namespace: reservation.namespace }),
         status: 'available',
         publishedAt: new Date(now()).toISOString()
@@ -207,7 +221,7 @@ export function createRegistryService(ports) {
         return await repository.publishVersion({
           uploadId, namespace: reservation.namespace, packageName: reservation.packageName,
           version: reservation.version, publisherId: principal.subjectId, metadata,
-          provenance, idempotencyKey
+          provenance: signedEnvelope, idempotencyKey
         });
       } catch {
         // Do not reject or unlock a version after a transient metadata-store
