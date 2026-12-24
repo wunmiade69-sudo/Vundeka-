@@ -111,8 +111,8 @@ test('write tool execution requires a separate tenant-scoped human approval and 
   assert.ok(pending.approvalId);
   assert.equal(state.pending.get(pending.approvalId).argumentsDigest, pending.approvalRequest.argumentsDigest);
 
-  const selfApproval = await host.approve({ token: userToken, approvalId: pending.approvalId });
-  assert.equal(selfApproval.reason, 'approval_scope_required');
+  const selfApproval = await host.approve({ token: token('user-1', ['agent:run:catalog-agent', 'agent:approve:tenant-a']), approvalId: pending.approvalId });
+  assert.equal(selfApproval.reason, 'approval_not_available');
   const approved = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
   assert.equal(approved.status, 'approved');
 
@@ -138,4 +138,18 @@ test('prevents cross-tenant or self-approval and approval of expired requests', 
   stored.expiresAt = new Date(now - 1).toISOString();
   const expired = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
   assert.equal(expired.reason, 'approval_not_available');
+});
+
+
+test('rejects an approver from another tenant even with their own tenant approval scope', async () => {
+  const { host } = setup();
+  const userToken = token('user-1', ['agent:run:catalog-agent']);
+  const pending = await host.runTurn({ token: userToken, agentId: 'catalog-agent', input: { query: 'tea' } });
+  const otherTenant = signPrincipalToken({
+    iss: issuer, sub: 'reviewer-b', tenant: 'tenant-b', aud: audience,
+    iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
+    jti: 'token-reviewer-b', scopes: ['agent:approve:tenant-b']
+  }, pair.privateKey);
+  const result = await host.approve({ token: otherTenant, approvalId: pending.approvalId });
+  assert.equal(result.reason, 'approval_scope_required');
 });
