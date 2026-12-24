@@ -136,7 +136,8 @@ export function createRegistryService(ports) {
   }
 
   async function rateLimit(key, limit, windowMs) {
-    const result = await rateLimiter.consume(key, { limit, windowMs });
+    const safeKey = 'service:' + createHash('sha256').update(String(key)).digest('hex');
+    const result = await rateLimiter.consume(safeKey, { limit, windowMs });
     if (!result?.allowed) fail(429, 'rate_limited', 'Registry publishing rate limit exceeded.');
   }
 
