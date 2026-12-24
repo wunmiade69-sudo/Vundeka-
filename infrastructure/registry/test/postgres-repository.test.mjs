@@ -50,6 +50,11 @@ function fakePool() {
       Object.assign(row, { status: 'published', result: JSON.parse(params[1]) });
       return { rows: [{ upload_id: row.upload_id }] };
     }
+    if (sql.startsWith('SELECT metadata FROM (')) return { rows: [] };
+    if (sql.includes('versions_count')) return { rows: [{ versions_count: 1, latest: { name: '@studio/ui', version: '1.2.3' } }] };
+    if (sql.startsWith('SELECT metadata FROM vundeka_registry_versions WHERE namespace') && sql.includes('ORDER BY published_at')) {
+      return { rows: [{ metadata: { version: '1.2.3' } }, { metadata: { version: '1.2.2' } }] };
+    }
     if (sql.startsWith('SELECT metadata FROM vundeka_registry_versions WHERE metadata')) {
       const row = [...state.versions.values()].find(x => x.metadata.artifact.sha256 === params[0]);
       return { rows: row ? [{ metadata: row.metadata }] : [] };
@@ -138,4 +143,20 @@ test('repository rejects completion fingerprints that change during validation',
   await assert.rejects(() => repository.markValidating(reservation.id, {
     idempotencyKey: 'other-completion-key-123456', digest: 'c'.repeat(64), provenanceKeyId: 'd'.repeat(64)
   }), error => error instanceof RegistryRepositoryConflict);
+});
+
+
+test('PostgreSQL repository bounds version pagination and excludes yanked packages from discovery', async () => {
+  const pool = fakePool();
+  const repository = createPostgresRegistryRepository({ pool });
+  const summary = await repository.getPackageSummary('studio', 'ui');
+  assert.equal(summary.latestVersion, '1.2.3');
+  const first = await repository.listVersions('studio', 'ui', { limit: 1 });
+  assert.equal(first.items.length, 1);
+  assert.ok(first.nextCursor);
+  const second = await repository.listVersions('studio', 'ui', { limit: 1, cursor: first.nextCursor });
+  assert.equal(second.items.length, 1);
+  const search = await repository.searchPackages('ui', { limit: 10 });
+  assert.deepEqual(search.items, []);
+  assert.ok(pool.state.statements.some(sql => sql.includes("metadata->>'status' <> 'yanked'")));
 });
