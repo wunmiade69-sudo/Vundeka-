@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Vundeka Package Registry API",
-    "version": "1.0.0-alpha.1",
-    "description": "Proposed v1 API contract. No production registry is deployed by Vundeka 0.8.1."
+    "version": "1.0.0-alpha.2",
+    "description": "Alpha implementation contract for the Vundeka registry service. Production deployment is not yet enabled."
   },
   "servers": [
     {
@@ -296,19 +296,60 @@
             "in": "header",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Vundeka-Provenance",
+            "in": "header",
+            "required": true,
+            "description": "Base64url-encoded JSON Ed25519 provenance envelope.",
+            "schema": {
+              "type": "string",
+              "maxLength": 2097152
             }
           }
         ],
         "responses": {
-          "202": {
-            "description": "Validation queued; poll upload status"
+          "200": {
+            "description": "Artifact validated, provenance verified and immutable publication committed."
           },
-          "404": {
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/vnd.vundeka.source-package+tar": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
           }
         }
       }
