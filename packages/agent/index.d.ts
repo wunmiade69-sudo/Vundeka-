@@ -160,3 +160,12 @@ export function createAgentHost(ports: AgentHostPorts): Readonly<{
   runTurn(input: { token: string; agentId: string; input: unknown; approvalId?: string; signal?: AbortSignal; onEvent?: (event: unknown) => void }): Promise<unknown>;
   approve(input: { token: string; approvalId: string }): Promise<unknown>;
 }>;
+
+
+export interface PostgresApprovalStore {
+  createPending(record: unknown): Promise<{ approvalId: string }>;
+  getPending(approvalId: string): Promise<unknown>;
+  approvePending(approvalId: string, input: { expectedStatus: 'pending'; approvedBy: string; approvedAt: string }): Promise<{ status: 'approved' | 'conflict' }>;
+  consumeApproved(approvalId: string, expected: unknown): Promise<unknown>;
+}
+export function createPostgresApprovalStore(options: { pool: { query(sql: string, params?: unknown[]): Promise<{ rows?: unknown[] }> } }): PostgresApprovalStore;
