@@ -1,0 +1,194 @@
+import { createHash } from 'node:crypto';
+import { verifyProvenance } from './provenance.mjs';
+
+const DIGEST = /^[a-f0-9]{64}$/;
+const IDENTIFIER = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
+const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+
+export class RegistryServiceError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'RegistryServiceError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const fail = (status, code, message) => { throw new RegistryServiceError(status, code, message); };
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
+  Reflect.ownKeys(value).every(key => typeof key === 'string' &&
+    Object.prototype.hasOwnProperty.call(Object.getOwnPropertyDescriptor(value, key) || {}, 'value'));
+const text = (value, max = 512) => typeof value === 'string' && value.length > 0 &&
+  value.trim() === value && value.length <= max;
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const integrity = digest => 'sha256-' + Buffer.from(digest, 'hex').toString('base64');
+
+function validateCoordinates(namespace, packageName, version) {
+  if (!IDENTIFIER.test(namespace) || namespace.length < 3 ||
+      !IDENTIFIER.test(packageName) || !VERSION.test(version)) {
+    fail(400, 'invalid_package_coordinate', 'Package namespace, name or exact SemVer version is invalid.');
+  }
+}
+
+function validateManifest(manifest) {
+  if (!isRecord(manifest)) fail(422, 'invalid_manifest', 'A plain package manifest is required.');
+  const allowed = new Set(['name', 'version', 'description', 'license', 'exports', 'dependencies', 'engines']);
+  if (Object.keys(manifest).some(key => !allowed.has(key))) fail(422, 'invalid_manifest', 'The package manifest contains unsupported fields.');
+  if (manifest.description !== undefined && !text(manifest.description, 2048)) fail(422, 'invalid_manifest', 'Manifest description is invalid.');
+  if (manifest.license !== undefined && !text(manifest.license, 128)) fail(422, 'invalid_manifest', 'Manifest license is invalid.');
+  if (manifest.exports !== undefined && !isRecord(manifest.exports)) fail(422, 'invalid_manifest', 'Manifest exports must be an object.');
+  if (manifest.dependencies !== undefined && !isRecord(manifest.dependencies)) fail(422, 'invalid_manifest', 'Manifest dependencies must be an object.');
+  return Object.freeze({ ...manifest });
+}
+
+function assertBytes(value, maxBytes) {
+  if (!(value instanceof Uint8Array) || value.byteLength < 1 || value.byteLength > maxBytes) {
+    fail(value instanceof Uint8Array && value.byteLength > maxBytes ? 413 : 400,
+      value instanceof Uint8Array && value.byteLength > maxBytes ? 'artifact_too_large' : 'invalid_artifact',
+      'Artifact must be a non-empty byte array within the configured size limit.');
+  }
+  return value;
+}
+
+function requirePorts(ports) {
+  const required = {
+    repository: ['reserveVersion', 'getUpload', 'markValidating', 'publishVersion', 'getVersionByDigest', 'getVersion'],
+    objectStore: ['putImmutable', 'get'],
+    authenticatePublisher: null,
+    rateLimiter: ['consume'],
+    validateArtifact: null
+  };
+  for (const [name, methods] of Object.entries(required)) {
+    if (!ports[name] || (methods && methods.some(method => typeof ports[name][method] !== 'function')) ||
+        (!methods && typeof ports[name] !== 'function')) {
+      throw new TypeError('Registry service requires a valid ' + name + ' adapter.');
+    }
+  }
+}
+
+function authorizeScope(principal, namespace, packageName) {
+  if (!isRecord(principal) || !text(principal.subjectId, 256) ||
+      !Array.isArray(principal.scopes) || !principal.scopes.includes('package:publish:' + namespace + '/' + packageName)) {
+    fail(403, 'publisher_scope_required', 'Publisher is not authorized for this exact package scope.');
+  }
+  return principal;
+}
+
+export function createRegistryService(ports) {
+  if (!isRecord(ports)) throw new TypeError('Registry service adapters are required.');
+  requirePorts(ports);
+  const {
+    repository, objectStore, authenticatePublisher, rateLimiter,
+    validateArtifact, trustedKeys, provenancePolicy = {}, maxArtifactBytes = MAX_ARTIFACT_BYTES,
+    now = () => Date.now()
+  } = ports;
+  if (!Number.isSafeInteger(maxArtifactBytes) || maxArtifactBytes < 1 || maxArtifactBytes > MAX_ARTIFACT_BYTES) {
+    throw new RangeError('maxArtifactBytes must be between 1 and 64 MiB.');
+  }
+  if (typeof now !== 'function') throw new TypeError('now must be a function.');
+
+  async function publisher(token, namespace, packageName) {
+    if (!text(token, 8192)) fail(401, 'unauthenticated', 'A valid publisher bearer token is required.');
+    const principal = await authenticatePublisher(token);
+    return authorizeScope(principal, namespace, packageName);
+  }
+
+  async function rateLimit(key, limit, windowMs) {
+    const result = await rateLimiter.consume(key, { limit, windowMs });
+    if (!result?.allowed) fail(429, 'rate_limited', 'Registry publishing rate limit exceeded.');
+  }
+
+  return Object.freeze({
+    async reservePublish({ token, namespace, packageName, version, idempotencyKey, manifest, artifactSize }) {
+      validateCoordinates(namespace, packageName, version);
+      if (!text(idempotencyKey, 128) || idempotencyKey.length < 16) fail(400, 'invalid_idempotency_key', 'A 16–128 character Idempotency-Key is required.');
+      if (!Number.isSafeInteger(artifactSize) || artifactSize < 1 || artifactSize > maxArtifactBytes) fail(413, 'invalid_artifact_size', 'Artifact size is outside the supported limit.');
+      const principal = await publisher(token, namespace, packageName);
+      await rateLimit('publish:' + principal.subjectId, 20, 60 * 60 * 1000);
+      const safeManifest = validateManifest(manifest);
+      if (safeManifest.name !== '@' + namespace + '/' + packageName || safeManifest.version !== version) {
+        fail(422, 'manifest_coordinate_mismatch', 'Manifest name and version must match the reserved package coordinate.');
+      }
+      return repository.reserveVersion({
+        namespace, packageName, version, manifest: safeManifest, artifactSize,
+        publisherId: principal.subjectId, idempotencyKey,
+        expiresAt: new Date(now() + 30 * 60 * 1000).toISOString()
+      });
+    },
+
+    async completePublish({ token, uploadId, idempotencyKey, artifact, provenance }) {
+      if (!text(uploadId, 128) || !text(idempotencyKey, 128) || idempotencyKey.length < 16) {
+        fail(400, 'invalid_completion_request', 'Upload ID and idempotency key are required.');
+      }
+      const reservation = await repository.getUpload(uploadId);
+      if (!reservation) fail(404, 'upload_not_found', 'Upload reservation was not found.');
+      validateCoordinates(reservation.namespace, reservation.packageName, reservation.version);
+      const principal = await publisher(token, reservation.namespace, reservation.packageName);
+      if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
+      if (reservation.status === 'published') return reservation.result;
+      if (reservation.status !== 'reserved' && reservation.status !== 'validating') fail(409, 'upload_not_completable', 'Upload is not in a completable state.');
+      const bytes = assertBytes(artifact, maxArtifactBytes);
+      if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
+      const digest = sha256(bytes);
+      const subject = { name: '@' + reservation.namespace + '/' + reservation.packageName, version: reservation.version, sha256: digest };
+      const verified = verifyProvenance(provenance, {
+        trustedKeys, expectedSubject: subject, now: now(),
+        maxAgeMs: provenancePolicy.maxAgeMs ?? 24 * 60 * 60 * 1000,
+        allowedClockSkewMs: provenancePolicy.allowedClockSkewMs ?? 5 * 60 * 1000
+      });
+      if (!verified.valid) fail(422, 'provenance_rejected', 'Artifact provenance could not be verified: ' + verified.reason + '.');
+      await rateLimit('complete:' + principal.subjectId, 60, 60 * 60 * 1000);
+      await repository.markValidating(uploadId, { idempotencyKey, digest, provenanceKeyId: verified.keyId });
+      try {
+        await validateArtifact(bytes, { namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version });
+        await objectStore.putImmutable(digest, bytes, bytes.byteLength);
+        const metadata = Object.freeze({
+          name: subject.name,
+          version: reservation.version,
+          format: 1,
+          type: 'source',
+          exports: reservation.manifest.exports || {},
+          artifact: Object.freeze({ sha256: digest, integrity: integrity(digest), size: bytes.byteLength }),
+          provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId }),
+          status: 'available',
+          publishedAt: new Date(now()).toISOString()
+        });
+        const result = await repository.publishVersion({
+          uploadId, namespace: reservation.namespace, packageName: reservation.packageName,
+          version: reservation.version, publisherId: principal.subjectId, metadata,
+          provenance, idempotencyKey
+        });
+        return result;
+      } catch (error) {
+        await repository.markRejected(uploadId, {
+          code: error instanceof RegistryServiceError ? error.code : 'validation_failed'
+        }).catch(() => {});
+        if (error instanceof RegistryServiceError) throw error;
+        fail(422, 'validation_failed', 'Artifact validation or publication failed.');
+      }
+    },
+
+    async downloadArtifact({ digest }) {
+      if (typeof digest !== 'string' || !DIGEST.test(digest)) fail(400, 'invalid_digest', 'A lowercase SHA-256 digest is required.');
+      const metadata = await repository.getVersionByDigest(digest);
+      if (!metadata || !metadata.artifact || metadata.artifact.sha256 !== digest) fail(404, 'artifact_not_found', 'Artifact was not found.');
+      if (metadata.status === 'yanked') fail(404, 'artifact_not_found', 'Artifact is not available for download.');
+      const result = await objectStore.get(digest);
+      const bytes = result instanceof Uint8Array ? result : result?.body;
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength !== metadata.artifact.size ||
+          sha256(bytes) !== digest) {
+        fail(502, 'artifact_integrity_failure', 'Stored artifact failed digest or size verification.');
+      }
+      return Object.freeze({ bytes, metadata });
+    },
+
+    async getVersion({ namespace, packageName, version }) {
+      validateCoordinates(namespace, packageName, version);
+      const metadata = await repository.getVersion(namespace, packageName, version);
+      if (!metadata) fail(404, 'version_not_found', 'Package version was not found.');
+      return metadata;
+    }
+  });
+}
