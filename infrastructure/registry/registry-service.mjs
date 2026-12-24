@@ -4,7 +4,7 @@ import { verifyProvenance } from './provenance.mjs';
 const DIGEST = /^[a-f0-9]{64}$/;
 const IDENTIFIER = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
-const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 
 async function collectArtifactBody(value, maxBytes) {
   if (value instanceof Uint8Array) return value;
@@ -54,9 +54,19 @@ function validateManifest(manifest) {
   if (Object.keys(manifest).some(key => !allowed.has(key))) fail(422, 'invalid_manifest', 'The package manifest contains unsupported fields.');
   if (manifest.description !== undefined && !text(manifest.description, 2048)) fail(422, 'invalid_manifest', 'Manifest description is invalid.');
   if (manifest.license !== undefined && !text(manifest.license, 128)) fail(422, 'invalid_manifest', 'Manifest license is invalid.');
-  if (manifest.exports !== undefined && !isRecord(manifest.exports)) fail(422, 'invalid_manifest', 'Manifest exports must be an object.');
+  if (!isRecord(manifest.exports) || Object.keys(manifest.exports).length < 1 || Object.keys(manifest.exports).length > 64) {
+    fail(422, 'invalid_manifest', 'Manifest must declare between 1 and 64 source exports.');
+  }
+  for (const [key, target] of Object.entries(manifest.exports)) {
+    if (!/^(?:\.|\.\/[a-z0-9][a-z0-9._/-]*)$/.test(key) ||
+        typeof target !== 'string' || target.startsWith('/') || target.includes('\\') ||
+        target.split('/').some(part => part === '..' || part === '.') ||
+        !/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.(?:vdk|paxi)$/.test(target)) {
+      fail(422, 'invalid_manifest', 'Manifest exports must resolve to safe relative .vdk or .paxi source files.');
+    }
+  }
   if (manifest.dependencies !== undefined && !isRecord(manifest.dependencies)) fail(422, 'invalid_manifest', 'Manifest dependencies must be an object.');
-  return Object.freeze({ ...manifest });
+  return Object.freeze({ ...manifest, exports: Object.freeze({ ...manifest.exports }) });
 }
 
 function assertBytes(value, maxBytes) {
@@ -101,7 +111,7 @@ export function createRegistryService(ports) {
     now = () => Date.now()
   } = ports;
   if (!Number.isSafeInteger(maxArtifactBytes) || maxArtifactBytes < 1 || maxArtifactBytes > MAX_ARTIFACT_BYTES) {
-    throw new RangeError('maxArtifactBytes must be between 1 and 64 MiB.');
+    throw new RangeError('maxArtifactBytes must be between 1 and 50 MiB.');
   }
   if (typeof now !== 'function') throw new TypeError('now must be a function.');
 
@@ -170,8 +180,12 @@ export function createRegistryService(ports) {
           format: 1,
           type: 'source',
           exports: reservation.manifest.exports || {},
-          artifact: Object.freeze({ sha256: digest, integrity: integrity(digest), size: bytes.byteLength }),
+          artifact: Object.freeze({
+            mediaType: 'application/vnd.vundeka.source-package+tar',
+            sha256: digest, integrity: integrity(digest), size: bytes.byteLength
+          }),
           provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId }),
+          publisher: Object.freeze({ id: principal.subjectId, namespace: reservation.namespace }),
           status: 'available',
           publishedAt: new Date(now()).toISOString()
         });
