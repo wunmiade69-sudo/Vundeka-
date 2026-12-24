@@ -23,11 +23,12 @@ test('exposes only explicitly granted capabilities on mobile and desktop targets
   });
   assert.equal(invoked, 1);
   await assert.rejects(() => host.invoke('device.location'), /not granted/);
-  await assert.rejects(() => host.invoke('device.camera', null), /must be registered/).catch(() => {});
 });
 
-test('fails closed for missing adapters, duplicate grants and invalid targets', () => {
-  assert.throws(() => createPlatformHost({ target: 'android', capabilities: ['device.camera'] }), /No trusted/).doesNotThrow;
+test('fails closed for missing adapters, duplicate grants and invalid targets', async () => {
+  const unbound = createPlatformHost({ target: 'android', capabilities: ['device.camera'] });
+  assert.equal(unbound.hasCapability('device.camera'), false);
+  await assert.rejects(() => unbound.invoke('device.camera'), /No trusted host adapter/);
   assert.throws(() => createPlatformHost({
     target: 'android',
     capabilities: ['device.camera', 'device.camera']
