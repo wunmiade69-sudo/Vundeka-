@@ -96,3 +96,20 @@ test('HTTP handler rejects missing credentials, malformed bodies, oversized path
   assert.ok(error.requestId);
   assert.equal('stack' in error, false);
 });
+
+
+test('HTTP handler bounds provenance headers before JSON parsing', async () => {
+  const handle = createRegistryHttpHandler({ service: serviceStub() });
+  const response = await handle(new Request('https://registry.test/v1/uploads/upload-123/complete', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer valid-publisher-token',
+      'idempotency-key': 'complete-key-123456',
+      'content-type': 'application/vnd.vundeka.source-package+tar',
+      'x-vundeka-provenance': 'a'.repeat(8193)
+    },
+    body: new Uint8Array([1])
+  }));
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, 'missing_provenance');
+});
