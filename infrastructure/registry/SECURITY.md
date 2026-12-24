@@ -2,8 +2,8 @@
 
 This package supplies production-oriented adapter boundaries. It is not a deployment by itself.
 
-## PostgreSQL migrations
-Use a dedicated migration role with DDL privileges. The runner takes a PostgreSQL advisory lock, applies each migration transactionally, stores SHA-256 checksums, rejects edits to applied migrations, and always releases its connection. Back up before applying migrations. Migrations must be numbered, append-only, and safe to run transactionally.
+## PostgreSQL migrations and metadata repository
+Use a dedicated migration role with DDL privileges. The runner takes a PostgreSQL advisory lock, applies each migration transactionally, stores SHA-256 checksums, rejects edits to applied migrations, and always releases its connection. Back up before applying migrations. Migrations must be numbered, append-only, and safe to run transactionally. Apply `migrations/0001_registry_core.sql` to create upload reservations and immutable package-version metadata. `postgres-repository.mjs` uses row locks and conditional state transitions for idempotent reservation, validation, rejection and publication. The service relies on the database enforcing unique package coordinates and publisher idempotency keys. The adapter still needs real PostgreSQL concurrency/failover tests and an operational migration/backup drill before production.
 
 ## Shared rate limiting
 Use one Redis deployment shared by every API replica. The limiter performs an atomic fixed-window increment and TTL assignment. For authentication, publishing, upload reservation, and completion endpoints, Redis failure must fail closed at the HTTP boundary; do not silently fall back to a process-local counter. Configure Redis authentication, TLS, network isolation, eviction policy, and persistence according to operational requirements.
@@ -22,3 +22,8 @@ Do not expose the registry publicly until real PostgreSQL and Redis integration 
 The adjacent `provenance.mjs` module implements canonical Ed25519 attestation signing and verification primitives. It binds a package coordinate and immutable SHA-256 digest to a builder, build invocation and declared materials. Verification requires an independently provisioned trusted-key map and can enforce the expected artifact subject and age policy.
 
 This does **not** yet make registry publish or download provenance-enforced. The HTTP service must integrate the verifier after independently hashing uploaded/downloaded bytes, persist attestations immutably, require signatures for configured namespaces, and manage signing keys through a KMS/HSM-backed rotation and revocation process. Until those integrations and real storage/API end-to-end tests exist, provenance remains an opt-in infrastructure primitive and the public registry remains alpha.
+
+
+## Service assembly
+
+`registry-service.mjs` composes the PostgreSQL repository, private content-addressed object store, shared Redis rate limiter, scoped publisher authenticator, trusted Ed25519 key set and isolated archive validator. Publication verifies the exact archive digest and provenance before storage; downloads verify the stored bytes and signed provenance again. The service is an injectable application layer; a production HTTP deployment, quarantine upload endpoint and KMS/HSM key lifecycle are separate operational integrations.
