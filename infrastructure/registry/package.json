@@ -12,6 +12,7 @@
   },
   "exports": {
     "./provenance": "./provenance.mjs",
-    "./service": "./registry-service.mjs"
+    "./service": "./registry-service.mjs",
+    "./postgres-repository": "./postgres-repository.mjs"
   }
 }
