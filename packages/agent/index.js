@@ -8,3 +8,5 @@ export { createToolBindingRegistry, resolveToolBinding } from './bindings.js';
 export { runAgentTurn } from './runtime.js';
 
 export { createAgentHost, signPrincipalToken, verifyPrincipalToken } from './authority.js';
+
+export { createPostgresApprovalStore } from './approval-store-postgres.js';
