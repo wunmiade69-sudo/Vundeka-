@@ -31,7 +31,7 @@ const tool = {
 const resource = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' };
 
 function setup() {
-  const state = { pending: new Map(), consumed: new Set(), invoked: 0, sequence: 0 };
+  const state = { pending: new Map(), consumed: new Set(), invoked: 0, sequence: 0, beforeApprove: null };
   const approvalStore = {
     async createPending(record) {
       const approvalId = 'approval-' + (++state.sequence);
@@ -41,7 +41,15 @@ function setup() {
     async getPending(id) { return state.pending.get(id) || null; },
     async approvePending(id, update) {
       const record = state.pending.get(id);
-      if (!record || record.status !== update.expectedStatus) return { status: 'conflict' };
+      state.beforeApprove?.(record, update);
+      if (!record || record.status !== update.expectedStatus ||
+          record.tenantId !== update.tenantId || record.subjectId !== update.subjectId ||
+          record.agentName !== update.agentName || record.toolName !== update.toolName ||
+          record.capability !== update.capability || record.resource.type !== update.resourceType ||
+          record.resource.id !== update.resourceId || record.argumentsDigest !== update.argumentsDigest ||
+          record.subjectId === update.approvedBy || Date.parse(record.expiresAt) <= Date.parse(update.approvedAt)) {
+        return { status: 'conflict' };
+      }
       Object.assign(record, { status: 'approved', approvedBy: update.approvedBy, approvedAt: update.approvedAt });
       return record;
     },
@@ -153,4 +161,36 @@ test('rejects an approver from another tenant even with their own tenant approva
   }, pair.privateKey);
   const result = await host.approve({ token: otherTenant, approvalId: pending.approvalId });
   assert.equal(result.reason, 'approval_not_available');
+});
+
+
+test('approval compare-and-set rejects a request changed after the approver read it', async () => {
+  const { host, state } = setup();
+  const userToken = token('user-1', ['agent:run:catalog-agent']);
+  const reviewerToken = token('reviewer-1', ['agent:approve:tenant-a']);
+  const pending = await host.runTurn({ token: userToken, agentId: 'catalog-agent', input: { query: 'tea' } });
+  assert.equal(pending.status, 'approval_required');
+
+  state.beforeApprove = record => {
+    record.argumentsDigest = 'b'.repeat(64);
+  };
+  const result = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
+  assert.equal(result.status, 'denied');
+  assert.equal(result.reason, 'approval_state_conflict');
+  assert.equal(state.pending.get(pending.approvalId).status, 'pending');
+  assert.equal(state.invoked, 0);
+});
+
+test('approval compare-and-set rejects cross-tenant mutation after the initial lookup', async () => {
+  const { host, state } = setup();
+  const userToken = token('user-1', ['agent:run:catalog-agent']);
+  const reviewerToken = token('reviewer-1', ['agent:approve:tenant-a']);
+  const pending = await host.runTurn({ token: userToken, agentId: 'catalog-agent', input: { query: 'tea' } });
+  state.beforeApprove = record => {
+    record.tenantId = 'tenant-b';
+  };
+  const result = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
+  assert.equal(result.reason, 'approval_state_conflict');
+  assert.equal(state.pending.get(pending.approvalId).status, 'pending');
+  assert.equal(state.invoked, 0);
 });
