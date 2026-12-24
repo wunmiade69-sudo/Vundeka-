@@ -240,3 +240,21 @@ test('expired unstarted reservations cannot complete and report expired status',
     artifact: bytes, provenance: signedProvenance()
   }), error => error instanceof RegistryServiceError && error.status === 410);
 });
+
+
+
+test('published completion retries must match both the original key and archive digest', async () => {
+  const { service, state } = setup();
+  const request = {
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  };
+  const first = await service.completePublish(request);
+  const retry = await service.completePublish(request);
+  assert.deepEqual(retry, first);
+  const changed = new Uint8Array(bytes);
+  changed[0] ^= 0xff;
+  await assert.rejects(() => service.completePublish({ ...request, artifact: changed }),
+    error => error instanceof RegistryServiceError && error.status === 409);
+  assert.equal(state.validated, 1);
+});
