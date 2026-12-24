@@ -771,7 +771,10 @@ export function analyze(program) {
       } else {
         checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
         const conditionType = inferTypeDescriptor(node.condition, localTypes);
-        if (conditionType && conditionType !== 'boolean') {
+        if (conditionType && conditionType !== 'boolean' &&
+            isReference(node.condition) && states.has(node.condition.name)) {
+          add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
+        } else if (conditionType && conditionType !== 'boolean') {
           add(`if condition must be boolean; received ${describeDeclaredType(conditionType)}`, node, 'PAXI2064');
         } else if (!conditionType && typeof node.condition !== 'boolean') {
           add('if condition must have a statically verifiable boolean type', node, 'PAXI2064');
