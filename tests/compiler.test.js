@@ -1519,3 +1519,28 @@ test('object return inference fails closed when any property has an unknown type
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => /no statically verifiable type/.test(item.message)));
 });
+
+
+test('application if statements accept statically typed boolean expressions and reject invalid operands', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'app TypedApplicationIf {',
+    '  state count = 2',
+    '  page Home {',
+    '    if count > 0 { text("positive") } else { text("zero") }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const invalid = compile([
+    'import UI from "vundeka/ui"',
+    'app InvalidApplicationIf {',
+    '  page Home {',
+    '    if 1 && true { text("bad") } else { text("also bad") }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(invalid.success, false);
+  assert.ok(invalid.diagnostics.some(item => /Operator "&&" cannot be applied/.test(item.message)));
+});
