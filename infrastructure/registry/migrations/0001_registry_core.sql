@@ -46,3 +46,18 @@ CREATE INDEX IF NOT EXISTS vundeka_registry_versions_digest_idx
 
 CREATE INDEX IF NOT EXISTS vundeka_registry_versions_published_idx
   ON vundeka_registry_versions (namespace, package_name, published_at DESC);
+
+
+CREATE OR REPLACE FUNCTION vundeka_reject_package_version_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Published package version metadata is immutable';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS vundeka_registry_versions_immutable ON vundeka_registry_versions;
+CREATE TRIGGER vundeka_registry_versions_immutable
+  BEFORE UPDATE OR DELETE ON vundeka_registry_versions
+  FOR EACH ROW EXECUTE FUNCTION vundeka_reject_package_version_mutation();
