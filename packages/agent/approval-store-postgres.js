@@ -79,16 +79,26 @@ export function createPostgresApprovalStore({ pool } = {}) {
       });
     },
 
-    async approvePending(approvalId, { expectedStatus, approvedBy, approvedAt } = {}) {
+    async approvePending(approvalId, {
+      expectedStatus, tenantId, subjectId, agentName, toolName, capability,
+      resourceType, resourceId, argumentsDigest, approvedBy, approvedAt
+    } = {}) {
       if (typeof approvalId !== 'string' || !UUID.test(approvalId) ||
-          expectedStatus !== 'pending' || !text(approvedBy) || !timestamp(approvedAt)) {
+          expectedStatus !== 'pending' || !text(tenantId) || !text(subjectId) ||
+          !text(agentName) || !text(toolName) || !text(capability) ||
+          !text(resourceType) || !text(resourceId) || !DIGEST.test(argumentsDigest || '') ||
+          !text(approvedBy) || approvedBy === subjectId || !timestamp(approvedAt)) {
         return Object.freeze({ status: 'conflict' });
       }
       const result = await pool.query(
-        "UPDATE vundeka_agent_approvals SET status = 'approved', approved_by = $2, approved_at = $3::timestamptz " +
-        "WHERE approval_id = $1::uuid AND status = 'pending' AND subject_id <> $2 AND expires_at > $3::timestamptz " +
+        "UPDATE vundeka_agent_approvals SET status = 'approved', approved_by = $10, approved_at = $11::timestamptz " +
+        "WHERE approval_id = $1::uuid AND tenant_id = $2 AND subject_id = $3 " +
+        "AND agent_name = $4 AND tool_name = $5 AND capability = $6 " +
+        "AND resource_type = $7 AND resource_id = $8 AND arguments_digest = $9 " +
+        "AND status = 'pending' AND subject_id <> $10 AND expires_at > $11::timestamptz " +
         'RETURNING approval_id',
-        [approvalId, approvedBy, approvedAt]
+        [approvalId, tenantId, subjectId, agentName, toolName, capability,
+          resourceType, resourceId, argumentsDigest, approvedBy, approvedAt]
       );
       return Object.freeze({ status: result.rows?.length ? 'approved' : 'conflict' });
     },
