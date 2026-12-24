@@ -37,3 +37,8 @@ Use `createOciArtifactValidator()` from `oci-validator.mjs` as the registry serv
 ## HTTP edge requirements
 
 `createRegistryHttpHandler()` requires both a shared rate-limiter adapter and a trusted `clientAddress(request)` resolver. The resolver must read the peer address from the hosting platform's authenticated request metadata; do not trust arbitrary `X-Forwarded-For` values supplied by clients. The handler hashes the resolved address into a bounded Redis rate-limit key and limits all API routes, including public search and downloads. Publisher-scoped write limits are enforced separately by the service.
+
+
+## Immutable version records and reservation expiry
+
+The core migration uses a partial unique index for active reservations and published package coordinates. Expired, unstarted reservations are transitioned to `expired` before a coordinate can be reserved again; validation already in progress can retry only with the same completion fingerprint. Published version rows have a database trigger that rejects UPDATE and DELETE. If yanking or deprecation is added, implement it as a separate append-only status/audit overlay rather than mutating the signed metadata or artifact digest.
