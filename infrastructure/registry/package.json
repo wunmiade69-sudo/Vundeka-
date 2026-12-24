@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/registry-infrastructure",
-  "version": "0.8.6-alpha.1",
+  "version": "0.8.6-alpha.2",
   "private": true,
   "type": "module",
   "description": "Production infrastructure adapters for the Vundeka package registry",
@@ -13,6 +13,7 @@
   "exports": {
     "./provenance": "./provenance.mjs",
     "./service": "./registry-service.mjs",
-    "./postgres-repository": "./postgres-repository.mjs"
+    "./postgres-repository": "./postgres-repository.mjs",
+    "./http": "./http-handler.mjs"
   }
 }
