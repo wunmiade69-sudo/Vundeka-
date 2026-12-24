@@ -386,7 +386,9 @@ export function analyze(program) {
       if (value.length === 0) return { kind: 'array', elementType: 'never' };
       const elements = value.map(item => inferTypeDescriptor(item, localTypes, depth + 1));
       if (elements.some(item => !item)) return null;
-      return { kind: 'array', elementType: unionType(elements) };
+      const elementType = unionType(elements);
+      if (!elementType) return null;
+      return { kind: 'array', elementType };
     }
     if (isObjectLiteral(value)) {
       const properties = Object.create(null);
