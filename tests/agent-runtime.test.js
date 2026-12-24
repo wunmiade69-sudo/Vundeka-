@@ -147,7 +147,7 @@ test('rejects accessor properties in typed inputs without invoking getters', asy
     get() { invoked = true; return 'tea'; }
   });
   const result = await runAgentTurn(base({ input }));
-  assert.equal(result.reason, 'invalid_agent_input');
+  assert.equal(result.reason, 'invalid_request');
   assert.equal(invoked, false);
 });
 
