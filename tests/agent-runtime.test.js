@@ -172,3 +172,66 @@ test('rejects accessor-backed agent contracts before reading their properties', 
   assert.equal(result.reason, 'invalid_request');
   assert.equal(invoked, false);
 });
+
+
+test('rejects accessor-backed execution options before reading their properties', async () => {
+  let invoked = false;
+  const hostile = base({});
+  Object.defineProperty(hostile, 'agent', {
+    enumerable: true,
+    get() { invoked = true; return agent; }
+  });
+  const result = await runAgentTurn(hostile);
+  assert.equal(result.reason, 'invalid_request');
+  assert.equal(invoked, false);
+});
+
+test('rejects unknown object fields at agent and tool input boundaries', async () => {
+  const invalidAgentInput = await runAgentTurn(base({ input: { query: 'tea', admin: true } }));
+  assert.equal(invalidAgentInput.reason, 'invalid_agent_input');
+
+  const invalidToolInput = await runAgentTurn(base({
+    modelAdapter: { async next() {
+      return { type: 'tool_call', toolName: 'searchCatalog', arguments: { query: 'tea', admin: true } };
+    } }
+  }));
+  assert.equal(invalidToolInput.reason, 'invalid_tool_input');
+});
+
+test('freezes agent input and public tool schemas passed to model providers', async () => {
+  let observed = false;
+  const result = await runAgentTurn(base({
+    modelAdapter: { async next({ input, tools }) {
+      observed = Object.isFrozen(input) && Object.isFrozen(tools[0]) &&
+        Object.isFrozen(tools[0].params) && Object.isFrozen(tools[0].paramTypes);
+      return { type: 'final', output: { answer: 'found' } };
+    } }
+  }));
+  assert.equal(result.status, 'completed');
+  assert.equal(observed, true);
+});
+
+test('resource resolvers cannot mutate the arguments later sent to a tool handler', async () => {
+  let handlerInput;
+  const result = await runAgentTurn(base({
+    resourceResolver: async ({ input }) => {
+      assert.equal(Object.isFrozen(input), true);
+      return resource;
+    },
+    bindingRegistry: createToolBindingRegistry([{
+      binding: 'catalog.search',
+      handler: async input => {
+        handlerInput = input;
+        return { items: [input.query] };
+      }
+    }]),
+    modelAdapter: { async next({ messages }) {
+      return messages.length === 0
+        ? { type: 'tool_call', toolName: 'searchCatalog', arguments: { query: 'tea' } }
+        : { type: 'final', output: { answer: 'found' } };
+    } }
+  }));
+  assert.equal(result.status, 'completed');
+  assert.equal(handlerInput.query, 'tea');
+  assert.equal(Object.isFrozen(handlerInput), true);
+});
