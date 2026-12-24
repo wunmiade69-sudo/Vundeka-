@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS vundeka_agent_approvals (
   resource jsonb NOT NULL CHECK (jsonb_typeof(resource) = 'object'),
   resource_type text NOT NULL,
   resource_id text NOT NULL,
-  status text NOT NULL CHECK (status IN ('pending', 'approved', 'consumed', 'rejected')),
+  status text NOT NULL CHECK (status IN ('pending', 'approved', 'consumed', 'rejected', 'expired')),
   created_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
   approved_by text,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS vundeka_agent_approvals (
   CHECK ((status = 'pending' AND approved_by IS NULL AND approved_at IS NULL AND consumed_at IS NULL)
       OR (status = 'approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND consumed_at IS NULL)
       OR (status = 'consumed' AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND consumed_at IS NOT NULL)
-      OR status = 'rejected')
+      OR status IN ('rejected', 'expired'))
 );
 
 CREATE INDEX IF NOT EXISTS vundeka_agent_approvals_pending_tenant_idx
