@@ -556,3 +556,12 @@ The `@vundeka/agent` package now includes a provider-neutral `runAgentTurn()` ex
 
 The CLI exposes `node packages/cli/index.mjs language-server` for initial LSP diagnostics, keyword completion and hover. Production bundles emit external JavaScript source maps. These maps do not yet compose generated code back to every original `.vdk` source span; see [Editor Tooling](docs/EDITOR-TOOLING-0.10.3-alpha.16.md).
 
+
+
+## Platform hardening continuation — registry and agent authority
+
+The registry infrastructure now includes a provenance-enforced service layer: exact package-scoped publisher authorization, idempotent reservations, archive path validation, independently computed artifact digests, mandatory Ed25519 provenance verification, immutable content-addressed storage, retry-safe completion and verified downloads. See [Registry Service Security](infrastructure/registry/SECURITY.md). The service is adapter-driven and is not yet a deployed HTTP registry.
+
+The agent package now includes a trusted host boundary that verifies short-lived Ed25519 principal tokens, loads grants from authoritative stores, persists write approvals, prevents self/cross-tenant approval, and permits one-time execution only when the exact action fingerprint matches and current grants still authorize it. The production approval store must provide transactional single-use consumption; see [Agent Bounded Runtime](docs/AGENT-BOUNDED-RUNTIME-ALPHA-1.md).
+
+The static checker now rejects ill-typed logical/comparison operands and object literals with unknown property types instead of inferring unsafe partial types.
