@@ -60,7 +60,7 @@ function validateManifest(manifest) {
   for (const [key, target] of Object.entries(manifest.exports)) {
     if (!/^(?:\.|\.\/[a-z0-9][a-z0-9._/-]*)$/.test(key) ||
         typeof target !== 'string' || target.startsWith('/') || target.includes('\\') ||
-        target.split('/').some(part => part === '..' || part === '.') ||
+        target.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.') ||
         !/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.(?:vdk|paxi)$/.test(target)) {
       fail(422, 'invalid_manifest', 'Manifest exports must resolve to safe relative .vdk or .paxi source files.');
     }
