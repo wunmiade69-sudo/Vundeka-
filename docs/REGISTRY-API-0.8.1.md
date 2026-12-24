@@ -28,7 +28,7 @@ Public reads are cacheable where safe. Mutable package summaries and search resu
 | `GET /uploads/{uploadId}` | Read upload/validation operation status |
 | `POST /uploads/{uploadId}/complete` | Complete the upload and enqueue validation |
 
-Publish requests require a short-lived bearer token with the exact namespace/package publishing scope and an `Idempotency-Key`. Upload URLs are short-lived, single-use HTTPS capabilities for quarantine storage; they are not bearer credentials for the registry API. Completion returns `202 Accepted`. A client must poll the upload resource until the operation is published or rejected.
+Publish requests require a short-lived bearer token with the exact namespace/package publishing scope and an `Idempotency-Key`. The current Fetch-compatible handler accepts the source archive directly at `POST /uploads/{uploadId}/complete` using `application/vnd.vundeka.source-package+tar`; the signed provenance envelope is sent in the bounded `X-Vundeka-Provenance` base64url JSON header. Completion performs archive validation, digest verification, provenance verification, immutable object storage and metadata publication synchronously, returning `200` only after publication commits. Clients may poll `GET /uploads/{uploadId}` for status. A future quarantine/short-lived-upload URL flow may be introduced without changing the immutable package metadata contract.
 
 ## Response and error rules
 
@@ -42,3 +42,8 @@ Errors use a stable envelope: `code`, human-readable `message`, `requestId` and 
 - Upload completion is idempotent and does not mean publication succeeded.
 - Registry API credentials are never placed in browser bundles or package source.
 - The compiler never fetches package content.
+
+
+## Current service implementation
+
+The framework-neutral handler is `infrastructure/registry/http-handler.mjs`; it exposes package summary, version listing, exact version metadata, search, publisher reservation, upload status, binary completion and digest-addressed downloads beneath `/v1`. The PostgreSQL repository and migration provide transactional version reservations and immutable metadata persistence. This remains an alpha deployment foundation: production still requires concrete authentication/identity integration, KMS/HSM key lifecycle, real PostgreSQL/Redis/S3/OCI integration tests and operational controls.
