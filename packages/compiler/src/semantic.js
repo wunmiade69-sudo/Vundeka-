@@ -232,6 +232,13 @@ export function analyze(program) {
     if (fn.returnType && !isValidDeclaredType(fn.returnType)) {
       add(`Unsupported return type "${describeDeclaredType(fn.returnType)}" for function "${fn.name}". Supported types are string, number, boolean and nested object records.`, fn, 'VDKC0008');
     }
+    if (fn.returnType) {
+      for (const parameter of fn.params) {
+        if (!isValidDeclaredType(fn.paramTypes?.[parameter])) {
+          add(`Parameter "${parameter}" in typed function "${fn.name}" requires an explicit supported type annotation.`, fn, 'VDKC0008');
+        }
+      }
+    }
     functionDefinitions.set(fn.name, fn);
   }
   for (const constant of program.constants || []) {
@@ -615,7 +622,9 @@ export function analyze(program) {
       } else if (statement.type === 'ReturnStatement') {
         checkReferences(statement.value, statement, false, `${functionContext} return expression`, locals, scope);
         const actual = inferTypeDescriptor(statement.value, scope);
-        if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
+        if (fn.returnType && !actual) {
+          add(`The return expression in typed function "${fn.name}" has no statically verifiable type.`, statement, 'VDKC0008');
+        } else if (fn.returnType && actual && isValidDeclaredType(fn.returnType) && !isTypeAssignable(fn.returnType, actual)) {
           add(`Return value in function "${fn.name}" expects ${describeDeclaredType(fn.returnType)}, received ${describeDeclaredType(actual)}.`, statement, 'VDKC0008');
         }
       } else if (statement.type === 'IfStatement') {
