@@ -24,6 +24,7 @@ Commands:
         [--vundeka-env-file path] [--sandbox]     Isolate the build with Linux bubblewrap
         [--require-kernel-limits]                  Require Linux kernel rlimits (Linux/prlimit)
   dev [file.vdk|file.paxi] [--port number]        Start the loopback development server with HMR
+  language-server                                Start the Vundeka Language Server Protocol server on stdio
        [--host 127.0.0.1] [--sandbox]              Enable CSS and frontend app-module HMR
        [--require-kernel-limits]                  Require Linux kernel rlimits (Linux/prlimit)
 
@@ -105,6 +106,13 @@ async function loadManifest(cwd) {
 
 async function main() {
   const cwd = process.cwd();
+  if (command === 'language-server') {
+    if (args.length) throw new Error('Usage: vundeka language-server');
+    const { startLanguageServer } = await import('../language-server/index.js');
+    startLanguageServer();
+    return;
+  }
+
   if (command === 'install') {
     if (args.length) throw new Error('Usage: vundeka install');
     const result = await installPackages(cwd);
