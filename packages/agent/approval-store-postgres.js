@@ -30,16 +30,27 @@ export function createPostgresApprovalStore({ pool } = {}) {
     async createPending(record) {
       validatePending(record);
       const approvalId = randomUUID();
-      await pool.query(
-        'INSERT INTO vundeka_agent_approvals ' +
-        '(approval_id, tenant_id, subject_id, agent_name, tool_name, capability, arguments, arguments_digest, resource, resource_type, resource_id, status, created_at, expires_at) ' +
-        "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, 'pending', $12::timestamptz, $13::timestamptz)",
-        [approvalId, record.tenantId, record.subjectId, record.agentName, record.toolName,
-          record.capability, JSON.stringify(record.arguments), record.argumentsDigest,
-          JSON.stringify(record.resource), record.resource.type, record.resource.id,
-          record.createdAt, record.expiresAt]
-      );
-      return Object.freeze({ approvalId });
+      try {
+        await pool.query(
+          'INSERT INTO vundeka_agent_approvals ' +
+          '(approval_id, tenant_id, subject_id, agent_name, tool_name, capability, arguments, arguments_digest, resource, resource_type, resource_id, status, created_at, expires_at) ' +
+          "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, 'pending', $12::timestamptz, $13::timestamptz)",
+          [approvalId, record.tenantId, record.subjectId, record.agentName, record.toolName,
+            record.capability, JSON.stringify(record.arguments), record.argumentsDigest,
+            JSON.stringify(record.resource), record.resource.type, record.resource.id,
+            record.createdAt, record.expiresAt]
+        );
+        return Object.freeze({ approvalId });
+      } catch (error) {
+        if (error?.code !== '23505') throw error;
+        const existing = await pool.query(
+          "SELECT approval_id FROM vundeka_agent_approvals WHERE tenant_id = $1 AND subject_id = $2 AND agent_name = $3 AND tool_name = $4 AND capability = $5 AND resource_type = $6 AND resource_id = $7 AND arguments_digest = $8 AND status IN ('pending', 'approved') ORDER BY created_at DESC LIMIT 1",
+          [record.tenantId, record.subjectId, record.agentName, record.toolName,
+            record.capability, record.resource.type, record.resource.id, record.argumentsDigest]
+        );
+        if (!existing.rows?.[0]) throw error;
+        return Object.freeze({ approvalId: existing.rows[0].approval_id });
+      }
     },
 
     async getPending(approvalId) {
