@@ -149,6 +149,10 @@ export function createRegistryService(ports) {
       if (bytes.byteLength !== reservation.artifactSize) fail(422, 'artifact_size_mismatch', 'Uploaded artifact size does not match the reservation.');
       const digest = sha256(bytes);
       const subject = { name: '@' + reservation.namespace + '/' + reservation.packageName, version: reservation.version, sha256: digest };
+      if (reservation.status === 'validating' &&
+          (reservation.completion?.idempotencyKey !== idempotencyKey || reservation.completion?.digest !== digest)) {
+        fail(409, 'completion_conflict', 'An upload completion is already being processed with different content or an idempotency key.');
+      }
       const verified = verifyProvenance(provenance, {
         trustedKeys, expectedSubject: subject, now: now(),
         maxAgeMs: provenancePolicy.maxAgeMs ?? 24 * 60 * 60 * 1000,
