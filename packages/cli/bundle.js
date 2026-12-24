@@ -66,7 +66,7 @@ export async function bundleApplication({
       file: outputRoot + '/' + javascriptFile,
       format: 'es',
       inlineDynamicImports: true,
-      sourcemap: false,
+      sourcemap: true,
       compact: true,
       assetFileNames: assetInfo => assetInfo.name === stylesheetFile ? stylesheetFile : 'assets/[name]-[hash][extname]'
     });
