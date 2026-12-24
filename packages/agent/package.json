@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/agent",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "type": "module",
   "private": true,
   "description": "Vundeka agent runtime, signed identity and capability authorization",
