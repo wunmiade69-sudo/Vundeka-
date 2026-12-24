@@ -1378,3 +1378,50 @@ app LoopReturnPath { page Home { text("x") } }`);
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
 });
+
+
+test('control-flow analysis handles nested return branches and reports unreachable statements', () => {
+  const complete = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean, nested: boolean): number {
+  if flag {
+    if nested {
+      return 1
+    } else {
+      return 2
+    }
+  } else {
+    return 3
+  }
+}
+app NestedReturns { page Home { text("ok") } }`);
+  assert.equal(complete.success, true, JSON.stringify(complete.diagnostics));
+
+  const unreachable = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  if flag {
+    return 1
+  } else {
+    return 2
+  }
+  return 3
+}
+app UnreachableReturn { page Home { text("ok") } }`);
+  assert.equal(unreachable.success, true, JSON.stringify(unreachable.diagnostics));
+  assert.ok(unreachable.diagnostics.some(item => item.code === 'PAXI2094' && item.severity === 'warning'));
+});
+
+test('control-flow analysis rejects a nested branch that can fall through', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean, nested: boolean): number {
+  if flag {
+    if nested {
+      return 1
+    }
+  } else {
+    return 2
+  }
+}
+app IncompleteNestedReturns { page Home { text("x") } }`);
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => item.code === 'PAXI2093'));
+});
