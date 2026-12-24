@@ -8,7 +8,9 @@
     "open:ios": "cap open ios",
     "add:android": "cap add android",
     "add:ios": "cap add ios",
-    "build:web": "cd ../shared && node ../../packages/cli/index.mjs build"
+    "build:web": "cd ../shared && node ../../packages/cli/index.mjs build",
+    "build:android": "npm run sync && cd android && ./gradlew assembleDebug",
+    "build:ios": "npm run sync && cd ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
