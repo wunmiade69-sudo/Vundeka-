@@ -205,12 +205,12 @@ export async function runAgentTurn(options) {
   const allToolsByName = new Map(tools.map(tool => [tool.name, tool]));
   if (agent.tools.some(name => !allToolsByName.has(name))) return finish('failed', 'invalid_agent_contract', trace);
   const toolByName = new Map(agent.tools.map(name => [name, allToolsByName.get(name)]));
-  const publicTools = [...toolByName.values()].map(tool => Object.freeze({
+  const publicTools = Object.freeze([...toolByName.values()].map(tool => Object.freeze({
     name: tool.name,
-    params: [...(tool.params || [])],
+    params: immutableDataCopy([...(tool.params || [])]),
     paramTypes: immutableDataCopy(tool.paramTypes || {}),
     returnType: immutableDataCopy(tool.returnType)
-  }));
+  })));
 
   const normalizedInput = normalizeValue(input, agent.inputType);
   if (!normalizedInput.valid) return finish('failed', 'invalid_agent_input', trace);
