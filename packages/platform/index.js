@@ -56,7 +56,7 @@ function cloneJson(value, seen = new Set(), depth = 0) {
 
 function boundedClone(value, maxBytes) {
   const result = cloneJson(value);
-  const bytes = Buffer.byteLength(JSON.stringify(result), 'utf8');
+  const bytes = new TextEncoder().encode(JSON.stringify(result)).length;
   if (bytes > maxBytes) throw new RangeError('Platform payload exceeds the configured byte limit.');
   return result;
 }
