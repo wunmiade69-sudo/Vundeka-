@@ -99,3 +99,41 @@ test('supports keyword completion, hover and clearing diagnostics on close', asy
   assert.deepEqual(messages[0].params.diagnostics, []);
   server.stop();
 });
+
+
+
+test('language server indexes declarations for completion, definition, references and workspace symbols', async () => {
+  const input = new PassThrough(), output = new PassThrough(), server = createLanguageServer({ input, output });
+  let bytes = Buffer.alloc(0);
+  output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
+  server.start();
+  const uri = 'file:///tmp/symbols.vdk';
+  const source = [
+    'import UI from "vundeka/ui"',
+    'component Label() { text("Reusable") }',
+    'app Main { page Home { Label() } }'
+  ].join('\n');
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri, version: 1, text: source } }
+  }));
+  const useLine = source.split('\n')[2];
+  const useCharacter = useLine.indexOf('Label') + 2;
+  input.write(frame({ jsonrpc: '2.0', id: 10, method: 'textDocument/documentSymbol', params: { textDocument: { uri } } }));
+  input.write(frame({ jsonrpc: '2.0', id: 11, method: 'textDocument/completion', params: { textDocument: { uri } } }));
+  input.write(frame({ jsonrpc: '2.0', id: 12, method: 'textDocument/definition', params: { textDocument: { uri }, position: { line: 2, character: useCharacter } } }));
+  input.write(frame({ jsonrpc: '2.0', id: 13, method: 'textDocument/references', params: { textDocument: { uri }, position: { line: 2, character: useCharacter } } }));
+  input.write(frame({ jsonrpc: '2.0', id: 14, method: 'workspace/symbol', params: { query: 'Lab' } }));
+  await flush();
+  const messages = parseFrames(bytes);
+  const documentSymbols = messages.find(item => item.id === 10).result;
+  assert.ok(documentSymbols.some(item => item.name === 'Label'));
+  assert.ok(documentSymbols.some(item => item.name === 'Main'));
+  assert.ok(messages.find(item => item.id === 11).result.items.some(item => item.label === 'Label'));
+  const definition = messages.find(item => item.id === 12).result;
+  assert.equal(definition[0].uri, uri);
+  assert.equal(definition[0].range.start.line, 1);
+  assert.equal(messages.find(item => item.id === 13).result.length, 2);
+  assert.equal(messages.find(item => item.id === 14).result[0].name, 'Label');
+  server.stop();
+});
