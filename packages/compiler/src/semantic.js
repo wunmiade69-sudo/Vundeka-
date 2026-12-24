@@ -772,7 +772,11 @@ export function analyze(program) {
         }
       } else {
         checkReferences(node.condition, node, true, 'if condition', locals, localTypes);
-        const conditionType = inferTypeDescriptor(node.condition, localTypes);
+        const stateCondition = isReference(node.condition) ? states.get(node.condition.name) : null;
+        const stateConditionType = stateCondition
+          ? (stateCondition.annotation || inferLiteralType(stateCondition.initial))
+          : null;
+        const conditionType = inferTypeDescriptor(node.condition, localTypes) || stateConditionType;
         if (conditionType && conditionType !== 'boolean' &&
             isReference(node.condition) && states.has(node.condition.name)) {
           add('if conditions referencing application state must use a boolean state variable', node, 'PAXI2063');
