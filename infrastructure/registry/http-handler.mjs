@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { RegistryServiceError } from './registry-service.mjs';
 
 const MAX_JSON_BYTES = 256 * 1024;
@@ -114,7 +114,7 @@ function errorResponse(error, requestId) {
  * mounted in Node, a worker or a serverless adapter. It never exposes storage
  * credentials, filesystem paths or raw exceptions.
  */
-export function createRegistryHttpHandler({ service } = {}) {
+export function createRegistryHttpHandler({ service, rateLimiter, clientAddress } = {}) {
   if (!service || typeof service.reservePublish !== 'function' ||
       typeof service.completePublish !== 'function' ||
       typeof service.getUploadStatus !== 'function' ||
@@ -122,8 +122,10 @@ export function createRegistryHttpHandler({ service } = {}) {
       typeof service.getPackageSummary !== 'function' ||
       typeof service.listVersions !== 'function' ||
       typeof service.searchPackages !== 'function' ||
-      typeof service.downloadArtifact !== 'function') {
-    throw new TypeError('A complete Vundeka registry service is required.');
+      typeof service.downloadArtifact !== 'function' ||
+      !rateLimiter || typeof rateLimiter.consume !== 'function' ||
+      typeof clientAddress !== 'function') {
+    throw new TypeError('Registry service, shared rate limiter and trusted client-address resolver are required.');
   }
 
   return async function handle(request) {
@@ -131,6 +133,13 @@ export function createRegistryHttpHandler({ service } = {}) {
     try {
       if (!(request instanceof Request)) throw new HttpError(400, 'invalid_request', 'A Fetch Request is required.');
       const method = request.method.toUpperCase();
+      const address = clientAddress(request);
+      if (typeof address !== 'string' || !address.trim() || address.length > 128) {
+        throw new HttpError(503, 'client_address_unavailable', 'Trusted client address is unavailable for rate limiting.');
+      }
+      const addressKey = createHash('sha256').update(address).digest('hex');
+      const rate = await rateLimiter.consume('registry:http:' + addressKey, { limit: 120, windowMs: 60_000 });
+      if (!rate?.allowed) throw new HttpError(429, 'rate_limited', 'Registry request rate limit exceeded.');
       const url = new URL(request.url);
       const parts = segments(url.pathname);
       if (parts[0] === 'v1') parts.shift();
