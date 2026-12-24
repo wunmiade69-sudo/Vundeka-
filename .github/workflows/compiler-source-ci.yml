@@ -58,6 +58,11 @@ jobs:
           node --check packages/cli/isolate.js
           node --check packages/cli/build-worker.mjs
           node --check packages/cli/dev-server.js
+          node --check packages/agent/authority.js
+          node --check packages/agent/approval-store-postgres.js
+          node --check infrastructure/registry/registry-service.mjs
+          node --check platforms/mobile/src/platform-adapters.js
+          node --check platforms/desktop/src/platform-adapters.js
 
       - name: Run active compiler, build and resource-limit regression tests
         run: npm test
@@ -67,3 +72,10 @@ jobs:
           node packages/cli/index.mjs --help
           node packages/cli/index.mjs check examples/module-demo/main.vdk
           node packages/cli/index.mjs check examples/std-demo/main.vdk
+
+      - name: Build the shared Vundeka native-target application
+        working-directory: platforms/shared
+        run: |
+          node ../../packages/cli/index.mjs check main.vdk
+          node ../../packages/cli/index.mjs build --out dist-ci
+          node --input-type=module -e "import { access, rm } from 'node:fs/promises'; await access('dist-ci/index.html'); await rm('dist-ci', { recursive: true, force: true });"
