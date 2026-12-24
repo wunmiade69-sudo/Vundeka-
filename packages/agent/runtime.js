@@ -314,6 +314,7 @@ export async function runAgentTurn(options) {
         const approvalRequest = Object.freeze({
           agentName: agent.name,
           toolName: tool.name,
+          capability: tool.capability,
           arguments: safeArgs,
           argumentsDigest,
           resource: safeResource,
