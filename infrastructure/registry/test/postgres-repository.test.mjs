@@ -10,8 +10,15 @@ function fakePool() {
       const row = [...state.uploads.values()].find(x => x.publisher_id === params[0] && x.idempotency_key === params[1]);
       return { rows: row ? [{ ...row }] : [] };
     }
+    if (sql.startsWith("UPDATE vundeka_registry_uploads SET status = 'expired'")) {
+      for (const row of state.uploads.values()) {
+        if (row.namespace === params[0] && row.package_name === params[1] && row.version === params[2] &&
+            row.status === 'reserved' && Date.parse(row.expires_at) <= Date.now()) row.status = 'expired';
+      }
+      return { rows: [] };
+    }
     if (sql.startsWith('INSERT INTO vundeka_registry_uploads')) {
-      if ([...state.uploads.values()].some(x => x.namespace === params[1] && x.package_name === params[2] && x.version === params[3])) {
+      if ([...state.uploads.values()].some(x => x.namespace === params[1] && x.package_name === params[2] && x.version === params[3] && ['reserved', 'validating', 'published'].includes(x.status))) {
         const error = new Error('unique conflict'); error.code = '23505'; throw error;
       }
       const row = {
@@ -159,4 +166,26 @@ test('PostgreSQL repository bounds version pagination and excludes yanked packag
   const search = await repository.searchPackages('ui', { limit: 10 });
   assert.deepEqual(search.items, []);
   assert.ok(pool.state.statements.some(sql => sql.includes("metadata->>'status' <> 'yanked'")));
+});
+
+
+test('expired reservations release unpublished coordinates for a new idempotent upload', async () => {
+  const pool = fakePool();
+  const repository = createPostgresRegistryRepository({ pool });
+  const base = {
+    namespace: 'studio', packageName: 'ui', version: '1.2.3',
+    manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': './index.vdk' } },
+    artifactSize: 15, publisherId: 'publisher-1'
+  };
+  const old = await repository.reserveVersion({
+    ...base, idempotencyKey: 'expired-reservation-123456',
+    expiresAt: '2026-12-24T11:00:00.000Z'
+  });
+  const fresh = await repository.reserveVersion({
+    ...base, idempotencyKey: 'fresh-reservation-123456',
+    expiresAt: '2026-12-24T13:00:00.000Z'
+  });
+  assert.notEqual(fresh.id, old.id);
+  assert.equal((await repository.getUpload(old.id)).status, 'expired');
+  assert.equal(fresh.status, 'reserved');
 });
