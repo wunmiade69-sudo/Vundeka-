@@ -214,9 +214,13 @@ export function createRegistryService(ports) {
         await validateArtifact(bytes, {
           namespace: reservation.namespace, packageName: reservation.packageName, version: reservation.version
         });
-      } catch {
+      } catch (error) {
+        if (error?.validatorCode === 'VALIDATOR_BUSY' || error?.validatorCode === 'VALIDATOR_UNAVAILABLE' ||
+            error?.validatorCode === undefined) {
+          fail(503, 'validator_unavailable', 'Isolated package validation is temporarily unavailable; retry with the same completion key.');
+        }
         await repository.markRejected(uploadId, { code: 'validation_failed' }).catch(() => {});
-        fail(422, 'validation_failed', 'Artifact archive validation failed.');
+        fail(422, 'validation_failed', 'Artifact archive validation failed or exceeded validator resource limits.');
       }
 
       try {
