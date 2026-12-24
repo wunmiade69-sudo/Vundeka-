@@ -141,6 +141,17 @@ export function analyze(program) {
     startOffset: node?.startOffset,
     endOffset: node?.endOffset
   }));
+  const addWarning = (message, node, code) => diagnostics.push(createCompilerDiagnostic({
+    severity: 'warning',
+    code,
+    message,
+    line: node?.line ?? 1,
+    column: node?.column ?? 1,
+    file: node?.sourceFile,
+    sourceText: node?.sourceText,
+    startOffset: node?.startOffset,
+    endOffset: node?.endOffset
+  }));
   const uiImports = program.imports.filter(item => ['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI');
   const httpImports = program.imports.filter(item => ['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP');
   const invalidImports = program.imports.filter(item => !((['paxi/ui', 'vundeka/ui'].includes(item.source) && item.local === 'UI') || (['paxi/http', 'vundeka/http'].includes(item.source) && item.local === 'HTTP')));
@@ -627,16 +638,45 @@ export function analyze(program) {
     checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
   }
 
-  const statementsAlwaysReturn = statements => (statements || []).some(statement => {
-    if (statement.type === 'ReturnStatement') return true;
-    if (statement.type === 'IfStatement') {
-      return Array.isArray(statement.alternate) && statement.alternate.length > 0 &&
-        statementsAlwaysReturn(statement.consequent) && statementsAlwaysReturn(statement.alternate);
+  // A conservative, structured control-flow pass. Loops are deliberately
+  // considered capable of executing zero times; break/continue only terminate
+  // the current loop body, never prove that the function returns.
+  const analyzeControlFlow = (statements, loopDepth = 0) => {
+    let canFallThrough = true;
+    const unreachable = [];
+    for (const statement of statements || []) {
+      if (!canFallThrough) {
+        unreachable.push(statement);
+        continue;
+      }
+      if (statement.type === 'ReturnStatement') {
+        canFallThrough = false;
+      } else if (statement.type === 'IfStatement') {
+        const consequent = analyzeControlFlow(statement.consequent, loopDepth);
+        const hasAlternate = Array.isArray(statement.alternate) && statement.alternate.length > 0;
+        const alternate = hasAlternate
+          ? analyzeControlFlow(statement.alternate, loopDepth)
+          : { canFallThrough: true, unreachable: [] };
+        unreachable.push(...consequent.unreachable, ...alternate.unreachable);
+        canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
+      } else if (statement.type === 'ForEachStatement' || statement.type === 'WhileStatement') {
+        const body = analyzeControlFlow(statement.body, loopDepth + 1);
+        unreachable.push(...body.unreachable);
+        // The loop may execute zero times, so it cannot prove a function return.
+      } else if (loopDepth > 0 &&
+          (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement')) {
+        canFallThrough = false;
+      }
     }
-    return false;
-  });
+    return { canFallThrough, unreachable };
+  };
+
   for (const fn of program.functions || []) {
-    if (fn.returnType && !statementsAlwaysReturn(fn.body || [])) {
+    const flow = analyzeControlFlow(fn.body || []);
+    for (const statement of flow.unreachable) {
+      addWarning('Unreachable statement after a guaranteed return or loop-control transfer.', statement, 'PAXI2094');
+    }
+    if (fn.returnType && flow.canFallThrough) {
       add(`Function "${fn.name}" does not return a value on every control-flow path.`, fn, 'PAXI2093');
     }
   }
