@@ -117,6 +117,9 @@ test('dev server serves the built app and injects the HMR client', async t => {
   const bootstrapSource = await bootstrap.text();
   assert.match(bootstrapSource, /__paxiDispose/);
   assert.match(bootstrapSource, /__VUNDEKA_HMR_APP__/);
+  assert.match(bootstrapSource, /updateQueue/);
+  assert.match(bootstrapSource, /appliedVersion/);
+  assert.match(bootstrapSource, /graphVersion/);
 
   const bundle = await fetch(server.url + '/app.js');
   assert.equal(bundle.status, 200);
