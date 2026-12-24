@@ -6,6 +6,22 @@ const IDENTIFIER = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
 const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
+async function collectArtifactBody(value, maxBytes) {
+  if (value instanceof Uint8Array) return value;
+  const body = value?.body ?? value?.Body;
+  if (body instanceof Uint8Array) return body;
+  if (!body || typeof body[Symbol.asyncIterator] !== 'function') return null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of body) {
+    if (!(chunk instanceof Uint8Array)) return null;
+    size += chunk.byteLength;
+    if (size > maxBytes) fail(502, 'artifact_integrity_failure', 'Stored artifact exceeds its declared size.');
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks, size);
+}
+
 export class RegistryServiceError extends Error {
   constructor(status, code, message) {
     super(message);
@@ -54,7 +70,7 @@ function assertBytes(value, maxBytes) {
 
 function requirePorts(ports) {
   const required = {
-    repository: ['reserveVersion', 'getUpload', 'markValidating', 'publishVersion', 'getVersionByDigest', 'getVersion'],
+    repository: ['reserveVersion', 'getUpload', 'markValidating', 'markRejected', 'publishVersion', 'getVersionByDigest', 'getVersion'],
     objectStore: ['putImmutable', 'get'],
     authenticatePublisher: null,
     rateLimiter: ['consume'],
@@ -176,7 +192,7 @@ export function createRegistryService(ports) {
       if (!metadata || !metadata.artifact || metadata.artifact.sha256 !== digest) fail(404, 'artifact_not_found', 'Artifact was not found.');
       if (metadata.status === 'yanked') fail(404, 'artifact_not_found', 'Artifact is not available for download.');
       const result = await objectStore.get(digest);
-      const bytes = result instanceof Uint8Array ? result : result?.body;
+      const bytes = await collectArtifactBody(result, Math.min(maxArtifactBytes, metadata.artifact.size));
       if (!(bytes instanceof Uint8Array) || bytes.byteLength !== metadata.artifact.size ||
           sha256(bytes) !== digest) {
         fail(502, 'artifact_integrity_failure', 'Stored artifact failed digest or size verification.');
