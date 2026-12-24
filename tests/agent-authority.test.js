@@ -48,9 +48,10 @@ function setup() {
     async consumeApproved(id, expected) {
       const record = state.pending.get(id);
       if (!record || record.status !== 'approved' || state.consumed.has(id)) return null;
-      for (const key of ['subjectId', 'tenantId', 'agentName', 'toolName', 'capability', 'resourceType', 'resourceId', 'argumentsDigest']) {
+      for (const key of ['subjectId', 'tenantId', 'agentName', 'toolName', 'capability', 'argumentsDigest']) {
         if (record[key] !== expected[key]) return null;
       }
+      if (record.resource.type !== expected.resourceType || record.resource.id !== expected.resourceId) return null;
       state.consumed.add(id);
       return {
         approvalId: id, status: 'approved', subjectId: record.subjectId,
@@ -151,5 +152,5 @@ test('rejects an approver from another tenant even with their own tenant approva
     jti: 'token-reviewer-b', scopes: ['agent:approve:tenant-a', 'agent:approve:tenant-b']
   }, pair.privateKey);
   const result = await host.approve({ token: otherTenant, approvalId: pending.approvalId });
-  assert.equal(result.reason, 'approval_scope_required');
+  assert.equal(result.reason, 'approval_not_available');
 });
