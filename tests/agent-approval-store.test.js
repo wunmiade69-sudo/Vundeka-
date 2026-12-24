@@ -92,3 +92,22 @@ test('rejects malformed pending records and never sends them to PostgreSQL', asy
   await assert.rejects(() => store.createPending({ ...record(), argumentsDigest: 'bad' }), /Invalid agent approval/);
   assert.equal(calls, 0);
 });
+
+
+test('PostgreSQL approval store reuses a pending request with the same action fingerprint', async () => {
+  const existingId = '4e0c8d1a-67e1-4c56-8f8a-4cfe21d9a123';
+  const calls = [];
+  const store = createPostgresApprovalStore({
+    pool: {
+      async query(sql, params) {
+        calls.push(sql);
+        if (sql.startsWith('INSERT')) { const error = new Error('unique'); error.code = '23505'; throw error; }
+        if (sql.startsWith('SELECT approval_id')) return { rows: [{ approval_id: existingId }] };
+        return { rows: [] };
+      }
+    }
+  });
+  const created = await store.createPending(record());
+  assert.equal(created.approvalId, existingId);
+  assert.equal(calls.length, 2);
+});
