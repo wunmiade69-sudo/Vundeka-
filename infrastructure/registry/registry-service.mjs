@@ -131,6 +131,7 @@ export function createRegistryService(ports) {
   async function publisher(token, namespace, packageName) {
     if (!text(token, 8192)) fail(401, 'unauthenticated', 'A valid publisher bearer token is required.');
     const principal = await authenticatePublisher(token);
+    if (!isRecord(principal)) fail(401, 'unauthenticated', 'Publisher authentication failed.');
     return authorizeScope(principal, namespace, packageName);
   }
 
