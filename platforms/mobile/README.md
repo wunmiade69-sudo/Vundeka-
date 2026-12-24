@@ -11,9 +11,10 @@ npm ci
 npm run build
 cd platforms/mobile
 npm install
+npm run build:web
 npx cap add android   # once per checkout
 npx cap add ios       # once per checkout, macOS/Xcode only
-npx cap sync
+npm run sync
 npx cap open android
 npx cap open ios
 ```
