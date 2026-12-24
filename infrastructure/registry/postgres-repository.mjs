@@ -37,7 +37,7 @@ function decodeOffset(cursor) {
     if (!Number.isSafeInteger(value.offset) || value.offset < 0 || value.offset > 1000000) throw new Error('invalid offset');
     return value.offset;
   } catch {
-    throw new RegistryRepositoryConflict('Invalid pagination cursor.');
+    throw new TypeError('Invalid pagination cursor.');
   }
 }
 
