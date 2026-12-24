@@ -1559,7 +1559,7 @@ test('function blocks narrow union parameters with explicit type guards', () => 
     '  }',
     '}',
     'app FunctionTypeGuard { page Home { text("ok") } }'
-  ].join('\\n'));
+  ].join('\n'));
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
 
@@ -1575,7 +1575,7 @@ test('function blocks narrow nullable values on equality and inequality branches
     '  }',
     '}',
     'app FunctionNullNarrowing { page Home { text("ok") } }'
-  ].join('\\n'));
+  ].join('\n'));
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
 
   const reversed = compile([
@@ -1589,7 +1589,7 @@ test('function blocks narrow nullable values on equality and inequality branches
     '  }',
     '}',
     'app FunctionNullNarrowingReversed { page Home { text("ok") } }'
-  ].join('\\n'));
+  ].join('\n'));
   assert.equal(reversed.success, true, JSON.stringify(reversed.diagnostics));
 });
 
@@ -1608,7 +1608,7 @@ test('application UI branches narrow nullable state without leaking facts after 
     '    }',
     '  }',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
 
   const outside = compile([
@@ -1621,7 +1621,7 @@ test('application UI branches narrow nullable state without leaking facts after 
     '    TextValue(selected)',
     '  }',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   assert.equal(outside.success, false);
   assert.ok(outside.diagnostics.some(item => /expects string, received/.test(item.message)));
 });
