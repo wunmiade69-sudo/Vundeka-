@@ -258,3 +258,15 @@ test('published completion retries must match both the original key and archive 
     error => error instanceof RegistryServiceError && error.status === 409);
   assert.equal(state.validated, 1);
 });
+
+
+test('package manifest export keys reject traversal and empty path segments', async () => {
+  const { service } = setup();
+  for (const key of ['./../secret', './a//b']) {
+    await assert.rejects(() => service.reservePublish({
+      token: 'valid-token', namespace: 'studio', packageName: 'ui', version: '1.2.3',
+      idempotencyKey: 'manifest-key-123456', artifactSize: bytes.byteLength,
+      manifest: { name: '@studio/ui', version: '1.2.3', exports: { [key]: './index.vdk' } }
+    }), error => error instanceof RegistryServiceError && error.code === 'invalid_manifest');
+  }
+});
