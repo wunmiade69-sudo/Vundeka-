@@ -620,12 +620,19 @@ export function analyze(program) {
         }
       } else if (statement.type === 'IfStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} condition`, locals, scope);
+        const conditionType = inferTypeDescriptor(statement.condition, scope);
+        if (conditionType && conditionType !== 'boolean') {
+          add(`An if condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        } else if (!conditionType && fn.returnType) {
+          add('A typed function if condition must have a statically known boolean type.', statement, 'VDKC0008');
+        }
         checkFunctionStatements(fn, statement.consequent, new Map(scope), new Set(mutableLocals), loopDepth);
         checkFunctionStatements(fn, statement.alternate, new Map(scope), new Set(mutableLocals), loopDepth);
       } else if (statement.type === 'WhileStatement') {
         checkReferences(statement.condition, statement, false, `${functionContext} while condition`, locals, scope);
         const conditionType = inferTypeDescriptor(statement.condition, scope);
         if (conditionType && conditionType !== 'boolean') add(`A while condition must be boolean; received ${describeDeclaredType(conditionType)}.`, statement, 'VDKC0008');
+        else if (!conditionType && fn.returnType) add('A typed function while condition must have a statically known boolean type.', statement, 'VDKC0008');
         checkFunctionStatements(fn, statement.body, new Map(scope), new Set(mutableLocals), loopDepth + 1);
       } else if (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement') {
         if (loopDepth === 0) add(`${statement.type === 'BreakStatement' ? 'break' : 'continue'} is only valid inside a loop.`, statement, 'PAXI2092');
