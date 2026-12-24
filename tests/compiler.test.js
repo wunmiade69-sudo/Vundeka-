@@ -1544,3 +1544,84 @@ test('application if statements accept statically typed boolean expressions and 
   assert.equal(invalid.success, false);
   assert.ok(invalid.diagnostics.some(item => /Operator "&&" cannot be applied/.test(item.message)));
 });
+
+
+test('function blocks narrow union parameters with explicit type guards', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function acceptNumber(value: number): string { return "number" }',
+    'function describe(value: string | number): string {',
+    '  if value is string {',
+    '    return acceptText(value)',
+    '  } else {',
+    '    return acceptNumber(value)',
+    '  }',
+    '}',
+    'app FunctionTypeGuard { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('function blocks narrow nullable values on equality and inequality branches', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null): string {',
+    '  if value != null {',
+    '    return acceptText(value)',
+    '  } else {',
+    '    return "empty"',
+    '  }',
+    '}',
+    'app FunctionNullNarrowing { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const reversed = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null): string {',
+    '  if null == value {',
+    '    return "empty"',
+    '  } else {',
+    '    return acceptText(value)',
+    '  }',
+    '}',
+    'app FunctionNullNarrowingReversed { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(reversed.success, true, JSON.stringify(reversed.diagnostics));
+});
+
+test('application UI branches narrow nullable state without leaking facts after the branch', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'component TextValue(value: string) { text(value) }',
+    'component EmptyValue(value: null) { text("empty") }',
+    'app NullableStateNarrowing {',
+    '  state selected: string | null = null',
+    '  page Home {',
+    '    if selected != null {',
+    '      TextValue(selected)',
+    '    } else {',
+    '      EmptyValue(selected)',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const outside = compile([
+    'import UI from "vundeka/ui"',
+    'component TextValue(value: string) { text(value) }',
+    'app NullableStateNotNarrowedAfterJoin {',
+    '  state selected: string | null = null',
+    '  page Home {',
+    '    if selected != null { text("present") }',
+    '    TextValue(selected)',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(outside.success, false);
+  assert.ok(outside.diagnostics.some(item => /expects string, received/.test(item.message)));
+});
