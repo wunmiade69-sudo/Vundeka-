@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "identifier": "dev.vundeka.desktop",
   "build": {
-    "beforeBuildCommand": "npm run build --prefix ../..",
-    "frontendDist": "../../../dist"
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../../shared/dist"
   },
   "app": {
     "windows": [
