@@ -28,6 +28,29 @@ function requirePool(pool) {
   }
 }
 
+function decodeOffset(cursor) {
+  if (cursor === null || cursor === undefined) return 0;
+  try {
+    const bytes = Buffer.from(cursor, 'base64url');
+    if (bytes.toString('base64url') !== cursor) throw new Error('invalid cursor');
+    const value = JSON.parse(bytes.toString('utf8'));
+    if (!Number.isSafeInteger(value.offset) || value.offset < 0 || value.offset > 1000000) throw new Error('invalid offset');
+    return value.offset;
+  } catch {
+    throw new RegistryRepositoryConflict('Invalid pagination cursor.');
+  }
+}
+
+const encodeOffset = offset => offset >= 1000000
+  ? null
+  : Buffer.from(JSON.stringify({ offset })).toString('base64url');
+
+function pageResult(rows, limit, offset) {
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit).map(row => row.metadata);
+  return { items, nextCursor: hasMore ? encodeOffset(offset + limit) : null };
+}
+
 export function createPostgresRegistryRepository({ pool } = {}) {
   requirePool(pool);
 
@@ -158,6 +181,46 @@ export function createPostgresRegistryRepository({ pool } = {}) {
         [namespace, packageName, version]
       );
       return result.rows?.[0]?.metadata || null;
+    },
+
+    async getPackageSummary(namespace, packageName) {
+      const result = await pool.query(
+        "SELECT count(*) FILTER (WHERE metadata->>'status' <> 'yanked')::int AS versions_count, " +
+        "(array_agg(metadata ORDER BY published_at DESC))[1] AS latest " +
+        'FROM vundeka_registry_versions WHERE namespace = $1 AND package_name = $2',
+        [namespace, packageName]
+      );
+      const row = result.rows?.[0];
+      if (!row || !row.latest) return null;
+      return {
+        name: '@' + namespace + '/' + packageName,
+        latestVersion: row.latest.version,
+        versionsCount: Number(row.versions_count || 0)
+      };
+    },
+
+    async listVersions(namespace, packageName, { cursor = null, limit = 25 } = {}) {
+      const offset = decodeOffset(cursor);
+      const result = await pool.query(
+        'SELECT metadata FROM vundeka_registry_versions WHERE namespace = $1 AND package_name = $2 ' +
+        'ORDER BY published_at DESC, version DESC LIMIT $3 OFFSET $4',
+        [namespace, packageName, limit + 1, offset]
+      );
+      return pageResult(result.rows || [], limit, offset);
+    },
+
+    async searchPackages(query, { cursor = null, limit = 25 } = {}) {
+      const offset = decodeOffset(cursor);
+      const result = await pool.query(
+        'SELECT metadata FROM (' +
+        'SELECT DISTINCT ON (namespace, package_name) namespace, package_name, published_at, metadata ' +
+        'FROM vundeka_registry_versions ' +
+        "WHERE (namespace || '/' || package_name) ILIKE '%' || $1 || '%' " +
+        'ORDER BY namespace, package_name, published_at DESC' +
+        ') AS latest_packages ORDER BY published_at DESC, namespace, package_name LIMIT $2 OFFSET $3',
+        [query, limit + 1, offset]
+      );
+      return pageResult(result.rows || [], limit, offset);
     }
   });
 }
