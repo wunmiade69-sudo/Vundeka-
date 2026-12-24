@@ -270,3 +270,28 @@ test('package manifest export keys reject traversal and empty path segments', as
     }), error => error instanceof RegistryServiceError && error.code === 'invalid_manifest');
   }
 });
+
+
+test('validator infrastructure failures remain retryable and do not reject the package', async () => {
+  const unavailable = new Error('container runtime unavailable');
+  unavailable.validatorCode = 'VALIDATOR_UNAVAILABLE';
+  const { service, state } = setup({ validateArtifact: async () => { throw unavailable; } });
+  await assert.rejects(() => service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  }), error => error instanceof RegistryServiceError && error.status === 503);
+  assert.equal(state.rejected, null);
+  assert.equal(state.reservation.status, 'validating');
+});
+
+test('explicit isolated validator rejection marks only that upload rejected', async () => {
+  const invalid = new Error('archive rejected');
+  invalid.validatorCode = 'VALIDATION_REJECTED';
+  const { service, state } = setup({ validateArtifact: async () => { throw invalid; } });
+  await assert.rejects(() => service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  }), error => error instanceof RegistryServiceError && error.status === 422);
+  assert.equal(state.rejected.code, 'validation_failed');
+  assert.equal(state.reservation.status, 'rejected');
+});
