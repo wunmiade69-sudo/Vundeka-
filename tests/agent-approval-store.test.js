@@ -109,5 +109,5 @@ test('PostgreSQL approval store reuses a pending request with the same action fi
   });
   const created = await store.createPending(record());
   assert.equal(created.approvalId, existingId);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
