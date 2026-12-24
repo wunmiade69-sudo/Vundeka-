@@ -198,7 +198,7 @@ export function createRegistryService(ports) {
           mediaType: 'application/vnd.vundeka.source-package+tar',
           sha256: digest, integrity: integrity(digest), size: bytes.byteLength
         }),
-        provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId }),
+        provenance: Object.freeze({ keyId: verified.keyId, builderId: verified.builderId, envelope: provenance }),
         publisher: Object.freeze({ id: principal.subjectId, namespace: reservation.namespace }),
         status: 'available',
         publishedAt: new Date(now()).toISOString()
@@ -221,6 +221,17 @@ export function createRegistryService(ports) {
       const metadata = await repository.getVersionByDigest(digest);
       if (!metadata || !metadata.artifact || metadata.artifact.sha256 !== digest) fail(404, 'artifact_not_found', 'Artifact was not found.');
       if (metadata.status === 'yanked') fail(404, 'artifact_not_found', 'Artifact is not available for download.');
+      const provenance = verifyProvenance(metadata.provenance?.envelope, {
+        trustedKeys,
+        expectedSubject: { name: metadata.name, version: metadata.version, sha256: digest },
+        now: now(),
+        maxAgeMs: null,
+        allowedClockSkewMs: provenancePolicy.allowedClockSkewMs ?? 5 * 60 * 1000
+      });
+      if (!provenance.valid || provenance.keyId !== metadata.provenance?.keyId ||
+          provenance.builderId !== metadata.provenance?.builderId) {
+        fail(502, 'provenance_integrity_failure', 'Stored package provenance failed signature or trust verification.');
+      }
       const result = await objectStore.get(digest);
       const bytes = await collectArtifactBody(result, Math.min(maxArtifactBytes, metadata.artifact.size));
       if (!(bytes instanceof Uint8Array) || bytes.byteLength !== metadata.artifact.size ||
