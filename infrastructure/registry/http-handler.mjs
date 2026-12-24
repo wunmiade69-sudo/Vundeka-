@@ -75,7 +75,7 @@ async function jsonBody(request) {
 
 function provenanceHeader(request) {
   const encoded = request.headers.get('x-vundeka-provenance');
-  if (!encoded || encoded.length > 2 * 1024 * 1024 || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+  if (!encoded || encoded.length > 8 * 1024 || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
     throw new HttpError(400, 'missing_provenance', 'A bounded base64url X-Vundeka-Provenance header is required.');
   }
   try {
