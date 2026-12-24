@@ -215,6 +215,7 @@ export async function runAgentTurn(options) {
   const normalizedInput = normalizeValue(input, agent.inputType);
   if (!normalizedInput.valid) return finish('failed', 'invalid_agent_input', trace);
   if (byteLength(normalizedInput.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+  const safeInput = immutableDataCopy(normalizedInput.value);
 
   const controller = new AbortController();
   let timedOut = false;
@@ -236,7 +237,7 @@ export async function runAgentTurn(options) {
       const response = await abortable(modelAdapter.next({
         profile: agent.model,
         agentName: agent.name,
-        input: normalizedInput.value,
+        input: safeInput,
         tools: publicTools,
         messages: [...messages],
         step,
@@ -252,9 +253,10 @@ export async function runAgentTurn(options) {
         if (!normalizedOutput.valid) return finish('failed', 'invalid_model_output', trace);
         outputBytesUsed += byteLength(normalizedOutput.value);
         if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+        const safeOutput = immutableDataCopy(normalizedOutput.value);
         emit(onEvent, 'agent.completed', { step });
         trace.push(Object.freeze({ type: 'completed', step }));
-        return finish('completed', 'ok', trace, { output: normalizedOutput.value });
+        return finish('completed', 'ok', trace, { output: safeOutput });
       }
       if (kind.value !== 'tool_call') return finish('failed', 'invalid_model_response', trace);
 
@@ -269,10 +271,11 @@ export async function runAgentTurn(options) {
       const normalizedArgs = normalizeValue(argsField.value, inputType);
       if (!normalizedArgs.valid) return finish('failed', 'invalid_tool_input', trace);
       if (byteLength(normalizedArgs.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      const safeArgs = immutableDataCopy(normalizedArgs.value);
 
       const resource = await abortable(resourceResolver({
         tool,
-        input: normalizedArgs.value,
+        input: safeArgs,
         principal,
         signal: controller.signal
       }), controller.signal);
@@ -298,7 +301,7 @@ export async function runAgentTurn(options) {
       const handler = resolveToolBinding(tool, bindingRegistry);
       if (!handler) return finish('denied', 'host_binding_not_registered', trace, { tool: tool.name });
       emit(onEvent, 'tool.started', { step, tool: tool.name });
-      const rawResult = await abortable(handler(normalizedArgs.value, Object.freeze({
+      const rawResult = await abortable(handler(safeArgs, Object.freeze({
         agentName: agent.name,
         toolName: tool.name,
         principal,
@@ -309,12 +312,13 @@ export async function runAgentTurn(options) {
       if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });
       outputBytesUsed += byteLength(normalizedResult.value);
       if (outputBytesUsed > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
+      const safeResult = immutableDataCopy(normalizedResult.value);
       trace.push(Object.freeze({ type: 'tool.completed', step, tool: tool.name }));
       emit(onEvent, 'tool.completed', { step, tool: tool.name });
       messages.push(Object.freeze({
         role: 'tool',
         toolName: tool.name,
-        result: normalizedResult.value
+        result: safeResult
       }));
     }
     return finish('limit_exceeded', 'max_steps_exceeded', trace);
