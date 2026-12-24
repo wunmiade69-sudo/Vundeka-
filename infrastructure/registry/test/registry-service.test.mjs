@@ -211,3 +211,15 @@ test('transient object-store failures remain retryable and do not reject a valid
   assert.equal(base.state.rejected, null);
   assert.equal(base.state.reservation.status, 'validating');
 });
+
+
+test('download rejects a package whose stored signed provenance has been tampered with', async () => {
+  const { service, state } = setup();
+  await service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  });
+  state.metadata.provenance.envelope.attestation.builder.id = 'https://attacker.invalid';
+  await assert.rejects(() => service.downloadArtifact({ digest: digest(bytes) }),
+    error => error instanceof RegistryServiceError && error.code === 'provenance_integrity_failure');
+});
