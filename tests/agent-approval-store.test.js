@@ -82,8 +82,8 @@ test('consumption is a one-use compare-and-set bound to exact identity and actio
   assert.equal(result.approvalId, id);
   assert.equal(await store.consumeApproved(id, expected), null);
   assert.match(calls[0].sql, /status = 'approved'/);
-  assert.match(calls[0].sql, /arguments_digest = \\$9/);
-  assert.match(calls[0].sql, /expires_at > \\$10/);
+  assert.match(calls[0].sql, /arguments_digest = \$9/);
+  assert.match(calls[0].sql, /expires_at > \$10/);
 });
 
 test('rejects malformed pending records and never sends them to PostgreSQL', async () => {
