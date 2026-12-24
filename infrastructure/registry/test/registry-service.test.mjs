@@ -81,7 +81,7 @@ test('publisher reservation requires exact scope, manifest coordinates and idemp
   await assert.rejects(() => service.reservePublish({ ...request, token: 'invalid-token' }),
     error => error instanceof RegistryServiceError && error.status === 403);
   await assert.rejects(() => service.reservePublish({
-    ...request, manifest: { name: '@other/ui', version: '1.2.3' }
+    ...request, manifest: { name: '@other/ui', version: '1.2.3', exports: { '.': './index.vdk' } }
   }), /match the reserved package coordinate/);
 });
 
@@ -182,4 +182,32 @@ test('rejects unsafe source export paths before reserving a package version', as
     idempotencyKey: 'publish-key-123456', artifactSize: bytes.byteLength,
     manifest: { name: '@studio/ui', version: '1.2.3', exports: { '.': '../outside.vdk' } }
   }), /safe relative/);
+});
+
+
+test('transient object-store failures remain retryable and do not reject a valid package', async () => {
+  const base = setup();
+  const service = createRegistryService({
+    repository: {
+      reserveVersion: async value => base.state.reservation = { ...base.state.reservation, ...value },
+      getUpload: async () => base.state.reservation,
+      markValidating: async (_id, value) => { base.state.reservation.status = 'validating'; base.state.reservation.completion = value; },
+      markRejected: async (_id, value) => { base.state.rejected = value; },
+      publishVersion: async value => ({ status: 'published', metadata: value.metadata }),
+      getVersionByDigest: async () => null,
+      getVersion: async () => null
+    },
+    objectStore: { putImmutable: async () => { throw new Error('temporary outage'); }, get: async () => null },
+    authenticatePublisher: async () => ({ subjectId: 'publisher-1', scopes: ['package:publish:studio/ui'] }),
+    rateLimiter: { consume: async () => ({ allowed: true }) },
+    validateArtifact: async () => {},
+    trustedKeys: new Map([[createHash('sha256').update(keys.publicKey.export({ type: 'spki', format: 'der' })).digest('hex'), keys.publicKey]]),
+    now: () => now
+  });
+  await assert.rejects(() => service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  }), error => error instanceof RegistryServiceError && error.status === 503);
+  assert.equal(base.state.rejected, null);
+  assert.equal(base.state.reservation.status, 'validating');
 });
