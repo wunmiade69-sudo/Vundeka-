@@ -185,7 +185,7 @@ export function createPostgresRegistryRepository({ pool } = {}) {
 
     async getPackageSummary(namespace, packageName) {
       const result = await pool.query(
-        "SELECT count(*) FILTER (WHERE metadata->>'status' <> 'yanked')::int AS versions_count, " +
+        "SELECT (count(*) FILTER (WHERE metadata->>'status' <> 'yanked'))::int AS versions_count, " +
         "(array_agg(metadata ORDER BY published_at DESC))[1] AS latest " +
         'FROM vundeka_registry_versions WHERE namespace = $1 AND package_name = $2',
         [namespace, packageName]
