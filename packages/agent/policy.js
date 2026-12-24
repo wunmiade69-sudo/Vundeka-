@@ -4,6 +4,45 @@ const nonEmptyString = value => typeof value === 'string' && value.length > 0 &&
 const exactScopeString = value => nonEmptyString(value) && !value.includes('*') && !value.includes('?');
 const validCapability = value => nonEmptyString(value) && value.length <= 128 && CAPABILITY_PATTERN.test(value);
 
+/**
+ * Security-sensitive policy inputs must be plain data records. Accessors,
+ * inherited properties, sparse arrays and Proxy traps are not accepted.
+ * This prevents authorization checks from executing attacker-controlled code.
+ */
+export function isPlainDataRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    return Reflect.ownKeys(value).every(key => {
+      if (typeof key !== 'string') return false;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return Boolean(descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value'));
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function isPlainDataArray(value) {
+  if (!Array.isArray(value)) return false;
+  try {
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return false;
+    }
+    return Reflect.ownKeys(value).every(key =>
+      key === 'length' || (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key) &&
+        Number(key) < value.length)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const validStringArray = value => isPlainDataArray(value) &&
+  value.every(item => nonEmptyString(item));
+
 const denied = reason => Object.freeze({
   allowed: false,
   requiresApproval: false,
@@ -39,16 +78,18 @@ export function authorizeToolCall(request) {
 
   const { agent, tool, principal, resource, hostGrants, principalGrants } = request;
 
-  if (!agent || typeof agent !== 'object' ||
-      !tool || typeof tool !== 'object' ||
-      !principal || typeof principal !== 'object' ||
-      !resource || typeof resource !== 'object' ||
-      !Array.isArray(hostGrants) ||
-      !Array.isArray(principalGrants)) return denied('invalid_request');
+  if (!isPlainDataRecord(agent) ||
+      !isPlainDataRecord(tool) ||
+      !isPlainDataRecord(principal) ||
+      !isPlainDataRecord(resource) ||
+      !isPlainDataArray(hostGrants) ||
+      !hostGrants.every(isPlainDataRecord) ||
+      !isPlainDataArray(principalGrants) ||
+      !principalGrants.every(isPlainDataRecord)) return denied('invalid_request');
 
   if (!nonEmptyString(agent.name) ||
-      !Array.isArray(agent.tools) ||
-      !Array.isArray(agent.capabilities) ||
+      !validStringArray(agent.tools) ||
+      !validStringArray(agent.capabilities) ||
       !nonEmptyString(tool.name) ||
       !validCapability(tool.capability) ||
       !['read', 'write'].includes(tool.effect) ||
