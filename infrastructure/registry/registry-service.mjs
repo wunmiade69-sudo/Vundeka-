@@ -171,7 +171,8 @@ export function createRegistryService(ports) {
       validateCoordinates(reservation.namespace, reservation.packageName, reservation.version);
       const principal = await publisher(token, reservation.namespace, reservation.packageName);
       if (reservation.publisherId !== principal.subjectId) fail(403, 'upload_owner_mismatch', 'Upload belongs to another publisher.');
-      if (reservation.status === 'reserved' && Date.parse(reservation.expiresAt) <= now()) {
+      if (reservation.status === 'expired' ||
+          (reservation.status === 'reserved' && Date.parse(reservation.expiresAt) <= now())) {
         fail(410, 'upload_expired', 'Upload reservation has expired.');
       }
       if (reservation.status === 'published') {
