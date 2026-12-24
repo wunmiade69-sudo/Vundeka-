@@ -115,7 +115,7 @@ export function createPostgresRegistryRepository({ pool } = {}) {
     async markValidating(uploadId, { idempotencyKey, digest, provenanceKeyId }) {
       const result = await pool.query(
         "UPDATE vundeka_registry_uploads SET status = 'validating', completion_key = $2, artifact_digest = $3, provenance_key_id = $4 " +
-        "WHERE upload_id = $1::uuid AND (status = 'reserved' OR (status = 'validating' AND completion_key = $2 AND artifact_digest = $3)) RETURNING upload_id",
+        "WHERE upload_id = $1::uuid AND ((status = 'reserved' AND expires_at > now()) OR (status = 'validating' AND completion_key = $2 AND artifact_digest = $3)) RETURNING upload_id",
         [uploadId, idempotencyKey, digest, provenanceKeyId]
       );
       if (!result.rows?.length) throw new RegistryRepositoryConflict('Upload state or completion fingerprint conflicts with an existing operation.');
