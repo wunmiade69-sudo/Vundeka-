@@ -341,17 +341,7 @@ export function analyze(program) {
       return constant ? valueType(constant.value) : null;
     }
     if (isCall(value)) return callSignature(value)?.returns || null;
-    if (isBinary(value)) {
-      const left = inferTypeDescriptor(value.left, localTypes, depth + 1);
-      const right = inferTypeDescriptor(value.right, localTypes, depth + 1);
-      return inferBinaryOperatorType(value.operator, left, right);
-    }
-    if (isUnary(value)) {
-      const argument = inferTypeDescriptor(value.argument, localTypes, depth + 1);
-      if (value.operator === '!' && argument === 'boolean') return 'boolean';
-      if (value.operator === '-' && argument === 'number') return 'number';
-      return null;
-    }
+    if (isBinary(value) || isUnary(value)) return inferTypeDescriptor(value);
     return null;
   };
   const memberRootBinding = value => {
