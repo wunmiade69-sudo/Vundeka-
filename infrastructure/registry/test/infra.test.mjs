@@ -64,9 +64,10 @@ test("OCI validator requires pinned images and enforces container hardening", ()
     image: "registry.example/validator@sha256:" + "b".repeat(64),
     inputDir: "/srv/quarantine/input", outputDir: "/srv/quarantine/output"
   });
-  for (const required of ["--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit", "65532:65532"]) {
+  for (const required of ["--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit", "65532:65532", "/output:rw,noexec,nosuid,nodev,size=64m,mode=1777"]) {
     assert.ok(args.includes(required));
   }
+  assert.equal(args.some(value => value.includes("dst=/output")), false);
   assert.throws(() => validatorArgs({ image: "latest", inputDir: "/in", outputDir: "/out" }), /pinned/);
 });
 
