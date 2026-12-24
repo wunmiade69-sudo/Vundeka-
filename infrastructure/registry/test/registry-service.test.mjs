@@ -262,7 +262,7 @@ test('published completion retries must match both the original key and archive 
 
 test('package manifest export keys reject traversal and empty path segments', async () => {
   const { service } = setup();
-  for (const key of ['./../secret', './a//b']) {
+  for (const key of ['./a/../secret', './a//b']) {
     await assert.rejects(() => service.reservePublish({
       token: 'valid-token', namespace: 'studio', packageName: 'ui', version: '1.2.3',
       idempotencyKey: 'manifest-key-123456', artifactSize: bytes.byteLength,
