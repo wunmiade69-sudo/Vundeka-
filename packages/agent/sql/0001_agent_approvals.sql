@@ -30,3 +30,9 @@ CREATE INDEX IF NOT EXISTS vundeka_agent_approvals_pending_tenant_idx
 
 CREATE INDEX IF NOT EXISTS vundeka_agent_approvals_subject_idx
   ON vundeka_agent_approvals (tenant_id, subject_id, created_at DESC);
+
+
+CREATE UNIQUE INDEX IF NOT EXISTS vundeka_agent_approvals_active_fingerprint_idx
+  ON vundeka_agent_approvals
+    (tenant_id, subject_id, agent_name, tool_name, capability, resource_type, resource_id, arguments_digest)
+  WHERE status IN ('pending', 'approved');
