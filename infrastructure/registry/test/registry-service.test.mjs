@@ -219,7 +219,12 @@ test('download rejects a package whose stored signed provenance has been tampere
     token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
     artifact: bytes, provenance: signedProvenance()
   });
-  state.metadata.provenance.envelope.attestation.builder.id = 'https://attacker.invalid';
+  const tamperedEnvelope = JSON.parse(JSON.stringify(state.metadata.provenance.envelope));
+  tamperedEnvelope.attestation.builder.id = 'https://attacker.invalid';
+  state.metadata = {
+    ...state.metadata,
+    provenance: { ...state.metadata.provenance, envelope: tamperedEnvelope }
+  };
   await assert.rejects(() => service.downloadArtifact({ digest: digest(bytes) }),
     error => error instanceof RegistryServiceError && error.code === 'provenance_integrity_failure');
 });
