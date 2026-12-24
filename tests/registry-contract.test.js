@@ -10,7 +10,7 @@ const readJson = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8
 test('registry OpenAPI document is valid JSON and pins the declared API version', () => {
   const api = readJson('docs/registry/openapi.v1.json');
   assert.equal(api.openapi, '3.1.0');
-  assert.equal(api.info.version, '1.0.0-alpha.1');
+  assert.equal(api.info.version, '1.0.0-alpha.2');
   assert.ok(api.paths['/packages/{namespace}/{package}/versions/{version}']);
   assert.ok(api.paths['/publishers/{namespace}/packages/{package}/versions']);
   assert.ok(api.paths['/uploads/{uploadId}/complete']);
