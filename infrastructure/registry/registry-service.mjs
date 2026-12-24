@@ -283,7 +283,11 @@ export function createRegistryService(ports) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(400, 'invalid_limit', 'Version page limit must be between 1 and 100.');
       if (cursor !== null && !text(cursor, 256)) fail(400, 'invalid_cursor', 'Version cursor is invalid.');
       if (typeof repository.listVersions !== 'function') fail(501, 'read_adapter_unavailable', 'Version listing is not configured.');
-      return repository.listVersions(namespace, packageName, { cursor, limit });
+      try { return await repository.listVersions(namespace, packageName, { cursor, limit }); }
+      catch (error) {
+        if (error instanceof TypeError) fail(400, 'invalid_cursor', 'Version cursor is invalid.');
+        throw error;
+      }
     },
 
     async searchPackages({ query, cursor = null, limit = 25 }) {
@@ -291,7 +295,11 @@ export function createRegistryService(ports) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(400, 'invalid_limit', 'Search page limit must be between 1 and 100.');
       if (cursor !== null && !text(cursor, 256)) fail(400, 'invalid_cursor', 'Search cursor is invalid.');
       if (typeof repository.searchPackages !== 'function') fail(501, 'read_adapter_unavailable', 'Package search is not configured.');
-      return repository.searchPackages(query, { cursor, limit });
+      try { return await repository.searchPackages(query, { cursor, limit }); }
+      catch (error) {
+        if (error instanceof TypeError) fail(400, 'invalid_cursor', 'Search cursor is invalid.');
+        throw error;
+      }
     },
 
     async getVersion({ namespace, packageName, version }) {
