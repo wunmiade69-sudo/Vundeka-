@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { resolveToolBinding } from './bindings.js';
 
@@ -160,7 +161,7 @@ export async function runAgentTurn(options) {
     agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
     principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
     principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
-    signal, onEvent
+    signal, onEvent, approvalId, approvalResolver
   } = options;
   if (!isPlainDataRecord(suppliedAgent) || typeof suppliedAgent.name !== 'string' || typeof suppliedAgent.model !== 'string' ||
       !isPlainDataArray(suppliedAgent.tools) || !suppliedAgent.tools.every(name => typeof name === 'string' && name.length > 0) ||
@@ -180,6 +181,8 @@ export async function runAgentTurn(options) {
       !isPlainDataRecord(suppliedPrincipal) ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
       typeof resourceResolver !== 'function' || !bindingRegistry ||
+      (approvalResolver !== undefined && typeof approvalResolver !== 'function') ||
+      (approvalId !== undefined && (typeof approvalId !== 'string' || approvalId.length > 128)) ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
     return finish('failed', 'invalid_request', trace);
   }
@@ -273,24 +276,53 @@ export async function runAgentTurn(options) {
       if (byteLength(normalizedArgs.value) > maxOutputBytes) return finish('failed', 'output_limit_exceeded', trace);
       const safeArgs = immutableDataCopy(normalizedArgs.value);
 
-      const resource = await abortable(resourceResolver({
+      const resolvedResource = await abortable(resourceResolver({
         tool,
         input: safeArgs,
         principal,
         signal: controller.signal
       }), controller.signal);
+      if (!isPlainDataRecord(resolvedResource)) return finish('denied', 'invalid_resource_scope', trace, { tool: tool.name });
+      let safeResource;
+      try { safeResource = immutableDataCopy(resolvedResource); }
+      catch { return finish('denied', 'invalid_resource_scope', trace, { tool: tool.name }); }
+      const argumentsDigest = createHash('sha256').update(JSON.stringify(safeArgs)).digest('hex');
+      let approvedAction = null;
+      if (approvalId !== undefined) {
+        if (typeof approvalResolver !== 'function') return finish('denied', 'approval_verifier_unavailable', trace, { tool: tool.name });
+        try {
+          approvedAction = await abortable(approvalResolver({
+            approvalId, agent, tool, argumentsDigest, resource: safeResource, principal,
+            signal: controller.signal
+          }), controller.signal);
+        } catch {
+          return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+        }
+        if (!isPlainDataRecord(approvedAction)) return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+      }
       const decision = authorizeToolCall({
         agent,
         tool,
         principal,
-        resource,
+        resource: safeResource,
         hostGrants,
-        principalGrants
+        principalGrants,
+        approval: approvedAction,
+        argumentsDigest
       });
       if (decision.requiresApproval) {
+        const approvalRequest = Object.freeze({
+          agentName: agent.name,
+          toolName: tool.name,
+          arguments: safeArgs,
+          argumentsDigest,
+          resource: safeResource,
+          subjectId: principal.subjectId,
+          tenantId: principal.tenantId
+        });
         trace.push(Object.freeze({ type: 'approval_required', step, tool: tool.name }));
         emit(onEvent, 'tool.approval_required', { step, tool: tool.name });
-        return finish('approval_required', decision.reason, trace, { tool: tool.name });
+        return finish('approval_required', decision.reason, trace, { tool: tool.name, approvalRequest });
       }
       if (!decision.allowed) {
         trace.push(Object.freeze({ type: 'denied', step, tool: tool.name, reason: decision.reason }));
@@ -305,7 +337,7 @@ export async function runAgentTurn(options) {
         agentName: agent.name,
         toolName: tool.name,
         principal,
-        resource,
+        resource: safeResource,
         signal: controller.signal
       })), controller.signal);
       const normalizedResult = normalizeValue(rawResult, tool.returnType);
