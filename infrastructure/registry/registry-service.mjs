@@ -108,8 +108,10 @@ function requirePorts(ports) {
 }
 
 function authorizeScope(principal, namespace, packageName) {
+  const scopesValid = Array.isArray(principal?.scopes) && principal.scopes.length <= 256 &&
+    principal.scopes.every(scope => text(scope, 256));
   if (!isRecord(principal) || !text(principal.subjectId, 256) ||
-      !Array.isArray(principal.scopes) || !principal.scopes.includes('package:publish:' + namespace + '/' + packageName)) {
+      !scopesValid || !principal.scopes.includes('package:publish:' + namespace + '/' + packageName)) {
     fail(403, 'publisher_scope_required', 'Publisher is not authorized for this exact package scope.');
   }
   return principal;
