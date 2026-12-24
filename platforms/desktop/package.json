@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tauri build",
-    "dev": "tauri dev"
+    "dev": "tauri dev",
+    "build:web": "cd ../shared && node ../../packages/cli/index.mjs build"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
