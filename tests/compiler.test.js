@@ -1483,3 +1483,39 @@ test('typed boolean conditions accept comparisons and logical expressions', () =
   ].join('\n'));
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
+
+
+
+test('static typing rejects boolean operators and comparisons with invalid operands', () => {
+  const logical = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(): number {',
+    '  if 1 && true { return 1 } else { return 0 }',
+    '}',
+    'app InvalidLogicalOperands { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(logical.success, false);
+  assert.ok(logical.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+
+  const comparison = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(): number {',
+    '  if 1 < "one" { return 1 } else { return 0 }',
+    '}',
+    'app InvalidComparisonOperands { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(comparison.success, false);
+  assert.ok(comparison.diagnostics.some(item => /statically known boolean type/.test(item.message)));
+});
+
+test('object return inference fails closed when any property has an unknown type', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'function invalid(value): { name: string } {',
+    '  return { name: value }',
+    '}',
+    'app UnknownObjectProperty { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /no statically verifiable type/.test(item.message)));
+});
