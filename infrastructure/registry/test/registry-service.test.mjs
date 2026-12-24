@@ -228,3 +228,15 @@ test('download rejects a package whose stored signed provenance has been tampere
   await assert.rejects(() => service.downloadArtifact({ digest: digest(bytes) }),
     error => error instanceof RegistryServiceError && error.code === 'provenance_integrity_failure');
 });
+
+
+test('expired unstarted reservations cannot complete and report expired status', async () => {
+  const { service, state } = setup();
+  state.reservation.expiresAt = '2026-12-24T11:59:00.000Z';
+  const status = await service.getUploadStatus({ token: 'valid-token', uploadId: 'upload-123' });
+  assert.equal(status.status, 'expired');
+  await assert.rejects(() => service.completePublish({
+    token: 'valid-token', uploadId: 'upload-123', idempotencyKey: 'complete-key-12345',
+    artifact: bytes, provenance: signedProvenance()
+  }), error => error instanceof RegistryServiceError && error.status === 410);
+});
