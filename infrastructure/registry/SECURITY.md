@@ -16,3 +16,9 @@ The runner requires a validator image pinned by digest and applies no-network, r
 
 ## Operational gates
 Do not expose the registry publicly until real PostgreSQL and Redis integration tests, object-store integration tests, backup/restore drills, sandbox escape review, vulnerability scanning, and production monitoring are complete. The existing 0.8.4 child-process validator and single-host filesystem adapter are not production substitutes.
+
+## Signed build provenance
+
+The adjacent `provenance.mjs` module implements canonical Ed25519 attestation signing and verification primitives. It binds a package coordinate and immutable SHA-256 digest to a builder, build invocation and declared materials. Verification requires an independently provisioned trusted-key map and can enforce the expected artifact subject and age policy.
+
+This does **not** yet make registry publish or download provenance-enforced. The HTTP service must integrate the verifier after independently hashing uploaded/downloaded bytes, persist attestations immutably, require signatures for configured namespaces, and manage signing keys through a KMS/HSM-backed rotation and revocation process. Until those integrations and real storage/API end-to-end tests exist, provenance remains an opt-in infrastructure primitive and the public registry remains alpha.
