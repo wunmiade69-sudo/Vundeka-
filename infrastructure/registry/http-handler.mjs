@@ -131,7 +131,9 @@ export function createRegistryHttpHandler({ service } = {}) {
     try {
       if (!(request instanceof Request)) throw new HttpError(400, 'invalid_request', 'A Fetch Request is required.');
       const method = request.method.toUpperCase();
-      const parts = segments(new URL(request.url).pathname);
+      const url = new URL(request.url);
+      const parts = segments(url.pathname);
+      if (parts[0] === 'v1') parts.shift();
 
       if (method === 'POST' && parts.length === 5 &&
           parts[0] === 'publishers' && parts[2] === 'packages' && parts[4] === 'versions') {
