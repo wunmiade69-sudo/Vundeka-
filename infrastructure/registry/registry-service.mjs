@@ -36,6 +36,15 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
   Reflect.ownKeys(value).every(key => typeof key === 'string' &&
     Object.prototype.hasOwnProperty.call(Object.getOwnPropertyDescriptor(value, key) || {}, 'value'));
+
+function isStringArray(value, maximum = 256) {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || value.length > maximum) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !Object.hasOwn(descriptor, 'value') || !text(descriptor.value, 256)) return false;
+  }
+  return true;
+}
 const text = (value, max = 512) => typeof value === 'string' && value.length > 0 &&
   value.trim() === value && value.length <= max;
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -110,10 +119,9 @@ function requirePorts(ports) {
 }
 
 function authorizeScope(principal, namespace, packageName) {
-  const scopesValid = Array.isArray(principal?.scopes) && principal.scopes.length <= 256 &&
-    principal.scopes.every(scope => text(scope, 256));
   if (!isRecord(principal) || !text(principal.subjectId, 256) ||
-      !scopesValid || !principal.scopes.includes('package:publish:' + namespace + '/' + packageName)) {
+      !isStringArray(principal.scopes) ||
+      !principal.scopes.includes('package:publish:' + namespace + '/' + packageName)) {
     fail(403, 'publisher_scope_required', 'Publisher is not authorized for this exact package scope.');
   }
   return principal;
