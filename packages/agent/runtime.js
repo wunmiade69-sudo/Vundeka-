@@ -1,9 +1,30 @@
-import { authorizeToolCall } from './policy.js';
+import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { resolveToolBinding } from './bindings.js';
 
 const MAX_TYPE_DEPTH = 32;
 const MAX_ARRAY_ITEMS = 10000;
 const MAX_OBJECT_PROPERTIES = 256;
+
+const isSafeTypeDescriptor = (type, depth = 0) => {
+  if (depth > MAX_TYPE_DEPTH) return false;
+  if (typeof type === 'string') return ['string', 'number', 'boolean', 'null'].includes(type);
+  if (!isPlainDataRecord(type)) return false;
+  if (type.kind === 'union') {
+    return isPlainDataArray(type.types) && type.types.length >= 2 &&
+      type.types.length <= 32 && type.types.every(item => isSafeTypeDescriptor(item, depth + 1));
+  }
+  if (type.kind === 'array') return isSafeTypeDescriptor(type.elementType, depth + 1);
+  if (type.kind === 'object') {
+    if (!isPlainDataRecord(type.properties) ||
+        Object.keys(type.properties).length > MAX_OBJECT_PROPERTIES ||
+        (type.optionalProperties !== undefined && !isPlainDataArray(type.optionalProperties))) return false;
+    const optional = type.optionalProperties || [];
+    return optional.every(key => typeof key === 'string' && Object.hasOwn(type.properties, key)) &&
+      new Set(optional).size === optional.length &&
+      Object.values(type.properties).every(item => isSafeTypeDescriptor(item, depth + 1));
+  }
+  return false;
+};
 
 const dataProperty = (value, key) => {
   if (!value || typeof value !== 'object') return { found: false };
@@ -107,15 +128,22 @@ export async function runAgentTurn(options) {
   const trace = [];
   if (!options || typeof options !== 'object') return finish('failed', 'invalid_request', trace);
   const { agent, tools, input, modelAdapter, principal, hostGrants, principalGrants, resourceResolver, bindingRegistry, signal, onEvent } = options;
-  if (!agent || typeof agent !== 'object' || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
-      !Array.isArray(agent.tools) || !agent.tools.every(name => typeof name === 'string') ||
+  if (!isPlainDataRecord(agent) || typeof agent.name !== 'string' || typeof agent.model !== 'string' ||
+      !isPlainDataArray(agent.tools) || !agent.tools.every(name => typeof name === 'string' && name.length > 0) ||
       new Set(agent.tools).size !== agent.tools.length ||
-      !Array.isArray(agent.capabilities) || !Array.isArray(tools) ||
-      tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.name !== 'string' ||
-        !Array.isArray(tool.params) || !tool.paramTypes || typeof tool.paramTypes !== 'object') ||
+      !isPlainDataArray(agent.capabilities) || !agent.capabilities.every(name => typeof name === 'string' && name.length > 0) ||
+      !isPlainDataRecord(agent.limits) ||
+      !isSafeTypeDescriptor(agent.inputType) || !isSafeTypeDescriptor(agent.outputType) ||
+      !isPlainDataArray(tools) ||
+      tools.some(tool => !isPlainDataRecord(tool) || typeof tool.name !== 'string' ||
+        !isPlainDataArray(tool.params) || !tool.params.every(name => typeof name === 'string' && name.length > 0) ||
+        !isPlainDataRecord(tool.paramTypes) || !isSafeTypeDescriptor(tool.returnType) ||
+        !isSafeTypeDescriptor({ kind: 'object', properties: tool.paramTypes, optionalProperties: [] }) ||
+        !['read', 'write'].includes(tool.effect) || !['required', 'none'].includes(tool.approval) ||
+        typeof tool.capability !== 'string' || typeof tool.host !== 'string') ||
       new Set(tools.map(tool => tool.name)).size !== tools.length ||
-      !Array.isArray(hostGrants) || !Array.isArray(principalGrants) ||
-      !principal || typeof principal !== 'object' ||
+      !isPlainDataArray(hostGrants) || !isPlainDataArray(principalGrants) ||
+      !isPlainDataRecord(principal) ||
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
       typeof resourceResolver !== 'function' || !bindingRegistry ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
