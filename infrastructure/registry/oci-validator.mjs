@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const IMAGE = /^.+@sha256:[a-f0-9]{64}$/;
 
@@ -45,4 +48,58 @@ export function runOciValidator(options) {
       : finish(new Error(`Isolated validator failed (code=${code}, signal=${signal}): ${stderr.slice(-2000)}`)));
     const timer = setTimeout(() => { child.kill("SIGKILL"); finish(new Error("Isolated validator timed out")); }, timeoutMs);
   });
+}
+
+
+/**
+ * Creates the archive-validation callback expected by registry-service.
+ * Untrusted tar bytes are written but never extracted by the host process.
+ * Extraction/inspection happens only in a pinned, networkless OCI container.
+ */
+export function createOciArtifactValidator({
+  image,
+  quarantineRoot = join(tmpdir(), 'vundeka-registry-quarantine'),
+  docker = 'docker',
+  timeoutMs = 15_000,
+  memory = '256m',
+  cpus = '1',
+  pids = 64,
+  runValidator = runOciValidator
+} = {}) {
+  if (typeof quarantineRoot !== 'string' || !quarantineRoot.startsWith('/')) {
+    throw new TypeError('Quarantine root must be an absolute path.');
+  }
+  if (typeof runValidator !== 'function') throw new TypeError('runValidator must be a function.');
+  // Validate all fixed container arguments before accepting any upload.
+  validatorArgs({ image, inputDir: '/input-check', outputDir: '/output-check', memory, cpus, pids });
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120_000) {
+    throw new RangeError('Invalid validator timeout');
+  }
+
+  const root = resolve(quarantineRoot);
+  return async function validateArtifact(artifact) {
+    if (!(artifact instanceof Uint8Array) || artifact.byteLength < 1 || artifact.byteLength > 50 * 1024 * 1024) {
+      throw new TypeError('Validator input must be a bounded non-empty package archive.');
+    }
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const rootInfo = await lstat(root);
+    if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Quarantine root must be a real directory.');
+    const work = await mkdtemp(join(root, 'upload-'));
+    const inputDir = join(work, 'input');
+    const outputDir = join(work, 'output');
+    try {
+      await mkdir(inputDir, { mode: 0o755 });
+      await mkdir(outputDir, { mode: 0o777 });
+      await chmod(work, 0o755);
+      await chmod(inputDir, 0o755);
+      await chmod(outputDir, 0o777);
+      await writeFile(join(inputDir, 'package.tar'), artifact, { flag: 'wx', mode: 0o444 });
+      await runValidator({
+        image, inputDir, outputDir, docker, timeoutMs, memory, cpus, pids
+      });
+      return Object.freeze({ valid: true });
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  };
 }
