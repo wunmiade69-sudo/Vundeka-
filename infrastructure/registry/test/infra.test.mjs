@@ -53,6 +53,8 @@ test("S3 adapter writes digest-addressed immutable objects and verifies existing
   const result = await store.putImmutable("a".repeat(64), new Uint8Array([1, 2, 3]), 3);
   assert.equal(result.created, true);
   assert.equal(sent[0].input.IfNoneMatch, "*");
+  assert.equal(sent[0].input.ContentType, "application/vnd.vundeka.source-package+tar");
+  assert.equal(sent[0].input.ServerSideEncryption, "AES256");
   assert.match(result.key, /^sha256\/aa\//);
   await assert.rejects(() => store.putImmutable("../bad", new Uint8Array(), 0), /SHA-256/);
 });
@@ -66,4 +68,15 @@ test("OCI validator requires pinned images and enforces container hardening", ()
     assert.ok(args.includes(required));
   }
   assert.throws(() => validatorArgs({ image: "latest", inputDir: "/in", outputDir: "/out" }), /pinned/);
+});
+
+
+test("S3 adapter requires an explicit KMS key when KMS encryption is selected", () => {
+  class Command {}
+  assert.throws(() => new S3ArtifactStore({
+    bucket: 'vundeka-artifacts',
+    commands: { PutObjectCommand: Command, GetObjectCommand: Command, HeadObjectCommand: Command },
+    client: { async send() {} },
+    serverSideEncryption: 'aws:kms'
+  }), /KMS key ID/);
 });
