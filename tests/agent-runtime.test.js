@@ -158,3 +158,17 @@ test('returns timed_out when the model adapter exceeds the configured deadline',
   }));
   assert.equal(result.status, 'timed_out');
 });
+
+
+test('rejects accessor-backed agent contracts before reading their properties', async () => {
+  let invoked = false;
+  const hostileAgent = { ...agent };
+  Object.defineProperty(hostileAgent, 'name', {
+    enumerable: true,
+    get() { invoked = true; return 'CatalogAgent'; }
+  });
+  const result = await runAgentTurn(base({ agent: hostileAgent }));
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'invalid_request');
+  assert.equal(invoked, false);
+});
