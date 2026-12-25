@@ -82,7 +82,7 @@ test('rejects malformed, duplicate or dangerously broad capability names', () =>
 test('enforces input and output byte limits and accepts only JSON data', async () => {
   const broker = createHostCapabilityBroker([{
     name: 'catalog.read',
-    maxInputBytes: 8,
+    maxInputBytes: 16,
     maxOutputBytes: 8,
     authorize: async () => true,
     handler: async input => input
