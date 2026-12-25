@@ -21,7 +21,9 @@ test('enforces container isolation: non-root, no capabilities, no-new-privileges
   assert.equal(report.capEff, '0000000000000000');
   assert.equal(report.rootReadOnly, true);
   assert.equal(report.networkBlocked, true);
-  assert.ok(report.pidsLimit === '16' || Number(report.pidsLimit) <= 16);
+  assert.equal(report.pidsLimit, '16');
+  assert.equal(report.memoryLimit, String(128 * 1024 * 1024));
+  assert.equal(report.cpuLimit, '50000 100000');
 });
 
 test('runs tool code in a separate constrained container and returns structured output', {
@@ -57,7 +59,7 @@ test('kills the container when the host aborts', {
 test('rejects mutable tags, unsafe module paths and invalid resource limits', () => {
   assert.throws(() => handler({ image: 'node:22-alpine' }), /pinned/);
   assert.throws(() => createContainerToolHandler({
-    image, modulePath: '/etc/passwd', exportName: 'inspectSandbox'
+    image: configImage, modulePath: '/etc/passwd', exportName: 'inspectSandbox'
   }), /inside/);
   assert.throws(() => handler({ memoryMb: 32 }), /limits/);
 });
