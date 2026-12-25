@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createContainerToolHandler } from '../packages/agent/container-runner.js';
 import { createHostCapabilityBroker } from '../packages/agent/capability-broker.js';
 import { createAgentCapabilityBroker } from '../packages/agent/agent-capability-broker.js';
+import { createAgentHost, signPrincipalToken } from '../packages/agent/authority.js';
+import { createToolBindingRegistry } from '../packages/agent/bindings.js';
 
 const image = process.env.VUNDEKA_AGENT_CONTAINER_TEST_IMAGE;
 const configImage = image || 'a'.repeat(64);
@@ -171,62 +174,85 @@ test('does not invoke a host handler when broker authorization denies the reques
   assert.equal(invoked, 0);
 });
 
-test('connects an offline container to Vundeka agent and grant stores with per-request revocation', {
+test('routes an offline container broker request through signed createAgentHost identity and current grants', {
   skip
 }, async () => {
-  let agentReads = 0;
-  let grantReads = 0;
-  let handlerCalls = 0;
+  const issuer = 'https://identity.example';
+  const audience = 'vundeka-agent-api';
+  const now = Date.parse('2026-12-25T06:00:00.000Z');
+  const pair = generateKeyPairSync('ed25519');
+  const kid = createHash('sha256')
+    .update(pair.publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('hex');
+  const trustedKeys = new Map([[kid, { issuer, publicKey: pair.publicKey }]]);
+  const token = signPrincipalToken({
+    iss: issuer, sub: 'user-1', tenant: 'tenant-a', aud: audience,
+    iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
+    jti: 'container-agent-broker-user-1', scopes: ['agent:run:catalog-agent']
+  }, pair.privateKey);
+
   const agent = {
     name: 'CatalogAgent',
+    model: 'catalogProfile',
+    memory: 'turn',
+    inputType: { kind: 'object', properties: { itemId: 'string' }, optionalProperties: [] },
+    outputType: { kind: 'object', properties: { answer: 'string' }, optionalProperties: [] },
     tools: ['lookupCatalog'],
-    capabilities: ['catalog.read']
+    capabilities: ['catalog.read'],
+    limits: { maxSteps: 3, timeoutMs: 20000, maxOutputBytes: 8192 }
   };
   const tool = {
     name: 'lookupCatalog',
+    params: ['itemId'],
+    paramTypes: { itemId: 'string' },
+    returnType: {
+      kind: 'object',
+      properties: {
+        first: { kind: 'object', properties: { id: 'string' }, optionalProperties: [] },
+        secondDenied: 'boolean'
+      },
+      optionalProperties: []
+    },
     capability: 'catalog.read',
     effect: 'read',
-    approval: 'none'
+    approval: 'none',
+    host: 'container.lookup'
   };
   const hostGrants = [{
-    capability: 'catalog.read',
-    tenantId: 'tenant-a',
-    resourceType: 'catalog',
-    resourceId: 'catalog-1'
+    capability: 'catalog.read', tenantId: 'tenant-a',
+    resourceType: 'catalog', resourceId: 'catalog-1'
   }];
   const principalGrants = [{
-    capability: 'catalog.read',
-    tenantId: 'tenant-a',
-    subjectId: 'user-1',
-    resourceType: 'catalog',
-    resourceId: 'catalog-1'
+    capability: 'catalog.read', tenantId: 'tenant-a', subjectId: 'user-1',
+    resourceType: 'catalog', resourceId: 'catalog-1'
   }];
-  const broker = createAgentCapabilityBroker({
-    agentStore: {
-      async get(agentId, principal) {
-        agentReads += 1;
-        assert.equal(agentId, 'catalog-agent');
-        assert.equal(principal.subjectId, 'user-1');
-        return { agent, tools: [tool] };
-      }
-    },
-    grantStore: {
-      async load() {
-        grantReads += 1;
-        return grantReads === 1
-          ? { hostGrants, principalGrants }
-          : { hostGrants: [], principalGrants: [] };
-      }
+  let agentReads = 0;
+  let grantReads = 0;
+  let hostCalls = 0;
+  const agentStore = {
+    async get(agentId, principal) {
+      agentReads += 1;
+      assert.equal(agentId, 'catalog-agent');
+      assert.equal(principal.subjectId, 'user-1');
+      return { agent, tools: [tool] };
     }
-  }, [{
+  };
+  const grantStore = {
+    async load() {
+      grantReads += 1;
+      return grantReads <= 3
+        ? { hostGrants, principalGrants }
+        : { hostGrants: [], principalGrants: [] };
+    }
+  };
+  const broker = createAgentCapabilityBroker({ agentStore, grantStore }, [{
     name: 'catalog.read',
     handler: async input => {
-      handlerCalls += 1;
+      hostCalls += 1;
       return { id: input.itemId };
     }
   }]);
-
-  const run = createContainerToolHandler({
+  const containerHandler = createContainerToolHandler({
     image: configImage,
     modulePath: '/opt/vundeka/tools/broker-example.mjs',
     exportName: 'readTwice',
@@ -234,17 +260,43 @@ test('connects an offline container to Vundeka agent and grant stores with per-r
     allowedCapabilities: ['catalog.read'],
     maxBrokerCalls: 2
   });
-  const result = await run({ itemId: 'item-42' }, {
-    agentId: 'catalog-agent',
-    agentName: 'CatalogAgent',
-    toolName: 'lookupCatalog',
-    principal: { subjectId: 'user-1', tenantId: 'tenant-a' },
-    resource: { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' }
+  const bindingRegistry = createToolBindingRegistry([{
+    binding: 'container.lookup',
+    handler: containerHandler
+  }]);
+  const approvalStore = {
+    async createPending() { throw new Error('read-only container test should not request approval'); },
+    async getPending() { return null; },
+    async approvePending() { return { status: 'conflict' }; },
+    async consumeApproved() { return null; }
+  };
+  const host = createAgentHost({
+    trustedKeys,
+    audience,
+    now: () => now,
+    agentStore,
+    grantStore,
+    approvalStore,
+    modelAdapterResolver: async () => ({
+      async next({ messages }) {
+        return messages.length === 0
+          ? { type: 'tool_call', toolName: 'lookupCatalog', arguments: { itemId: 'item-42' } }
+          : { type: 'final', output: { answer: 'found' } };
+      }
+    }),
+    resourceResolver: async () => ({ type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' }),
+    bindingRegistry
   });
-  assert.deepEqual(result, { first: { id: 'item-42' }, secondDenied: true });
-  assert.equal(agentReads, 2);
-  assert.equal(grantReads, 2);
-  assert.equal(handlerCalls, 1);
+  const result = await host.runTurn({
+    token,
+    agentId: 'catalog-agent',
+    input: { itemId: 'item-42' }
+  });
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(agentReads, 3);
+  assert.equal(grantReads, 4);
+  assert.equal(hostCalls, 1);
 });
 
 test('rejects mutable tags, unsafe module paths and invalid resource limits', () => {
