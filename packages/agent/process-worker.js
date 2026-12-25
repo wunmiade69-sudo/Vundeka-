@@ -1,5 +1,3 @@
-import { fileURLToPath } from 'node:url';
-
 let handled = false;
 const send = message => {
   try { if (process.connected) process.send(message); } catch {}
