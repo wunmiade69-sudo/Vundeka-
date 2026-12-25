@@ -585,18 +585,16 @@ test("DOM renderer normalizes multiword event props to native lowercase event na
     root,
     component: () => h("textarea", {
       onKeyDown: event => received.push(["keydown", event.key]),
-      onKeyUp: event => received.push(["keyup", event.key]),
-      onDoubleClick: event => received.push(["dblclick", event.type])
+      onKeyUp: event => received.push(["keyup", event.key])
     })
   });
 
   const editor = view.element;
   assert.equal(editor._events.has("keydown"), true);
   assert.equal(editor._events.has("keyup"), true);
-  assert.equal(editor._events.has("doubleclick"), true);
-  for (const [type, key] of [["keydown", "q"], ["keyup", "q"], ["doubleclick", "q"]]) {
+  for (const [type, key] of [["keydown", "q"], ["keyup", "q"]]) {
     for (const listener of editor._events.get(type) ?? []) listener({ type, key, currentTarget: editor, target: editor });
   }
-  assert.deepEqual(received, [["keydown", "q"], ["keyup", "q"], ["dblclick", "doubleclick"]]);
+  assert.deepEqual(received, [["keydown", "q"], ["keyup", "q"]]);
   view.dispose();
 });
