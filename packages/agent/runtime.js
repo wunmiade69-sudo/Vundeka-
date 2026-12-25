@@ -161,7 +161,7 @@ export async function runAgentTurn(options) {
     agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
     principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
     principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
-    signal, onEvent, approvalId, approvalResolver
+    authorizationResolver, signal, onEvent, approvalId, approvalResolver
   } = options;
   if (!isPlainDataRecord(suppliedAgent) || typeof suppliedAgent.name !== 'string' || typeof suppliedAgent.model !== 'string' ||
       !isPlainDataArray(suppliedAgent.tools) || !suppliedAgent.tools.every(name => typeof name === 'string' && name.length > 0) ||
@@ -182,6 +182,7 @@ export async function runAgentTurn(options) {
       !modelAdapter || typeof modelAdapter.next !== 'function' ||
       typeof resourceResolver !== 'function' || !bindingRegistry ||
       (approvalResolver !== undefined && typeof approvalResolver !== 'function') ||
+      (authorizationResolver !== undefined && typeof authorizationResolver !== 'function') ||
       (approvalId !== undefined && (typeof approvalId !== 'string' || approvalId.length > 128)) ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
     return finish('failed', 'invalid_request', trace);
@@ -287,6 +288,44 @@ export async function runAgentTurn(options) {
       try { safeResource = immutableDataCopy(resolvedResource); }
       catch { return finish('denied', 'invalid_resource_scope', trace, { tool: tool.name }); }
       const argumentsDigest = createHash('sha256').update(JSON.stringify(safeArgs)).digest('hex');
+      let currentHostGrants = hostGrants;
+      let currentPrincipalGrants = principalGrants;
+      if (authorizationResolver) {
+        let refreshedGrants;
+        try {
+          refreshedGrants = await abortable(authorizationResolver({
+            agent, tool, principal, resource: safeResource, signal: controller.signal
+          }), controller.signal);
+        } catch {
+          if (controller.signal.aborted) throw controller.signal.reason || new Error('Execution aborted');
+          return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+        }
+        if (!isPlainDataRecord(refreshedGrants) ||
+            !isPlainDataArray(refreshedGrants.hostGrants) ||
+            !isPlainDataArray(refreshedGrants.principalGrants)) {
+          return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+        }
+        try {
+          currentHostGrants = immutableDataCopy(refreshedGrants.hostGrants);
+          currentPrincipalGrants = immutableDataCopy(refreshedGrants.principalGrants);
+        } catch {
+          return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+        }
+      }
+      const preflightDecision = authorizeToolCall({
+        agent,
+        tool,
+        principal,
+        resource: safeResource,
+        hostGrants: currentHostGrants,
+        principalGrants: currentPrincipalGrants,
+        argumentsDigest
+      });
+      if (!preflightDecision.allowed && !preflightDecision.requiresApproval) {
+        trace.push(Object.freeze({ type: 'denied', step, tool: tool.name, reason: preflightDecision.reason }));
+        emit(onEvent, 'tool.denied', { step, tool: tool.name, reason: preflightDecision.reason });
+        return finish('denied', preflightDecision.reason, trace, { tool: tool.name });
+      }
       let approvedAction = null;
       if (approvalId !== undefined) {
         if (typeof approvalResolver !== 'function') return finish('denied', 'approval_verifier_unavailable', trace, { tool: tool.name });
@@ -299,14 +338,36 @@ export async function runAgentTurn(options) {
           return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
         }
         if (!isPlainDataRecord(approvedAction)) return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+        if (authorizationResolver) {
+          let latestGrants;
+          try {
+            latestGrants = await abortable(authorizationResolver({
+              agent, tool, principal, resource: safeResource, signal: controller.signal
+            }), controller.signal);
+          } catch {
+            if (controller.signal.aborted) throw controller.signal.reason || new Error('Execution aborted');
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+          if (!isPlainDataRecord(latestGrants) ||
+              !isPlainDataArray(latestGrants.hostGrants) ||
+              !isPlainDataArray(latestGrants.principalGrants)) {
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+          try {
+            currentHostGrants = immutableDataCopy(latestGrants.hostGrants);
+            currentPrincipalGrants = immutableDataCopy(latestGrants.principalGrants);
+          } catch {
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+        }
       }
       const decision = authorizeToolCall({
         agent,
         tool,
         principal,
         resource: safeResource,
-        hostGrants,
-        principalGrants,
+        hostGrants: currentHostGrants,
+        principalGrants: currentPrincipalGrants,
         approval: approvedAction,
         argumentsDigest
       });

@@ -31,7 +31,7 @@ const tool = {
 const resource = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' };
 
 function setup() {
-  const state = { pending: new Map(), consumed: new Set(), invoked: 0, sequence: 0, beforeApprove: null };
+  const state = { pending: new Map(), consumed: new Set(), invoked: 0, sequence: 0, beforeApprove: null, grantsRevoked: false, grantLoads: 0, revokeOnGrantLoad: null };
   const approvalStore = {
     async createPending(record) {
       const approvalId = 'approval-' + (++state.sequence);
@@ -73,6 +73,11 @@ function setup() {
     trustedKeys, audience, now: () => now,
     agentStore: { async get(id) { return id === 'catalog-agent' ? { agent, tools: [tool] } : null; } },
     grantStore: { async load({ principal }) {
+      state.grantLoads += 1;
+      if (state.grantsRevoked ||
+          (state.revokeOnGrantLoad !== null && state.grantLoads >= state.revokeOnGrantLoad)) {
+        return { hostGrants: [], principalGrants: [] };
+      }
       return {
         hostGrants: [{ capability: 'catalog.write', tenantId: 'tenant-a', resourceType: 'catalog', resourceId: 'catalog-1' }],
         principalGrants: [{ capability: 'catalog.write', tenantId: 'tenant-a', subjectId: principal.subjectId, resourceType: 'catalog', resourceId: 'catalog-1' }]
@@ -192,5 +197,50 @@ test('approval compare-and-set rejects cross-tenant mutation after the initial l
   const result = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
   assert.equal(result.reason, 'approval_state_conflict');
   assert.equal(state.pending.get(pending.approvalId).status, 'pending');
+  assert.equal(state.invoked, 0);
+});
+
+
+test('revalidates current grants immediately before consuming an approval and dispatching a tool', async () => {
+  const { host, state } = setup();
+  const userToken = token('user-1', ['agent:run:catalog-agent']);
+  const reviewerToken = token('reviewer-1', ['agent:approve:tenant-a']);
+  const pending = await host.runTurn({ token: userToken, agentId: 'catalog-agent', input: { query: 'tea' } });
+  assert.equal(pending.status, 'approval_required');
+  const approved = await host.approve({ token: reviewerToken, approvalId: pending.approvalId });
+  assert.equal(approved.status, 'approved');
+
+  const stored = state.pending.get(pending.approvalId);
+  assert.equal(stored.status, 'approved');
+  state.grantsRevoked = true;
+  const result = await host.runTurn({
+    token: userToken, agentId: 'catalog-agent', input: { query: 'tea' }, approvalId: pending.approvalId
+  });
+
+  assert.equal(result.status, 'denied');
+  assert.equal(result.reason, 'host_capability_not_granted');
+  assert.equal(stored.status, 'approved');
+  assert.equal(state.consumed.has(pending.approvalId), false);
+  assert.equal(state.invoked, 0);
+});
+
+
+test('rechecks grants after approval consumption before invoking the host handler', async () => {
+  const { host, state } = setup();
+  const userToken = token('user-1', ['agent:run:catalog-agent']);
+  const reviewerToken = token('reviewer-1', ['agent:approve:tenant-a']);
+  const pending = await host.runTurn({ token: userToken, agentId: 'catalog-agent', input: { query: 'tea' } });
+  assert.equal(pending.status, 'approval_required');
+  assert.equal((await host.approve({ token: reviewerToken, approvalId: pending.approvalId })).status, 'approved');
+
+  // The retry performs an initial host load, a pre-consumption refresh,
+  // then a final refresh after the one-time approval is consumed.
+  state.revokeOnGrantLoad = state.grantLoads + 3;
+  const result = await host.runTurn({
+    token: userToken, agentId: 'catalog-agent', input: { query: 'tea' }, approvalId: pending.approvalId
+  });
+  assert.equal(result.status, 'denied');
+  assert.equal(result.reason, 'host_capability_not_granted');
+  assert.equal(state.consumed.has(pending.approvalId), true);
   assert.equal(state.invoked, 0);
 });

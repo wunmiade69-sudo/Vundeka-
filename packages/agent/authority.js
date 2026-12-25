@@ -151,6 +151,14 @@ export function createAgentHost(ports) {
       });
       return record;
     };
+    const authorizationResolver = async ({ agent, tool, resource }) => {
+      const current = await grantStore.load({ principal, agent, tool, resource });
+      if (!isRecord(current) || !Array.isArray(current.hostGrants) ||
+          !Array.isArray(current.principalGrants)) {
+        throw new Error('grant_store_unavailable');
+      }
+      return current;
+    };
     const result = await runAgentTurn({
       agent: config.agent,
       tools: config.tools,
@@ -158,6 +166,7 @@ export function createAgentHost(ports) {
       principal: { subjectId: principal.subjectId, tenantId: principal.tenantId },
       hostGrants: grants.hostGrants,
       principalGrants: grants.principalGrants,
+      authorizationResolver,
       modelAdapter,
       resourceResolver,
       bindingRegistry,
