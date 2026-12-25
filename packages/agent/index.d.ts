@@ -115,6 +115,13 @@ export function runAgentTurn<T = unknown>(options: {
   principalGrants: readonly PrincipalCapabilityGrant[];
   resourceResolver: (context: { tool: unknown; input: unknown; principal: AgentPrincipal; signal: AbortSignal }) => AgentResourceScope | Promise<AgentResourceScope>;
   bindingRegistry: ToolBindingRegistry;
+  authorizationResolver?: (context: {
+    agent: Record<string, any>;
+    tool: Record<string, any>;
+    principal: AgentPrincipal;
+    resource: AgentResourceScope;
+    signal: AbortSignal;
+  }) => Promise<{ hostGrants: readonly HostCapabilityGrant[]; principalGrants: readonly PrincipalCapabilityGrant[] }>;
   signal?: AbortSignal;
   onEvent?: (event: Readonly<Record<string, unknown>>) => void;
 }): Promise<AgentRuntimeResult<T>>;
