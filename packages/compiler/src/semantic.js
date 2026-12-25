@@ -8,7 +8,7 @@ const OPTIONS = {
   grid: new Set(['columns']), heading: new Set(['level']), badge: new Set(['tone']),
   button: new Set(['variant', 'disabled', 'title', 'ariaLabel', 'type']),
   input: new Set(['type', 'placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'autocomplete', 'min', 'max']),
-  textarea: new Set(['placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'rows', 'cols', 'wrap', 'spellcheck', 'maxLength', 'autocomplete', 'autoCapitalize', 'readOnly']),
+  textarea: new Set(['id', 'placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'rows', 'cols', 'wrap', 'spellcheck', 'maxLength', 'autocomplete', 'autoCapitalize', 'readOnly']),
   link: new Set(['href', 'target']), spacer: new Set(['size']), image: new Set(['src', 'alt', 'width', 'height', 'loading'])
 };
 const isReference = value => value && typeof value === 'object' && value.type === 'IdentifierReference';
