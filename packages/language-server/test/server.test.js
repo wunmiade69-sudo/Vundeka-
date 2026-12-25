@@ -531,3 +531,79 @@ test('semantic hovers show imported function signatures, local parameter types a
   assert.match(messages.find(item => item.id === 43).result.contents.value, /state selected: string \| null/);
   server.stop();
 });
+
+test('rename refuses shadowed or ambiguous symbols and conflicting or reserved destination names', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-lsp-rename-safe-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modulePath = await writeProjectFile(root, 'src/components/label.vdk', [
+    'import UI from "vundeka/ui"',
+    'export component Label() { text("label") }',
+    'function render(Label: string): string {',
+    '  return Label;',
+    '}'
+  ].join('\\n'));
+  const entryPath = await writeProjectFile(root, 'src/main.vdk', [
+    'import UI from "vundeka/ui"',
+    'import { Label } from "./components/label"',
+    'app Main { page Home { Label() } }'
+  ].join('\\n'));
+  await writeProjectFile(root, 'vundeka.json', JSON.stringify({
+    name: 'lsp-rename-safe',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  }));
+  const moduleUri = pathToFileURL(modulePath).href;
+  const entryUri = pathToFileURL(entryPath).href;
+  const moduleText = [
+    'import UI from "vundeka/ui"',
+    'export component Label() { text("label") }',
+    'function render(Label: string): string {',
+    '  return Label;',
+    '}'
+  ].join('\\n');
+  const entryText = [
+    'import UI from "vundeka/ui"',
+    'import { Label } from "./components/label"',
+    'app Main { page Home { Label() } }'
+  ].join('\\n');
+
+  const input = new PassThrough(), output = new PassThrough();
+  const server = createLanguageServer({ input, output });
+  let bytes = Buffer.alloc(0);
+  output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
+  server.start();
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: moduleUri, version: 1, text: moduleText } }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: entryUri, version: 1, text: entryText } }
+  }));
+  await waitFor(() => parseFrames(bytes).some(item =>
+    item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
+  ));
+  bytes = Buffer.alloc(0);
+
+  input.write(frame({
+    jsonrpc: '2.0', id: 51, method: 'textDocument/prepareRename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 1, character: moduleText.split('\\n')[1].indexOf('Label') + 2 }
+    }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', id: 52, method: 'textDocument/rename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 1, character: moduleText.split('\\n')[1].indexOf('Label') + 2 },
+      newName: 'text'
+    }
+  }));
+  await waitFor(() => [51, 52].every(id => parseFrames(bytes).some(item => item.id === id)));
+  const messages = parseFrames(bytes);
+  assert.equal(messages.find(item => item.id === 51).result, null);
+  assert.equal(messages.find(item => item.id === 52).error.code, -32602);
+  server.stop();
+});
