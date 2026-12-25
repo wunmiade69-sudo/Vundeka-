@@ -580,6 +580,25 @@ function localTypeHover(document, word, position) {
   return null;
 }
 
+function hoverSignature(document, word, position, documents) {
+  const target = resolveSymbolTarget(document, word, documents);
+  if (target) {
+    const signature = signatureForDeclaration(target.document, target.symbol.name);
+    if (signature) return '**Vundeka type information**\\n\\n`' + signature + '`';
+    return '**Vundeka declaration**\\n\\n' + target.symbol.declaration;
+  }
+  const local = localTypeHover(document, word, position);
+  if (local) return '**Vundeka type information**\\n\\n`' + local + '`';
+  const own = symbols(document).find(item => item.name === word);
+  if (own) {
+    const signature = signatureForDeclaration(document, word);
+    return signature
+      ? '**Vundeka type information**\\n\\n`' + signature + '`'
+      : '**Vundeka declaration**\\n\\n' + own.declaration;
+  }
+  return word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
+}
+
 function diagnostic(item) {
   const start = item.location?.start || { line: item.line || 1, column: item.column || 1 };
   const end = item.location?.end || { line: start.line, column: start.column + 1 };
@@ -682,7 +701,22 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     const params = message.params || {};
-    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.2' } }); return; }
+    if (message.method === 'initialize') {
+      respond(message.id, {
+        capabilities: {
+          textDocumentSync: { openClose: true, change: 1 },
+          completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] },
+          hoverProvider: true,
+          documentSymbolProvider: true,
+          definitionProvider: true,
+          referencesProvider: true,
+          renameProvider: { prepareProvider: true },
+          workspaceSymbolProvider: true
+        },
+        serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.3' }
+      });
+      return;
+    }
     if (message.method === 'initialized') return;
     if (message.method === 'shutdown') { shutdown = true; respond(message.id, null); return; }
     if (message.method === 'exit') { stop(); return; }
@@ -738,17 +772,17 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     }
     if (message.method === 'textDocument/definition' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const target = doc && token ? resolveSymbolTarget(doc, token.value, documents) : null;
       respond(message.id, target ? [{ uri: target.document.uri, range: target.symbol.selectionRange }] : null); return;
     }
     if (message.method === 'textDocument/references' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const target = doc && token ? resolveSymbolTarget(doc, token.value, documents) : null;
       respond(message.id, target
         ? referencesForSymbol(target.document, target.symbol.name, documents)
-        : (word ? occurrences(doc, word) : [])); return;
+        : (token ? occurrences(doc, token.value) : [])); return;
     }
     if (message.method === 'workspace/symbol' && hasId) {
       const query = typeof params.query === 'string' ? params.query.toLowerCase() : '';
@@ -757,15 +791,36 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
       }))).filter(item => item.name.toLowerCase().includes(query));
       respond(message.id, items); return;
     }
+    if (message.method === 'textDocument/prepareRename' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const target = doc ? renameTargetAt(doc, params.position, documents) : null;
+      respond(message.id, target ? {
+        range: tokenRange(target.token, doc.text),
+        placeholder: target.token.value
+      } : null);
+      return;
+    }
+    if (message.method === 'textDocument/rename' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const target = doc ? renameTargetAt(doc, params.position, documents) : null;
+      if (!target) {
+        respond(message.id, null, { code: -32602, message: 'The selected symbol cannot be renamed safely.' });
+        return;
+      }
+      const workspaceEdit = buildRenameEdits(target, params.newName, documents);
+      if (!workspaceEdit) {
+        respond(message.id, null, { code: -32602, message: 'The new name is invalid or conflicts with an existing binding.' });
+        return;
+      }
+      respond(message.id, workspaceEdit);
+      return;
+    }
     if (message.method === 'textDocument/hover' && hasId) {
       const uri = params.textDocument?.uri, doc = documents.get(uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
-      const found = target?.symbol || (word && doc ? symbols(doc).find(item => item.name === word) : null);
-      const value = found
-        ? '**Vundeka declaration**\n\n' + found.declaration
-        : word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
-      respond(message.id, value ? { contents: { kind: 'markdown', value } } : null); return;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const value = doc && token ? hoverSignature(doc, token.value, params.position, documents) : null;
+      respond(message.id, value ? { contents: { kind: 'markdown', value } } : null);
+      return;
     }
     if (hasId) respond(message.id, null, { code: -32601, message: 'Method not found: ' + message.method });
   }
