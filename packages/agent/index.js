@@ -14,3 +14,5 @@ export { createPostgresApprovalStore } from './approval-store-postgres.js';
 export { createProcessToolHandler } from './process-runner.js';
 
 export { createContainerToolHandler } from './container-runner.js';
+
+export { createHostCapabilityBroker } from './capability-broker.js';

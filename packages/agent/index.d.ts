@@ -218,6 +218,12 @@ export interface ContainerToolHandlerOptions {
   runtime?: string;
   /** Optional trusted host-only callback for bounded runtime diagnostics. */
   onDiagnostic?: (message: string) => void;
+  /** Explicit host operations the offline container may request. */
+  allowedCapabilities?: readonly string[];
+  /** Trusted host-side broker; never passed into the container. */
+  capabilityBroker?: HostCapabilityBroker;
+  maxBrokerCalls?: number;
+  maxBrokerInputBytes?: number;
 }
 /** Executes a prebuilt tool module in a locked-down container. Requires a trusted Docker daemon and digest-pinned image. */
 export function createContainerToolHandler(
@@ -229,3 +235,37 @@ export function createContainerToolHandler(
   resource?: AgentResourceScope;
   signal?: AbortSignal;
 }) => Promise<unknown>;
+
+export interface HostCapabilityRequest {
+  agentName?: string;
+  toolName?: string;
+  principal?: AgentPrincipal;
+  resource?: AgentResourceScope;
+  capability: string;
+  input: unknown;
+  signal?: AbortSignal;
+}
+export interface HostCapabilityEntry {
+  name: string;
+  /** Must return true for this exact invocation. False, errors or other values deny it. */
+  authorize(request: HostCapabilityRequest): boolean | Promise<boolean>;
+  handler(input: unknown, request: HostCapabilityRequest): unknown | Promise<unknown>;
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
+}
+export interface HostCapabilityBroker {
+  has(name: string): boolean;
+  list(): readonly string[];
+  dispatch(name: string, input: unknown, context?: {
+    agentName?: string;
+    toolName?: string;
+    principal?: AgentPrincipal;
+    resource?: AgentResourceScope;
+    signal?: AbortSignal;
+  }): Promise<unknown>;
+}
+/** Creates a trusted host-side broker. Authorization is checked on every dispatch. */
+export function createHostCapabilityBroker(
+  entries: readonly HostCapabilityEntry[],
+  options?: { maxConcurrentCalls?: number }
+): HostCapabilityBroker;

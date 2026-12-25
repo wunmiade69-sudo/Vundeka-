@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createContainerToolHandler } from '../packages/agent/container-runner.js';
+import { createHostCapabilityBroker } from '../packages/agent/capability-broker.js';
 
 const image = process.env.VUNDEKA_AGENT_CONTAINER_TEST_IMAGE;
 const configImage = image || 'a'.repeat(64);
@@ -60,6 +61,113 @@ test('kills the container when the host aborts', {
 test('rejects oversized requests before starting a container', async () => {
   const bounded = handler({ maxInputBytes: 8 });
   await assert.rejects(bounded({ query: 'too large for limit' }), /byte limit/);
+});
+
+test('requires an explicit broker registration for every allowed host capability', () => {
+  const emptyBroker = createHostCapabilityBroker([]);
+  assert.throws(() => createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/example.mjs',
+    allowedCapabilities: ['catalog.read']
+  }), /broker is required/);
+  assert.throws(() => createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/example.mjs',
+    capabilityBroker: emptyBroker,
+    allowedCapabilities: ['catalog.read']
+  }), /registered in the broker/);
+  assert.throws(() => createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/example.mjs',
+    capabilityBroker: createHostCapabilityBroker([{
+      name: 'catalog.read', authorize: async () => true, handler: async () => ({})
+    }]),
+    allowedCapabilities: ['catalog.read'],
+    maxBrokerCalls: 0
+  }), /positive call limit/);
+});
+
+test('allows an offline container tool to request one explicitly brokered host operation', {
+  skip
+}, async () => {
+  let authorized = 0;
+  let invoked = 0;
+  const broker = createHostCapabilityBroker([{
+    name: 'catalog.read',
+    authorize: async request => {
+      authorized += 1;
+      assert.equal(request.agentName, 'CatalogAgent');
+      assert.equal(request.toolName, 'lookupCatalog');
+      assert.equal(request.principal.tenantId, 'tenant-a');
+      assert.equal(request.resource.id, 'catalog-1');
+      assert.deepEqual(request.input, { itemId: 'item-42' });
+      return true;
+    },
+    handler: async input => {
+      invoked += 1;
+      return { id: input.itemId, title: 'Tea' };
+    }
+  }]);
+  const run = createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/broker-example.mjs',
+    exportName: 'lookupViaHost',
+    capabilityBroker: broker,
+    allowedCapabilities: ['catalog.read']
+  });
+  const result = await run({ itemId: 'item-42' }, {
+    agentName: 'CatalogAgent',
+    toolName: 'lookupCatalog',
+    principal: { subjectId: 'user-1', tenantId: 'tenant-a' },
+    resource: { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' }
+  });
+  assert.deepEqual(result, { record: { id: 'item-42', title: 'Tea' } });
+  assert.equal(authorized, 1);
+  assert.equal(invoked, 1);
+});
+
+test('revalidates broker authorization for every container request and blocks a revoked second call', {
+  skip
+}, async () => {
+  let authorized = 0;
+  let invoked = 0;
+  const broker = createHostCapabilityBroker([{
+    name: 'catalog.read',
+    authorize: async () => { authorized += 1; return authorized === 1; },
+    handler: async input => { invoked += 1; return { id: input.itemId }; }
+  }]);
+  const run = createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/broker-example.mjs',
+    exportName: 'readTwice',
+    capabilityBroker: broker,
+    allowedCapabilities: ['catalog.read'],
+    maxBrokerCalls: 2
+  });
+  const result = await run({ itemId: 'item-99' });
+  assert.deepEqual(result, { first: { id: 'item-99' }, secondDenied: true });
+  assert.equal(authorized, 2);
+  assert.equal(invoked, 1);
+});
+
+test('does not invoke a host handler when broker authorization denies the request', {
+  skip
+}, async () => {
+  let invoked = 0;
+  const broker = createHostCapabilityBroker([{
+    name: 'catalog.read',
+    authorize: async () => false,
+    handler: async () => { invoked += 1; return { secret: 'not returned' }; }
+  }]);
+  const run = createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/broker-example.mjs',
+    exportName: 'lookupViaHost',
+    capabilityBroker: broker,
+    allowedCapabilities: ['catalog.read']
+  });
+  await assert.rejects(run({ itemId: 'item-7' }), /Container tool execution failed/);
+  assert.equal(invoked, 0);
 });
 
 test('rejects mutable tags, unsafe module paths and invalid resource limits', () => {
