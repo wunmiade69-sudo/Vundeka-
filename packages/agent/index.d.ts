@@ -176,3 +176,26 @@ export interface PostgresApprovalStore {
   consumeApproved(approvalId: string, expected: unknown): Promise<unknown>;
 }
 export function createPostgresApprovalStore(options: { pool: { query(sql: string, params?: unknown[]): Promise<{ rows?: unknown[] }> } }): PostgresApprovalStore;
+
+export interface ProcessToolHandlerOptions {
+  /** Trusted absolute filesystem path or file: URL; never model-controlled. */
+  module: string | URL;
+  exportName?: string;
+  timeoutMs?: number;
+  /** V8 old-space ceiling in MiB; not a total process memory limit. */
+  maxHeapMb?: number;
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
+  /** Explicit environment-variable allowlist; PATH and NODE_ENV are supplied by default. */
+  env?: Readonly<Record<string, string>>;
+}
+/** Runs a trusted host tool in a fresh Node process. This is not an OS sandbox. */
+export function createProcessToolHandler(
+  options: ProcessToolHandlerOptions
+): (input: unknown, context?: {
+  agentName?: string;
+  toolName?: string;
+  principal?: AgentPrincipal;
+  resource?: AgentResourceScope;
+  signal?: AbortSignal;
+}) => Promise<unknown>;
