@@ -44,11 +44,7 @@ export function createAgentCapabilityBroker(ports, entries, options = {}) {
             !isPlainDataRecord(resource) ||
             !text(resource.type) || !text(resource.id) || !text(resource.tenantId) ||
             resource.tenantId !== principal.tenantId ||
-            !Array.isArray(request.input)) {
-          // Broker input is normally a record; reject arrays and primitive requests
-          // here so authorization is always evaluated over a bounded object shape.
-          if (!isPlainDataRecord(request.input)) return false;
-        }
+            !isPlainDataRecord(request.input)) return false;
 
         let config;
         try {
