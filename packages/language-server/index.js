@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const KEYWORDS = ['app','page','component','function','async','await','const','let','if','else','for','in','while','break','continue','return','state','import','export','tool','agent'];
 
 const BUILTINS = ['text','heading','button','card','column','row','grid','input','form','each','set','increment','decrement','formatCurrency','slugify','clamp'];
-const DECLARATION = /^\s*(?:export\s+)?(?:(?:async)\s+)?(function|component|app|page|state)\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const DECLARATION = /^\\s*(?:export\\s+)?(?:(?:async)\\s+)?(function|component|const|tool|agent|app|page|state)\\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const isWordCharacter = value => typeof value === 'string' && /[A-Za-z0-9_]/.test(value);
 
 function symbols(document) {
@@ -46,17 +46,18 @@ function positionOffset(source, position) {
   let offset = 0;
   let line = 0;
   while (line < position.line && offset < source.length) {
-    const char = source[offset++];
-    if (char === '\\r') {
-      if (source[offset] === '\\n') offset += 1;
+    const code = source.charCodeAt(offset++);
+    if (code === 13) {
+      if (source.charCodeAt(offset) === 10) offset += 1;
       line += 1;
-    } else if (char === '\\n') {
+    } else if (code === 10) {
       line += 1;
     }
   }
   if (line !== position.line) return null;
   let lineEnd = offset;
-  while (lineEnd < source.length && source[lineEnd] !== '\\r' && source[lineEnd] !== '\\n') lineEnd += 1;
+  while (lineEnd < source.length && source.charCodeAt(lineEnd) !== 13 &&
+      source.charCodeAt(lineEnd) !== 10) lineEnd += 1;
   return Math.min(lineEnd, offset + position.character);
 }
 
@@ -65,11 +66,12 @@ function offsetPosition(source, offset) {
   let line = 0;
   let lineStart = 0;
   for (let index = 0; index < bounded; index += 1) {
-    if (source[index] === '\\r') {
-      if (source[index + 1] === '\\n' && index + 1 < bounded) index += 1;
+    const code = source.charCodeAt(index);
+    if (code === 13) {
+      if (source.charCodeAt(index + 1) === 10 && index + 1 < bounded) index += 1;
       line += 1;
       lineStart = index + 1;
-    } else if (source[index] === '\\n') {
+    } else if (code === 10) {
       line += 1;
       lineStart = index + 1;
     }
