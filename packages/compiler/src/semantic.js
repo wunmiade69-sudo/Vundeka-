@@ -527,15 +527,33 @@ export function analyze(program) {
   );
   const joinNarrowedScopes = (left, right, base) => {
     const joined = new Map(base);
-    for (const [name, original] of base) {
-      const a = left.get(name) ?? original;
-      const b = right.get(name) ?? original;
+    const names = new Set([...base.keys(), ...left.keys(), ...right.keys()]);
+    for (const name of names) {
+      const hasLeft = left.has(name);
+      const hasRight = right.has(name);
+      const hasBase = base.has(name);
+      // If a fact is present on only one path and the base scope did not carry
+      // an explicit type, retain the original resolver fallback rather than
+      // treating the missing path as though it had the narrowed type.
+      if ((!hasLeft || !hasRight) && !hasBase) {
+        joined.delete(name);
+        continue;
+      }
+      const original = base.get(name) ?? null;
+      const a = hasLeft ? left.get(name) : original;
+      const b = hasRight ? right.get(name) : original;
       if (a === 'never' && b === 'never') joined.set(name, 'never');
-      else if (a === 'never') joined.set(name, b);
-      else if (b === 'never') joined.set(name, a);
-      else {
+      else if (a === 'never') joined.set(name, b ?? original);
+      else if (b === 'never') joined.set(name, a ?? original);
+      else if (a && b) {
         const union = unionType([a, b]);
-        joined.set(name, union || original);
+        if (union) joined.set(name, union);
+        else if (hasBase) joined.set(name, original);
+        else joined.delete(name);
+      } else if (hasBase) {
+        joined.set(name, original);
+      } else {
+        joined.delete(name);
       }
     }
     return joined;
