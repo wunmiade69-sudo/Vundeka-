@@ -113,7 +113,30 @@ This entry point imports no Node.js modules. It compiles a single complete `.vdk
 
 The browser compiler deliberately does **not** resolve local multi-file Vundeka packages or arbitrary npm/JavaScript/TypeScript imports. Those remain in the Node project compiler, which performs dependency resolution and validation. Do not widen browser imports to arbitrary modules to work around this boundary. For multi-file editor buffers, integrate the IDE with the Node project compiler through a trusted build service or a future explicit virtual-project resolver.
 
-`runInBrowser()` mounts into the current document and is not an isolated iframe sandbox. Use a separately isolated preview origin/iframe when running source from untrusted authors. The compiler's restricted DSL and import allowlist reduce available authority, but they do not replace origin isolation.
+`runInBrowser()` remains a trusted-development convenience and mounts into the current document. For untrusted or community-authored code, use the isolated preview host:
+
+```js
+import { compileForBrowser } from "@vundeka/compiler/browser";
+import { createIsolatedPreviewFrame } from "@vundeka/browser";
+
+const compiled = compileForBrowser(source, { fileName: "Editor.vdk" });
+if (!compiled.success) throw new Error("Fix compiler diagnostics first");
+
+const preview = createIsolatedPreviewFrame({
+  // Deploy isolated-preview.html + isolated-preview.js on a dedicated origin.
+  previewUrl: "https://preview.example.net/isolated-preview.html",
+  container: document.querySelector("#preview-panel")
+});
+await preview.ready;
+await preview.run(compiled);
+ 
+// Dispose when the editor tab closes.
+preview.dispose();
+```
+
+The helper uses `sandbox="allow-scripts"` without `allow-same-origin`, an opaque origin, no referrer, an explicit restrictive CSP, and a transferred `MessagePort`. It rejects same-origin preview URLs and bounds source size and startup time. No clipboard, parent DOM, or host bridge is granted to the preview. The preview origin must be separate at the origin level (different scheme/host/port), and the server must enable CORS for the Vundeka runtime ES modules imported by generated output. Prefer a dedicated registrable domain, not a sibling path on the IDE origin. This isolates browser authority; it is not an OS process boundary, so enforce server-side resource limits and avoid granting network access to sensitive internal services.
+
+The browser compiler still compiles one app source file at a time. Multi-file virtual project resolution and an explicit npm package allowlist are the next compiler milestone; do not work around the current boundary by enabling arbitrary JavaScript/TypeScript imports.
 
 ## Runnable example
 
