@@ -1187,7 +1187,7 @@ export function analyze(program) {
       if (node.named.required != null && typeof node.named.required !== 'boolean') add('input required option must be a boolean', node, 'PAXI2024');
     }
     if (node.name === 'textarea') {
-      for (const key of ['placeholder', 'name', 'ariaLabel', 'wrap', 'autocomplete', 'autoCapitalize']) {
+      for (const key of ['id', 'placeholder', 'name', 'ariaLabel', 'wrap', 'autocomplete', 'autoCapitalize']) {
         if (node.named[key] != null && typeof node.named[key] !== 'string') add(`textarea ${key} option must be a string`, node, 'PAXI2098');
       }
       if (node.named.value != null && !(typeof node.named.value === 'string' || (isReference(node.named.value) && states.has(node.named.value.name) && typeof states.get(node.named.value.name).initial === 'string'))) {
