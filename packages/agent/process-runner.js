@@ -120,7 +120,7 @@ export function createProcessToolHandler(options) {
       if (context.signal?.aborted) { abort(); return; }
       context.signal?.addEventListener('abort', abort, { once: true });
       timer = setTimeout(() => stop(new Error('Process tool execution timed out.')), timeoutMs);
-      child.send({ type: 'invoke', moduleUrl: target, exportName, inputJson, contextJson }, error => {
+      child.send({ type: 'invoke', moduleUrl: target, exportName, inputJson, contextJson, maxOutputBytes }, error => {
         if (error) stop(new Error('Process tool request could not be delivered.'));
       });
     });
