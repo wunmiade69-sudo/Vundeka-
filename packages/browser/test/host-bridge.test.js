@@ -118,5 +118,5 @@ test("installed bridge exposes curated Vundeka imports and disposes cleanly", as
   } finally {
     restore();
   }
-  await assert.rejects(copyText("after dispose"), /No Vundeka browser host bridge is installed/);
+  await assert.rejects(async () => copyText("after dispose"), /No Vundeka browser host bridge is installed/);
 });
