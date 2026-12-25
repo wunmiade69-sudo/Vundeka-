@@ -100,7 +100,7 @@ export function compileForBrowser(source, options = {}) {
   }
 
   // The built-in HTTP import is handled by the standard generated HTTP client.
-  ast.imports = (ast.imports || []).filter(item => ["vundeka/http", "paxi/http"].includes(item.source));
+  ast.imports = (ast.imports || []).filter(item => BUILTINS.has(item.source));
   ast.externalImports = externalImports;
   ast.valueBindings = valueBindings;
 
