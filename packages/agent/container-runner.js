@@ -135,6 +135,7 @@ export function createContainerToolHandler(options) {
   return async function runInContainer(input, context = {}) {
     const inputJson = serialize(input, config.maxInputBytes, 'Container tool input');
     const contextJson = serialize({
+      agentId: context.agentId,
       agentName: context.agentName,
       toolName: context.toolName,
       principal: context.principal,
@@ -248,6 +249,7 @@ export function createContainerToolHandler(options) {
         seenRequestIds.add(message.requestId);
         try {
           const result = await config.capabilityBroker.dispatch(message.capability, brokerInput, {
+            agentId: context.agentId,
             agentName: context.agentName,
             toolName: context.toolName,
             principal: context.principal,
