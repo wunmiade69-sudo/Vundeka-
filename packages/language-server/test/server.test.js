@@ -342,12 +342,12 @@ test('rename edits only lexical component references, supports imported aliases,
     '  text("Label is a string, not a symbol")',
     '  // Label in a comment is not a reference',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   const entryPath = await writeProjectFile(root, 'src/main.vdk', [
     'import UI from "vundeka/ui"',
     'import { Label as Badge } from "./components/label"',
     'app Main { page Home { Badge() } }'
-  ].join('\\n'));
+  ].join('\n'));
   await writeProjectFile(root, 'vundeka.json', JSON.stringify({
     name: 'lsp-rename',
     version: '0.1.0',
@@ -363,12 +363,12 @@ test('rename edits only lexical component references, supports imported aliases,
     '  text("Label is a string, not a symbol")',
     '  // Label in a comment is not a reference',
     '}'
-  ].join('\\n');
+  ].join('\n');
   const entryText = [
     'import UI from "vundeka/ui"',
     'import { Label as Badge } from "./components/label"',
     'app Main { page Home { Badge() } }'
-  ].join('\\n');
+  ].join('\n');
 
   const input = new PassThrough(), output = new PassThrough();
   const server = createLanguageServer({ input, output });
@@ -388,7 +388,7 @@ test('rename edits only lexical component references, supports imported aliases,
   ));
   bytes = Buffer.alloc(0);
 
-  const declarationLine = moduleText.split('\\n')[1];
+  const declarationLine = moduleText.split('\n')[1];
   const declarationCharacter = declarationLine.indexOf('Label') + 2;
   input.write(frame({
     jsonrpc: '2.0', id: 31, method: 'textDocument/prepareRename',
@@ -402,7 +402,7 @@ test('rename edits only lexical component references, supports imported aliases,
       newName: 'Card'
     }
   }));
-  const stringLine = moduleText.split('\\n')[2];
+  const stringLine = moduleText.split('\n')[2];
   input.write(frame({
     jsonrpc: '2.0', id: 33, method: 'textDocument/prepareRename',
     params: {
@@ -421,7 +421,7 @@ test('rename edits only lexical component references, supports imported aliases,
   assert.equal(messages.find(item => item.id === 33).result, null);
 
   bytes = Buffer.alloc(0);
-  const aliasLine = entryText.split('\\n')[2];
+  const aliasLine = entryText.split('\n')[2];
   input.write(frame({
     jsonrpc: '2.0', id: 34, method: 'textDocument/rename',
     params: {
@@ -445,7 +445,7 @@ test('semantic hovers show imported function signatures, local parameter types a
     'export function greet(name: string): string {',
     '  return name;',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   const entryPath = await writeProjectFile(root, 'src/main.vdk', [
     'import UI from "vundeka/ui"',
     'import { greet } from "./lib"',
@@ -456,7 +456,7 @@ test('semantic hovers show imported function signatures, local parameter types a
     '    text(selected)',
     '  }',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   await writeProjectFile(root, 'vundeka.json', JSON.stringify({
     name: 'lsp-types',
     version: '0.1.0',
@@ -470,7 +470,7 @@ test('semantic hovers show imported function signatures, local parameter types a
     'export function greet(name: string): string {',
     '  return name;',
     '}'
-  ].join('\\n');
+  ].join('\n');
   const entryText = [
     'import UI from "vundeka/ui"',
     'import { greet } from "./lib"',
@@ -481,7 +481,7 @@ test('semantic hovers show imported function signatures, local parameter types a
     '    text(selected)',
     '  }',
     '}'
-  ].join('\\n');
+  ].join('\n');
 
   const input = new PassThrough(), output = new PassThrough();
   const server = createLanguageServer({ input, output });
@@ -501,8 +501,8 @@ test('semantic hovers show imported function signatures, local parameter types a
   ));
   bytes = Buffer.alloc(0);
 
-  const functionLine = entryText.split('\\n')[5];
-  const stateLine = entryText.split('\\n')[6];
+  const functionLine = entryText.split('\n')[5];
+  const stateLine = entryText.split('\n')[6];
   input.write(frame({
     jsonrpc: '2.0', id: 41, method: 'textDocument/hover',
     params: {
