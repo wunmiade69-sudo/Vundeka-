@@ -26,7 +26,7 @@ test("browser compiler emits a textarea with editor keyboard and text-selection 
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /UI\.textarea\(/);
   assert.match(result.code, /oninput:/);
-  assert.match(result.code, /onkeydown:/);
+  assert.match(result.code, /onKeydown:/);
   assert.match(result.code, /onpaste:/);
   assert.match(result.code, /event\?\.key/);
   assert.match(result.code, /event\?\.preventDefault/);
