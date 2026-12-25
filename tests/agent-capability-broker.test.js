@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHostCapabilityBroker } from '../packages/agent/capability-broker.js';
+import { createHostCapabilityBroker } from '../packages/agent/index.js';
 
 const hostContext = {
   agentName: 'CatalogAgent',
