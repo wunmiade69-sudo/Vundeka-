@@ -1,5 +1,6 @@
 import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { createHostCapabilityBroker } from './capability-broker.js';
+import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const text = (value, max = 256) => typeof value === 'string' &&
   value.length > 0 && value.trim() === value && value.length <= max;
@@ -37,6 +38,7 @@ export function createAgentCapabilityBroker(ports, entries, options = {}) {
       maxInputBytes: entry.maxInputBytes,
       maxOutputBytes: entry.maxOutputBytes,
       authorize: async request => {
+        if (request[AGENT_AUTHORITY_CONTEXT] !== AGENT_AUTHORITY_CONTEXT) return false;
         const { agentId, agentName, toolName, principal, resource } = request;
         if (!text(agentId) || !text(agentName) || !text(toolName) ||
             !isPlainDataRecord(principal) ||
