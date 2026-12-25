@@ -166,7 +166,7 @@ test('does not invoke a host handler when broker authorization denies the reques
     capabilityBroker: broker,
     allowedCapabilities: ['catalog.read']
   });
-  await assert.rejects(run({ itemId: 'item-7' }), /no successful final result/);
+  await assert.rejects(run({ itemId: 'item-7' }), /Container tool execution failed/);
   assert.equal(invoked, 0);
 });
 
