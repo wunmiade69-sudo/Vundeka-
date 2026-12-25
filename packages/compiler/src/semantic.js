@@ -553,38 +553,61 @@ export function analyze(program) {
   const functions = program.functions || [];
   const inferFunctionReturnType = fn => {
     const returns = [];
-    const walk = (statements, scope) => {
+    const walk = (statements, scope, inLoop = false) => {
+      let canFallThrough = true;
+      let breaksLoop = false;
       for (const statement of statements || []) {
+        if (!canFallThrough) break;
         if (statement.type === 'VariableDeclaration') {
           const inferred = inferTypeDescriptor(statement.value, scope);
           scope.set(statement.name, statement.annotation || inferred || null);
         } else if (statement.type === 'ReturnStatement') {
           const inferred = inferTypeDescriptor(statement.value, scope);
           if (inferred) returns.push(inferred);
+          canFallThrough = false;
+        } else if (statement.type === 'BreakStatement' && inLoop) {
+          canFallThrough = false;
+          breaksLoop = true;
+        } else if (statement.type === 'ContinueStatement' && inLoop) {
+          canFallThrough = false;
         } else if (statement.type === 'IfStatement') {
           const narrowed = narrowBranchesForCondition(statement.condition, scope);
           const staticCondition = evaluateStaticBoolean(statement.condition);
           if (staticCondition === true) {
-            walk(statement.consequent, narrowed?.consequent || new Map(scope));
+            const branch = walk(statement.consequent, narrowed?.consequent || new Map(scope), inLoop);
+            canFallThrough = branch.canFallThrough;
+            breaksLoop = branch.breaksLoop;
           } else if (staticCondition === false) {
-            walk(statement.alternate, narrowed?.alternate || new Map(scope));
+            const branch = walk(statement.alternate, narrowed?.alternate || new Map(scope), inLoop);
+            canFallThrough = branch.canFallThrough;
+            breaksLoop = branch.breaksLoop;
           } else {
-            walk(statement.consequent, narrowed?.consequent || new Map(scope));
-            walk(statement.alternate, narrowed?.alternate || new Map(scope));
+            const consequent = walk(statement.consequent, narrowed?.consequent || new Map(scope), inLoop);
+            const alternate = walk(statement.alternate || [], narrowed?.alternate || new Map(scope), inLoop);
+            canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
+            breaksLoop = consequent.breaksLoop || alternate.breaksLoop;
           }
         } else if (statement.type === 'ForEachStatement') {
           const sourceType = inferTypeDescriptor(statement.source, scope);
           if (isArrayType(sourceType)) {
             const loopScope = new Map(scope);
             loopScope.set(statement.name, getArrayElementType(sourceType));
-            walk(statement.body, loopScope);
+            // A collection may be empty, so loop returns are possible but do
+            // not make code after the loop unreachable.
+            walk(statement.body, loopScope, true);
           }
         } else if (statement.type === 'WhileStatement') {
-          if (evaluateStaticBoolean(statement.condition) !== false) {
-            walk(statement.body, new Map(scope));
+          const condition = evaluateStaticBoolean(statement.condition);
+          if (condition !== false) {
+            const body = walk(statement.body, new Map(scope), true);
+            if (condition === true) {
+              // Only a reachable break can leave a literal-true loop.
+              canFallThrough = body.breaksLoop;
+            }
           }
         }
       }
+      return { canFallThrough, breaksLoop };
     };
     walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
     return returns.length ? unionType(returns.filter(Boolean)) : null;
@@ -818,13 +841,13 @@ export function analyze(program) {
         const staticCondition = evaluateStaticBoolean(statement.condition);
         if (staticCondition === true) {
           const consequent = analyzeControlFlow(statement.consequent, inLoop);
-          unreachable.push(...statement.alternate, ...consequent.unreachable);
+          unreachable.push(...(statement.alternate || []), ...consequent.unreachable);
           canFallThrough = consequent.canFallThrough;
           breaksLoop = consequent.breaksLoop;
           continuesLoop = consequent.continuesLoop;
         } else if (staticCondition === false) {
           const alternate = analyzeControlFlow(statement.alternate, inLoop);
-          unreachable.push(...statement.consequent, ...alternate.unreachable);
+          unreachable.push(...(statement.consequent || []), ...alternate.unreachable);
           canFallThrough = alternate.canFallThrough;
           breaksLoop = alternate.breaksLoop;
           continuesLoop = alternate.continuesLoop;
