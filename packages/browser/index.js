@@ -271,18 +271,28 @@ export function createIsolatedPreviewFrame(options = {}) {
       if (disposed) throw new Error("The isolated preview has been disposed.");
       const code = typeof compiled === "string" ? compiled : compiled?.code;
       if (typeof code !== "string" || code.length === 0) throw new TypeError("run requires non-empty compiled JavaScript.");
-      if (code.length > (options.maxCodeBytes ?? 2_000_000)) throw new RangeError("Compiled preview exceeds the configured source limit.");
+      const maxCodeBytes = options.maxCodeBytes ?? 2_000_000;
+      if (!Number.isSafeInteger(maxCodeBytes) || maxCodeBytes < 1 || maxCodeBytes > 8_000_000) {
+        throw new RangeError("maxCodeBytes must be an integer between 1 and 8000000.");
+      }
+      if (new TextEncoder().encode(code).byteLength > maxCodeBytes) {
+        throw new RangeError("Compiled preview exceeds the configured UTF-8 source limit.");
+      }
       await ready;
       if (disposed || !port) throw new Error("The isolated preview channel is unavailable.");
       const result = await new Promise((resolve, reject) => {
-        const runTimeout = setTimeout(() => reject(new Error("The isolated preview did not respond to the run request.")), timeoutMs);
         const onMessage = event => {
           if (event.data?.type !== "vundeka:preview-result") return;
+          clearTimeout(runTimeout);
           clearTimeout(runTimeout);
           port.removeEventListener("message", onMessage);
           if (event.data.ok) resolve(event.data);
           else reject(new Error(String(event.data.error || "Preview execution failed.")));
         };
+        const runTimeout = setTimeout(() => {
+          port.removeEventListener("message", onMessage);
+          reject(new Error("The isolated preview did not respond to the run request."));
+        }, timeoutMs);
         port.addEventListener("message", onMessage);
         port.postMessage({ type: "vundeka:preview-run", code, mountSelector });
       });
