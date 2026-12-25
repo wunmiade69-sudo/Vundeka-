@@ -18,6 +18,7 @@ const mimeTypes = {
 };
 
 async function startRepositoryServer() {
+  let extraHeaders = {};
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://127.0.0.1");
@@ -32,7 +33,8 @@ async function startRepositoryServer() {
         "content-type": mimeTypes[extname(filePath)] ?? "application/octet-stream",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
-        "access-control-allow-origin": "*"
+        "access-control-allow-origin": "*",
+        ...extraHeaders
       });
       response.end(body);
     } catch {
@@ -46,6 +48,7 @@ async function startRepositoryServer() {
   const address = server.address();
   return {
     url: "http://127.0.0.1:" + address.port,
+    setHeaders(headers) { extraHeaders = { ...headers }; },
     close: () => new Promise((resolveClose, reject) =>
       server.close(error => error ? reject(error) : resolveClose()))
   };
@@ -125,6 +128,9 @@ test("Chromium compiles and runs the Vundeka browser IDE playground with a worki
 test("isolated preview runs compiled code in a separate-origin opaque sandbox", async () => {
   const ideServer = await startRepositoryServer();
   const previewServer = await startRepositoryServer();
+  previewServer.setHeaders({
+    "content-security-policy": "default-src 'none'; script-src 'self' blob: " + ideServer.url + "; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+  });
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
@@ -140,11 +146,15 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
     assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
     const origin = await frame.contentFrame().then(child => child.evaluate(() => location.origin));
     assert.equal(origin, "null");
-    const result = await page.evaluate(async () => window.__isolatedPreview.run(
-      'document.querySelector("#vundeka-preview").textContent = location.origin; export {};'
-    ));
+    const result = await page.evaluate(async () => {
+      const { compileForBrowser } = await import("/packages/compiler/browser.js");
+      const source = 'import UI from "vundeka/ui"\\napp IsolatedPreview { page Home { text("isolated app") } }';
+      const compiled = compileForBrowser(source, { mountSelector: "#vundeka-preview" });
+      if (!compiled.success) throw new Error(JSON.stringify(compiled.diagnostics));
+      return window.__isolatedPreview.run(compiled);
+    });
     assert.equal(result.ok, true);
-    assert.equal(await frame.contentFrame().then(child => child.locator("#vundeka-preview").textContent()), "null");
+    assert.equal(await frame.contentFrame().then(child => child.locator("#vundeka-preview").textContent()), "isolated app");
     await page.evaluate(() => window.__isolatedPreview.dispose());
   } finally {
     if (browser) await browser.close();
