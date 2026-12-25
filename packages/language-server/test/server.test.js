@@ -332,3 +332,278 @@ test('project language server resolves aliased imports across open files for com
   assert.match(hover.contents.value, /export component Label/);
   server.stop();
 });
+
+test('rename edits only lexical component references, supports imported aliases, and refuses strings', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-lsp-rename-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modulePath = await writeProjectFile(root, 'src/components/label.vdk', [
+    'import UI from "vundeka/ui"',
+    'export component Label() {',
+    '  text("Label is a string, not a symbol")',
+    '  // Label in a comment is not a reference',
+    '}'
+  ].join('\n'));
+  const entryPath = await writeProjectFile(root, 'src/main.vdk', [
+    'import UI from "vundeka/ui"',
+    'import { Label as Badge } from "./components/label"',
+    'app Main { page Home { Badge() } }'
+  ].join('\n'));
+  await writeProjectFile(root, 'vundeka.json', JSON.stringify({
+    name: 'lsp-rename',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  }));
+
+  const moduleUri = pathToFileURL(modulePath).href;
+  const entryUri = pathToFileURL(entryPath).href;
+  const moduleText = [
+    'import UI from "vundeka/ui"',
+    'export component Label() {',
+    '  text("Label is a string, not a symbol")',
+    '  // Label in a comment is not a reference',
+    '}'
+  ].join('\n');
+  const entryText = [
+    'import UI from "vundeka/ui"',
+    'import { Label as Badge } from "./components/label"',
+    'app Main { page Home { Badge() } }'
+  ].join('\n');
+
+  const input = new PassThrough(), output = new PassThrough();
+  const server = createLanguageServer({ input, output });
+  let bytes = Buffer.alloc(0);
+  output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
+  server.start();
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: moduleUri, version: 1, text: moduleText } }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: entryUri, version: 1, text: entryText } }
+  }));
+  await waitFor(() => parseFrames(bytes).some(item =>
+    item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
+  ));
+  bytes = Buffer.alloc(0);
+
+  const declarationLine = moduleText.split('\n')[1];
+  const declarationCharacter = declarationLine.indexOf('Label') + 2;
+  input.write(frame({
+    jsonrpc: '2.0', id: 31, method: 'textDocument/prepareRename',
+    params: { textDocument: { uri: moduleUri }, position: { line: 1, character: declarationCharacter } }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', id: 32, method: 'textDocument/rename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 1, character: declarationCharacter },
+      newName: 'Card'
+    }
+  }));
+  const stringLine = moduleText.split('\n')[2];
+  input.write(frame({
+    jsonrpc: '2.0', id: 33, method: 'textDocument/prepareRename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 2, character: stringLine.indexOf('Label') + 2 }
+    }
+  }));
+  await waitFor(() => [31, 32, 33].every(id => parseFrames(bytes).some(item => item.id === id)));
+  const messages = parseFrames(bytes);
+  const prepared = messages.find(item => item.id === 31).result;
+  assert.equal(prepared.placeholder, 'Label');
+  const edit = messages.find(item => item.id === 32).result;
+  assert.ok(edit.changes[moduleUri].some(item => item.newText === 'Card'));
+  assert.deepEqual(edit.changes[entryUri].map(item => item.newText), ['Card']);
+  assert.equal(edit.changes[moduleUri].length, 1); // string/comment contents are excluded
+  assert.equal(messages.find(item => item.id === 33).result, null);
+
+  bytes = Buffer.alloc(0);
+  const aliasLine = entryText.split('\n')[2];
+  input.write(frame({
+    jsonrpc: '2.0', id: 34, method: 'textDocument/rename',
+    params: {
+      textDocument: { uri: entryUri },
+      position: { line: 2, character: aliasLine.indexOf('Badge') + 2 },
+      newName: 'Pill'
+    }
+  }));
+  await waitFor(() => parseFrames(bytes).some(item => item.id === 34));
+  const aliasEdit = parseFrames(bytes).find(item => item.id === 34).result;
+  assert.equal(aliasEdit.changes[moduleUri], undefined);
+  assert.deepEqual(aliasEdit.changes[entryUri].map(item => item.newText), ['Pill', 'Pill']);
+  server.stop();
+});
+
+test('semantic hovers show imported function signatures, local parameter types and app state types', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-lsp-types-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modulePath = await writeProjectFile(root, 'src/lib.vdk', [
+    'import UI from "vundeka/ui"',
+    'export function greet(name: string): string {',
+    '  return name;',
+    '}'
+  ].join('\n'));
+  const entryPath = await writeProjectFile(root, 'src/main.vdk', [
+    'import UI from "vundeka/ui"',
+    'import { greet } from "./lib"',
+    'app Main {',
+    '  state selected: string | null = null',
+    '  page Home {',
+    '    text(greet("Ada"))',
+    '    text(selected)',
+    '  }',
+    '}'
+  ].join('\n'));
+  await writeProjectFile(root, 'vundeka.json', JSON.stringify({
+    name: 'lsp-types',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  }));
+  const moduleUri = pathToFileURL(modulePath).href;
+  const entryUri = pathToFileURL(entryPath).href;
+  const moduleText = [
+    'import UI from "vundeka/ui"',
+    'export function greet(name: string): string {',
+    '  return name;',
+    '}'
+  ].join('\n');
+  const entryText = [
+    'import UI from "vundeka/ui"',
+    'import { greet } from "./lib"',
+    'app Main {',
+    '  state selected: string | null = null',
+    '  page Home {',
+    '    text(greet("Ada"))',
+    '    text(selected)',
+    '  }',
+    '}'
+  ].join('\n');
+
+  const input = new PassThrough(), output = new PassThrough();
+  const server = createLanguageServer({ input, output });
+  let bytes = Buffer.alloc(0);
+  output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
+  server.start();
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: moduleUri, version: 1, text: moduleText } }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: entryUri, version: 1, text: entryText } }
+  }));
+  await waitFor(() => parseFrames(bytes).some(item =>
+    item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
+  ));
+  bytes = Buffer.alloc(0);
+
+  const functionLine = entryText.split('\n')[5];
+  const stateLine = entryText.split('\n')[6];
+  input.write(frame({
+    jsonrpc: '2.0', id: 41, method: 'textDocument/hover',
+    params: {
+      textDocument: { uri: entryUri },
+      position: { line: 5, character: functionLine.indexOf('greet') + 2 }
+    }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', id: 42, method: 'textDocument/hover',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 2, character: '  return name;'.indexOf('name') + 2 }
+    }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', id: 43, method: 'textDocument/hover',
+    params: {
+      textDocument: { uri: entryUri },
+      position: { line: 6, character: stateLine.indexOf('selected') + 2 }
+    }
+  }));
+  await waitFor(() => [41, 42, 43].every(id => parseFrames(bytes).some(item => item.id === id)));
+  const messages = parseFrames(bytes);
+  assert.match(messages.find(item => item.id === 41).result.contents.value, /function greet\(name: string\): string/);
+  assert.match(messages.find(item => item.id === 42).result.contents.value, /parameter name: string/);
+  assert.match(messages.find(item => item.id === 43).result.contents.value, /state selected: string \| null/);
+  server.stop();
+});
+
+test('rename refuses shadowed or ambiguous symbols and conflicting or reserved destination names', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-lsp-rename-safe-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modulePath = await writeProjectFile(root, 'src/components/label.vdk', [
+    'import UI from "vundeka/ui"',
+    'export component Label() { text("label") }',
+    'function render(Label: string): string {',
+    '  return Label;',
+    '}'
+  ].join('\n'));
+  const entryPath = await writeProjectFile(root, 'src/main.vdk', [
+    'import UI from "vundeka/ui"',
+    'import { Label } from "./components/label"',
+    'app Main { page Home { Label() } }'
+  ].join('\n'));
+  await writeProjectFile(root, 'vundeka.json', JSON.stringify({
+    name: 'lsp-rename-safe',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  }));
+  const moduleUri = pathToFileURL(modulePath).href;
+  const entryUri = pathToFileURL(entryPath).href;
+  const moduleText = [
+    'import UI from "vundeka/ui"',
+    'export component Label() { text("label") }',
+    'function render(Label: string): string {',
+    '  return Label;',
+    '}'
+  ].join('\n');
+  const entryText = [
+    'import UI from "vundeka/ui"',
+    'import { Label } from "./components/label"',
+    'app Main { page Home { Label() } }'
+  ].join('\n');
+
+  const input = new PassThrough(), output = new PassThrough();
+  const server = createLanguageServer({ input, output });
+  let bytes = Buffer.alloc(0);
+  output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
+  server.start();
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: moduleUri, version: 1, text: moduleText } }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', method: 'textDocument/didOpen',
+    params: { textDocument: { uri: entryUri, version: 1, text: entryText } }
+  }));
+  await waitFor(() => parseFrames(bytes).some(item =>
+    item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
+  ));
+  bytes = Buffer.alloc(0);
+
+  input.write(frame({
+    jsonrpc: '2.0', id: 51, method: 'textDocument/prepareRename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 1, character: moduleText.split('\n')[1].indexOf('Label') + 2 }
+    }
+  }));
+  input.write(frame({
+    jsonrpc: '2.0', id: 52, method: 'textDocument/rename',
+    params: {
+      textDocument: { uri: moduleUri },
+      position: { line: 1, character: moduleText.split('\n')[1].indexOf('Label') + 2 },
+      newName: 'text'
+    }
+  }));
+  await waitFor(() => [51, 52].every(id => parseFrames(bytes).some(item => item.id === id)));
+  const messages = parseFrames(bytes);
+  assert.equal(messages.find(item => item.id === 51).result, null);
+  assert.equal(messages.find(item => item.id === 52).error.code, -32602);
+  server.stop();
+});

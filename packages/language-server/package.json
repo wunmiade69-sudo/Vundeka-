@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/language-server",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "type": "module",
   "description": "Language Server Protocol support for Vundeka source files",

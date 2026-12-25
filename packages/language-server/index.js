@@ -1,4 +1,4 @@
-import { compile } from '../compiler/index.js';
+import { compile, tokenize, parseModuleWithDiagnostics } from '../compiler/index.js';
 import { compileProject } from '../compiler/node.js';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -7,14 +7,15 @@ import { fileURLToPath } from 'node:url';
 const KEYWORDS = ['app','page','component','function','async','await','const','let','if','else','for','in','while','break','continue','return','state','import','export','tool','agent'];
 
 const BUILTINS = ['text','heading','button','card','column','row','grid','input','form','each','set','increment','decrement','formatCurrency','slugify','clamp'];
-const DECLARATION = /^\s*(?:export\s+)?(?:(?:async)\s+)?(function|component|app|page|state)\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const DECLARATION = /^\s*(?:export\s+)?(?:(?:async)\s+)?(function|component|const|tool|agent|app|page|state)\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const isWordCharacter = value => typeof value === 'string' && /[A-Za-z0-9_]/.test(value);
 
 function symbols(document) {
   return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
     const match = DECLARATION.exec(line);
     if (!match) return [];
-    const kind = match[1] === 'function' ? 12 : match[1] === 'component' ? 5 :
+    const kind = match[1] === 'function' || match[1] === 'tool' ? 12 :
+      match[1] === 'component' ? 5 : match[1] === 'agent' ? 6 :
       match[1] === 'app' ? 2 : match[1] === 'page' ? 3 : 13;
     const start = line.indexOf(match[2]);
     const range = {
@@ -34,22 +35,84 @@ function wordAt(document, position) {
   return start === end ? null : { word: line.slice(start, end), line, start, end };
 }
 
-function occurrences(document, word) {
-  return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
-    const locations = [];
-    let offset = 0;
-    while ((offset = line.indexOf(word, offset)) >= 0) {
-      const before = line[offset - 1], after = line[offset + word.length];
-      if (!isWordCharacter(before) && !isWordCharacter(after)) {
-        locations.push({
-          uri: document.uri,
-          range: { start: { line: index, character: offset }, end: { line: index, character: offset + word.length } }
-        });
-      }
-      offset += word.length;
+function sourceTokens(document) {
+  try { return tokenize(document.text); }
+  catch { return []; }
+}
+
+function positionOffset(source, position) {
+  if (!Number.isSafeInteger(position?.line) || position.line < 0 ||
+      !Number.isSafeInteger(position?.character) || position.character < 0) return null;
+  let offset = 0;
+  let line = 0;
+  while (line < position.line && offset < source.length) {
+    const code = source.charCodeAt(offset++);
+    if (code === 13) {
+      if (source.charCodeAt(offset) === 10) offset += 1;
+      line += 1;
+    } else if (code === 10) {
+      line += 1;
     }
-    return locations;
-  });
+  }
+  if (line !== position.line) return null;
+  let lineEnd = offset;
+  while (lineEnd < source.length && source.charCodeAt(lineEnd) !== 13 &&
+      source.charCodeAt(lineEnd) !== 10) lineEnd += 1;
+  return Math.min(lineEnd, offset + position.character);
+}
+
+function offsetPosition(source, offset) {
+  const bounded = Math.max(0, Math.min(source.length, offset));
+  let line = 0;
+  let lineStart = 0;
+  for (let index = 0; index < bounded; index += 1) {
+    const code = source.charCodeAt(index);
+    if (code === 13) {
+      if (source.charCodeAt(index + 1) === 10 && index + 1 < bounded) index += 1;
+      line += 1;
+      lineStart = index + 1;
+    } else if (code === 10) {
+      line += 1;
+      lineStart = index + 1;
+    }
+  }
+  return { line, character: bounded - lineStart };
+}
+
+function identifierTokenAt(document, position) {
+  const offset = positionOffset(document.text, position);
+  if (offset === null) return null;
+  return sourceTokens(document).find(token =>
+    token.type === 'identifier' && token.startOffset <= offset && offset < token.endOffset
+  ) || null;
+}
+
+function identifierLocations(document, word) {
+  return sourceTokens(document)
+    .filter(token => token.type === 'identifier' && token.value === word)
+    .map(token => ({
+      uri: document.uri,
+      range: {
+        start: offsetPosition(document.text, token.startOffset),
+        end: offsetPosition(document.text, token.endOffset)
+      }
+    }));
+}
+
+function occurrences(document, word) {
+  return identifierLocations(document, word);
+}
+
+function parseDocument(document) {
+  try {
+    const parsed = parseModuleWithDiagnostics(document.text);
+    if (!parsed?.ast || (parsed.diagnostics || []).some(item => item.severity === 'error')) {
+      return null;
+    }
+    return parsed.ast;
+  } catch {
+    return null;
+  }
 }
 
 function fileName(uri) {
@@ -202,6 +265,362 @@ function referencesForSymbol(targetDocument, symbolName, documents) {
   return dedupeLocations(result);
 }
 
+function astTopLevelDeclarations(ast) {
+  return [
+    ...(ast?.components || []),
+    ...(ast?.functions || []),
+    ...(ast?.constants || []),
+    ...(ast?.tools || []),
+    ...(ast?.agents || [])
+  ];
+}
+
+function collectLocalBindings(ast) {
+  const names = [];
+  const visitStatements = statements => {
+    for (const statement of statements || []) {
+      if (statement.type === 'VariableDeclaration') names.push(statement.name);
+      else if (statement.type === 'ForEachStatement') {
+        names.push(statement.name);
+        visitStatements(statement.body);
+      } else if (statement.type === 'WhileStatement') visitStatements(statement.body);
+      else if (statement.type === 'IfStatement') {
+        visitStatements(statement.consequent);
+        visitStatements(statement.alternate);
+      }
+    }
+  };
+  const visitUi = nodes => {
+    for (const node of nodes || []) {
+      if (node.type === 'Each') names.push(node.itemName);
+      if (node.children) visitUi(node.children);
+      if (node.consequent) visitUi(node.consequent);
+      if (node.alternate) visitUi(node.alternate);
+    }
+  };
+
+  for (const component of ast?.components || []) {
+    names.push(...(component.params || []));
+    visitUi(component.children);
+  }
+  for (const fn of ast?.functions || []) {
+    names.push(...(fn.params || []));
+    visitStatements(fn.body);
+  }
+  for (const tool of ast?.tools || []) names.push(...(tool.params || []));
+  for (const state of ast?.app?.states || []) names.push(state.name);
+  for (const page of ast?.app?.pages || []) visitUi(page.children);
+  return names;
+}
+
+function hasLocalNameConflict(document, name, allowedImport = null, allowExistingTopLevel = false) {
+  const ast = parseDocument(document);
+  if (!ast) return true;
+  if (!allowExistingTopLevel && astTopLevelDeclarations(ast).some(item => item.name === name)) return true;
+  if (collectLocalBindings(ast).includes(name)) return true;
+  const importMatches = namedImports(document).filter(binding => {
+    if (binding.local !== name) return false;
+    if (!allowedImport) return true;
+    return binding.source !== allowedImport.source ||
+      binding.imported !== allowedImport.imported ||
+      binding.local !== allowedImport.local ||
+      binding.range.start.line !== allowedImport.range.start.line ||
+      binding.range.start.character !== allowedImport.range.start.character;
+  });
+  return importMatches.length > 0;
+}
+
+function tokenRange(token, source) {
+  return {
+    start: offsetPosition(source, token.startOffset),
+    end: offsetPosition(source, token.endOffset)
+  };
+}
+
+function renameTargetAt(document, position, documents) {
+  const token = identifierTokenAt(document, position);
+  if (!token) return null;
+  const name = token.value;
+  const sameNameImports = namedImports(document).filter(binding => binding.local === name);
+  if (sameNameImports.length > 1) return null;
+
+  const aliases = sameNameImports.filter(binding =>
+    binding.local !== binding.imported &&
+    openImportTarget(document, binding.source, documents)
+  );
+  if (aliases.length > 1) return null;
+  if (aliases.length === 1) {
+    const binding = aliases[0];
+    const module = openImportTarget(document, binding.source, documents);
+    const exported = module && symbols(module).find(item =>
+      item.name === binding.imported && item.exported
+    );
+    if (!exported || ![5, 12].includes(exported.kind) ||
+        hasLocalNameConflict(document, name, binding)) return null;
+    return { kind: 'alias', document, binding, module, exported, token };
+  }
+
+  const target = resolveSymbolTarget(document, name, documents);
+  if (!target || ![5, 12].includes(target.symbol.kind)) return null;
+  const ast = parseDocument(target.document);
+  if (!ast) return null;
+  const declarations = astTopLevelDeclarations(ast).filter(item => item.name === name);
+  if (declarations.length !== 1 ||
+      hasLocalNameConflict(target.document, name, null, true)) return null;
+
+  for (const importer of documents.values()) {
+    if (importer.uri === target.document.uri) continue;
+    const bindings = namedImports(importer).filter(binding => {
+      const module = openImportTarget(importer, binding.source, documents);
+      return module?.uri === target.document.uri && binding.imported === name;
+    });
+    for (const binding of bindings) {
+      if (binding.local === binding.imported && hasLocalNameConflict(importer, name, binding)) {
+        return null;
+      }
+    }
+  }
+  return { kind: 'export', document: target.document, symbol: target.symbol, token };
+}
+
+function canUseNewName(newName) {
+  return typeof newName === 'string' &&
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(newName) &&
+    !KEYWORDS.includes(newName) &&
+    !BUILTINS.includes(newName);
+}
+
+function addTextEdit(changes, uri, range, newText) {
+  if (!changes[uri]) changes[uri] = [];
+  changes[uri].push({ range, newText });
+}
+
+function uniqueTextEdits(changes) {
+  for (const [uri, edits] of Object.entries(changes)) {
+    const seen = new Set();
+    changes[uri] = edits.filter(edit => {
+      const key = edit.range.start.line + ':' + edit.range.start.character + ':' +
+        edit.range.end.line + ':' + edit.range.end.character;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a, b) =>
+      b.range.start.line - a.range.start.line ||
+      b.range.start.character - a.range.start.character
+    );
+    if (changes[uri].length === 0) delete changes[uri];
+  }
+  return changes;
+}
+
+function buildRenameEdits(target, newName, documents) {
+  if (!canUseNewName(newName)) return null;
+  const oldName = target.kind === 'alias' ? target.binding.local : target.symbol.name;
+  if (oldName === newName) return { changes: {} };
+  const changes = {};
+
+  if (target.kind === 'alias') {
+    const document = target.document;
+    const ast = parseDocument(document);
+    if (!ast || hasLocalNameConflict(document, newName) ||
+        namedImports(document).some(binding => binding !== target.binding && binding.local === newName)) {
+      return null;
+    }
+    for (const location of identifierLocations(document, oldName)) {
+      addTextEdit(changes, location.uri, location.range, newName);
+    }
+    return { changes: uniqueTextEdits(changes) };
+  }
+
+  const declarationAst = parseDocument(target.document);
+  if (!declarationAst || hasLocalNameConflict(target.document, newName)) return null;
+
+  for (const location of identifierLocations(target.document, oldName)) {
+    addTextEdit(changes, location.uri, location.range, newName);
+  }
+
+  for (const importer of documents.values()) {
+    if (importer.uri === target.document.uri) continue;
+    const bindings = namedImports(importer).filter(binding =>
+      binding.imported === oldName &&
+      openImportTarget(importer, binding.source, documents)?.uri === target.document.uri
+    );
+    for (const binding of bindings) {
+      const matchingLocalBindings = namedImports(importer).filter(other =>
+        other.local === binding.local
+      );
+      if (matchingLocalBindings.length !== 1) return null;
+      if (binding.local === binding.imported) {
+        if (hasLocalNameConflict(importer, newName, binding)) {
+          return null;
+        }
+        for (const location of identifierLocations(importer, oldName)) {
+          addTextEdit(changes, location.uri, location.range, newName);
+        }
+      } else {
+        // Preserve the importer's local alias and its call sites.
+        addTextEdit(changes, importer.uri, binding.importedRange, newName);
+      }
+    }
+  }
+  return { changes: uniqueTextEdits(changes) };
+}
+
+function formatType(type, depth = 0) {
+  if (depth > 16 || type === null || type === undefined) return 'unknown';
+  if (typeof type === 'string') return type;
+  if (type.kind === 'array') return formatType(type.elementType, depth + 1) + '[]';
+  if (type.kind === 'union') return (type.types || []).map(item => formatType(item, depth + 1)).join(' | ');
+  if (type.kind === 'object') {
+    const optional = new Set(type.optionalProperties || []);
+    return '{ ' + Object.entries(type.properties || {}).map(([key, value]) =>
+      key + (optional.has(key) ? '?' : '') + ': ' + formatType(value, depth + 1)
+    ).join('; ') + ' }';
+  }
+  return 'unknown';
+}
+
+function inferLiteralType(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return 'string';
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'boolean') return 'boolean';
+  return 'unknown';
+}
+
+function signatureForDeclaration(document, name) {
+  const ast = parseDocument(document);
+  if (!ast) return null;
+  for (const component of ast.components || []) {
+    if (component.name === name) {
+      const params = (component.params || []).map(param =>
+        param + ': ' + formatType(component.paramTypes?.[param])
+      );
+      return 'component ' + name + '(' + params.join(', ') + ')';
+    }
+  }
+  for (const fn of ast.functions || []) {
+    if (fn.name === name) {
+      const params = (fn.params || []).map(param =>
+        param + ': ' + formatType(fn.paramTypes?.[param])
+      );
+      return (fn.async ? 'async ' : '') + 'function ' + name + '(' + params.join(', ') +
+        '): ' + formatType(fn.returnType);
+    }
+  }
+  for (const constant of ast.constants || []) {
+    if (constant.name === name) return 'const ' + name + ': ' + inferLiteralType(constant.value);
+  }
+  for (const tool of ast.tools || []) {
+    if (tool.name === name) {
+      const params = (tool.params || []).map(param =>
+        param + ': ' + formatType(tool.paramTypes?.[param])
+      );
+      return 'tool ' + name + '(' + params.join(', ') + '): ' + formatType(tool.returnType);
+    }
+  }
+  for (const agent of ast.agents || []) {
+    if (agent.name === name) {
+      return 'agent ' + name + ' { input: ' + formatType(agent.inputType) +
+        '; output: ' + formatType(agent.outputType) + ' }';
+    }
+  }
+  for (const state of ast.app?.states || []) {
+    if (state.name === name) return 'state ' + name + ': ' +
+      formatType(state.annotation || inferLiteralType(state.initial));
+  }
+  return null;
+}
+
+function collectReturnExpressions(statements, result = []) {
+  for (const statement of statements || []) {
+    if (statement.type === 'ReturnStatement') result.push(statement.value);
+    else if (statement.type === 'IfStatement') {
+      collectReturnExpressions(statement.consequent, result);
+      collectReturnExpressions(statement.alternate, result);
+    } else if (statement.type === 'WhileStatement' || statement.type === 'ForEachStatement') {
+      collectReturnExpressions(statement.body, result);
+    }
+  }
+  return result;
+}
+
+function inferFunctionLiteralReturn(fn) {
+  const types = [...new Set(collectReturnExpressions(fn.body).map(inferLiteralType))];
+  return types.length === 1 ? types[0] : 'unknown';
+}
+
+function collectStatementNodes(statements, result = []) {
+  for (const statement of statements || []) {
+    result.push(statement);
+    if (statement.type === 'IfStatement') {
+      collectStatementNodes(statement.consequent, result);
+      collectStatementNodes(statement.alternate, result);
+    } else if (statement.type === 'WhileStatement' || statement.type === 'ForEachStatement') {
+      collectStatementNodes(statement.body, result);
+    }
+  }
+  return result;
+}
+
+function localTypeHover(document, word, position) {
+  const ast = parseDocument(document);
+  if (!ast) return null;
+  const line = (position?.line || 0) + 1;
+  for (const fn of ast.functions || []) {
+    const body = collectStatementNodes(fn.body);
+    const maxLine = Math.max(fn.line || 1, ...body.map(item => item.line || fn.line || 1));
+    if (line < fn.line || line > maxLine) continue;
+    if ((fn.params || []).includes(word)) {
+      return 'parameter ' + word + ': ' + formatType(fn.paramTypes?.[word]);
+    }
+    const localDeclarations = body.filter(item =>
+      item.type === 'VariableDeclaration' && item.name === word
+    );
+    if (localDeclarations.length === 1 && line === localDeclarations[0].line) {
+      const local = localDeclarations[0];
+      return 'local ' + word + ': ' + formatType(local.annotation || inferLiteralType(local.value));
+    }
+  }
+  for (const component of ast.components || []) {
+    const uiNodes = [];
+    const visit = nodes => {
+      for (const node of nodes || []) {
+        uiNodes.push(node);
+        if (node.children) visit(node.children);
+        if (node.consequent) visit(node.consequent);
+        if (node.alternate) visit(node.alternate);
+      }
+    };
+    visit(component.children);
+    const maxLine = Math.max(component.line || 1, ...uiNodes.map(item => item.line || component.line || 1));
+    if (line < component.line || line > maxLine) continue;
+    if ((component.params || []).includes(word)) {
+      return 'component parameter ' + word + ': ' + formatType(component.paramTypes?.[word]);
+    }
+  }
+  return null;
+}
+
+function hoverSignature(document, word, position, documents) {
+  const target = resolveSymbolTarget(document, word, documents);
+  if (target) {
+    const signature = signatureForDeclaration(target.document, target.symbol.name);
+    if (signature) return '**Vundeka type information**\\n\\n`' + signature + '`';
+    return '**Vundeka declaration**\\n\\n' + target.symbol.declaration;
+  }
+  const local = localTypeHover(document, word, position);
+  if (local) return '**Vundeka type information**\\n\\n`' + local + '`';
+  const own = symbols(document).find(item => item.name === word);
+  if (own) {
+    const signature = signatureForDeclaration(document, word);
+    return signature
+      ? '**Vundeka type information**\\n\\n`' + signature + '`'
+      : '**Vundeka declaration**\\n\\n' + own.declaration;
+  }
+  return word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
+}
+
 function diagnostic(item) {
   const start = item.location?.start || { line: item.line || 1, column: item.column || 1 };
   const end = item.location?.end || { line: start.line, column: start.column + 1 };
@@ -304,7 +723,22 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     const params = message.params || {};
-    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.2' } }); return; }
+    if (message.method === 'initialize') {
+      respond(message.id, {
+        capabilities: {
+          textDocumentSync: { openClose: true, change: 1 },
+          completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] },
+          hoverProvider: true,
+          documentSymbolProvider: true,
+          definitionProvider: true,
+          referencesProvider: true,
+          renameProvider: { prepareProvider: true },
+          workspaceSymbolProvider: true
+        },
+        serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.3' }
+      });
+      return;
+    }
     if (message.method === 'initialized') return;
     if (message.method === 'shutdown') { shutdown = true; respond(message.id, null); return; }
     if (message.method === 'exit') { stop(); return; }
@@ -360,17 +794,17 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     }
     if (message.method === 'textDocument/definition' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const target = doc && token ? resolveSymbolTarget(doc, token.value, documents) : null;
       respond(message.id, target ? [{ uri: target.document.uri, range: target.symbol.selectionRange }] : null); return;
     }
     if (message.method === 'textDocument/references' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const target = doc && token ? resolveSymbolTarget(doc, token.value, documents) : null;
       respond(message.id, target
         ? referencesForSymbol(target.document, target.symbol.name, documents)
-        : (word ? occurrences(doc, word) : [])); return;
+        : (token ? occurrences(doc, token.value) : [])); return;
     }
     if (message.method === 'workspace/symbol' && hasId) {
       const query = typeof params.query === 'string' ? params.query.toLowerCase() : '';
@@ -379,15 +813,36 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
       }))).filter(item => item.name.toLowerCase().includes(query));
       respond(message.id, items); return;
     }
+    if (message.method === 'textDocument/prepareRename' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const target = doc ? renameTargetAt(doc, params.position, documents) : null;
+      respond(message.id, target ? {
+        range: tokenRange(target.token, doc.text),
+        placeholder: target.token.value
+      } : null);
+      return;
+    }
+    if (message.method === 'textDocument/rename' && hasId) {
+      const doc = documents.get(params.textDocument?.uri);
+      const target = doc ? renameTargetAt(doc, params.position, documents) : null;
+      if (!target) {
+        respond(message.id, null, { code: -32602, message: 'The selected symbol cannot be renamed safely.' });
+        return;
+      }
+      const workspaceEdit = buildRenameEdits(target, params.newName, documents);
+      if (!workspaceEdit) {
+        respond(message.id, null, { code: -32602, message: 'The new name is invalid or conflicts with an existing binding.' });
+        return;
+      }
+      respond(message.id, workspaceEdit);
+      return;
+    }
     if (message.method === 'textDocument/hover' && hasId) {
       const uri = params.textDocument?.uri, doc = documents.get(uri);
-      const word = doc && wordAt(doc, params.position)?.word;
-      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
-      const found = target?.symbol || (word && doc ? symbols(doc).find(item => item.name === word) : null);
-      const value = found
-        ? '**Vundeka declaration**\n\n' + found.declaration
-        : word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
-      respond(message.id, value ? { contents: { kind: 'markdown', value } } : null); return;
+      const token = doc && identifierTokenAt(doc, params.position);
+      const value = doc && token ? hoverSignature(doc, token.value, params.position, documents) : null;
+      respond(message.id, value ? { contents: { kind: 'markdown', value } } : null);
+      return;
     }
     if (hasId) respond(message.id, null, { code: -32601, message: 'Method not found: ' + message.method });
   }
