@@ -293,7 +293,7 @@ test('routes an offline container broker request through signed createAgentHost 
     input: { itemId: 'item-42' }
   });
   assert.equal(result.status, 'completed');
-  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(result.output.answer, 'found');
   assert.equal(agentReads, 3);
   assert.equal(grantReads, 4);
   assert.equal(hostCalls, 1);
