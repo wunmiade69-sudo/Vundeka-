@@ -461,6 +461,37 @@ export async function compileProject(entryFile, options = {}) {
     try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const resourceLimits = resolveProjectResourceLimits({ ...(projectManifest?.resourceLimits || {}), ...(options.resourceLimits || {}) });
+    const sourceOverrides = options.sourceOverrides;
+    if (sourceOverrides !== undefined &&
+        (!(sourceOverrides instanceof Map) ||
+         [...sourceOverrides.values()].some(value => typeof value !== 'string'))) {
+      throw new TypeError('sourceOverrides must be a Map of absolute source paths to source text.');
+    }
+    if (sourceOverrides && sourceOverrides.size > resourceLimits.maxProjectModules + 1) {
+      throw createProjectResourceLimitError(
+        'maxProjectModules',
+        resourceLimits.maxProjectModules + 1,
+        sourceOverrides.size,
+        'in-memory source overrides'
+      );
+    }
+    if (sourceOverrides) {
+      for (const [overridePath, overrideText] of sourceOverrides) {
+        if (typeof overridePath !== 'string' || !isAbsolute(overridePath) ||
+            typeof overrideText !== 'string') {
+          throw new TypeError('sourceOverrides must use absolute file paths and string source text.');
+        }
+        let canonicalOverride;
+        try {
+          canonicalOverride = await realpath(overridePath);
+        } catch {
+          throw new TypeError('Every source override must refer to an existing project source file.');
+        }
+        if (!isInside(rootDir, canonicalOverride) || !isInside(rootDir, resolve(overridePath))) {
+          throw new RangeError('Source overrides must remain inside the configured project root.');
+        }
+      }
+    }
     const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
     let npmProjectManifest = {};
     try { npmProjectManifest = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')); }
@@ -565,25 +596,17 @@ export async function compileProject(entryFile, options = {}) {
 
     async function readBoundedSource(file) {
       const relativeFile = relative(rootDir, file).split(sep).join('/');
+      const override = sourceOverrides?.get(file) ?? sourceOverrides?.get(resolve(file));
       const metadata = await stat(file);
       if (!metadata.isFile()) {
         throw new ModuleResolutionError('A project source module must be a regular file.', null, 'PAXI3002');
       }
-      if (metadata.size > resourceLimits.maxSourceBytes) {
+      if (override === undefined && metadata.size > resourceLimits.maxSourceBytes) {
         throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, metadata.size, relativeFile);
       }
-      if (!countedSourceFiles.has(file) &&
-          projectSourceBytes + metadata.size > resourceLimits.maxProjectSourceBytes) {
-        throw createProjectResourceLimitError(
-          'maxProjectSourceBytes',
-          resourceLimits.maxProjectSourceBytes,
-          projectSourceBytes + metadata.size,
-          relativeFile
-        );
-      }
-
-      const content = await readFile(file, 'utf8');
-      const actualBytes = Buffer.byteLength(content, 'utf8');
+      const content = override === undefined ? await readFile(file, 'utf8') : override;
+      const sourceBytes = Buffer.byteLength(content, 'utf8');
+      const actualBytes = sourceBytes;
       if (actualBytes > resourceLimits.maxSourceBytes) {
         throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, actualBytes, relativeFile);
       }

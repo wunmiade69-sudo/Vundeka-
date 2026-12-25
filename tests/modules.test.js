@@ -54,6 +54,63 @@ test('compiler resolves and flattens reusable exported components from local mod
   assert.match(result.code, /h\(Vdk[a-f0-9]{8}PriceTag/);
 });
 
+test('project compiler uses in-memory source overrides for unsaved root and imported modules', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', appSource('import { ProductCard } from "./components/catalog"', 'ProductCard("Saved", "Old content")'));
+  const component = await write(root, 'src/components/catalog.vdk', 'export component ProductCard(title, detail) { card { heading(title) text(detail) } }');
+  await write(root, 'vundeka.json', JSON.stringify({
+    name: 'module-demo',
+    version: '0.1.0',
+    language: 'vundeka',
+    entry: 'src/main.vdk'
+  }));
+
+  const unsavedEntry = appSource('import { ProductCard } from "./components/catalog"', 'ProductCard("Unsaved", "Editor buffer content")');
+  const unsavedComponent = 'export component ProductCard(title, detail) { card { heading(title) text(detail) badge("Unsaved module") } }';
+  const result = await compileProject(entry, {
+    rootDir: root,
+    sourceOverrides: new Map([
+      [entry, unsavedEntry],
+      [component, unsavedComponent]
+    ])
+  });
+
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /Unsaved/);
+  assert.match(result.code, /Editor buffer content/);
+  assert.match(result.code, /Unsaved module/);
+  assert.doesNotMatch(result.code, /Old content/);
+});
+
+test('project compiler rejects invalid and out-of-root source override paths', async t => {
+  const root = await project(t);
+  const entry = await write(root, 'src/main.vdk', appSource('', 'text("hello")'));
+  const outsideRoot = await mkdtemp(join(tmpdir(), 'vundeka-outside-'));
+  t.after(() => rm(outsideRoot, { recursive: true, force: true }));
+  const outsideFile = await write(outsideRoot, 'outside.vdk', 'component Outside() { text("no") }');
+
+  const relative = await compileProject(entry, {
+    rootDir: root,
+    sourceOverrides: new Map([['src/main.vdk', appSource('', 'text("unsafe")')]])
+  });
+  assert.equal(relative.success, false);
+  assert.match(relative.diagnostics[0].message, /absolute file paths/);
+
+  const outside = await compileProject(entry, {
+    rootDir: root,
+    sourceOverrides: new Map([[outsideFile, 'component Outside() { text("unsafe") }']])
+  });
+  assert.equal(outside.success, false);
+  assert.match(outside.diagnostics[0].message, /inside the configured project root/);
+
+  const missing = await compileProject(entry, {
+    rootDir: root,
+    sourceOverrides: new Map([[join(root, 'src/missing.vdk'), 'component Missing() { text("unsafe") }']])
+  });
+  assert.equal(missing.success, false);
+  assert.match(missing.diagnostics[0].message, /existing project source file/);
+});
+
 test('compiler resolves nested module dependencies and aliases across the graph', async t => {
   const root = await project(t);
   const entry = await write(root, 'src/main.vdk', appSource('import { Panel as ProductCard } from "./components/panel.vdk"', 'ProductCard("Nested example")'));

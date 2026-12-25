@@ -568,7 +568,7 @@ The `@vundeka/agent` package now includes a provider-neutral `runAgentTurn()` ex
 
 ## Developer tooling — alpha 16
 
-The CLI exposes `node packages/cli/index.mjs language-server` for initial LSP diagnostics, keyword completion and hover. Production bundles emit external JavaScript source maps. These maps do not yet compose generated code back to every original `.vdk` source span; see [Editor Tooling](docs/EDITOR-TOOLING-0.10.3-alpha.16.md).
+The CLI exposes `node packages/cli/index.mjs language-server` for LSP diagnostics, completion, navigation and hover. The server now uses project-aware compiler diagnostics and unsaved open-file overlays. Production bundles emit external JavaScript source maps, but these maps still do not compose generated code back to every original `.vdk` source span; see [Editor Tooling](docs/EDITOR-TOOLING-0.10.3-alpha.16.md) and [Project-Aware Language Server](docs/PROJECT-AWARE-LANGUAGE-SERVER-0.1.0-alpha.2.md).
 
 
 
@@ -585,7 +585,7 @@ The static checker now rejects ill-typed logical/comparison operands and object 
 
 A shared Vundeka application now lives in `platforms/shared` and is compiled as the input for both native shells. `platforms/mobile` provides Capacitor Android/iOS packaging and explicitly injected camera/local-notification adapters; `platforms/desktop` provides a Tauri Windows/macOS/Linux shell with a minimal app-info command and default-deny native permissions. The compiler CI builds the shared Vundeka app. Native SDK builds, signed release artifacts and physical-device/emulator verification remain required before publishing mobile or desktop binaries.
 
-The Language Server now supports built-in and open-document declaration completion, document symbols, same-file definition/reference navigation and open-workspace symbol search. It remains document-local for compilation and does not yet provide cross-file semantic navigation, rename, full type hovers or debugger support. External JavaScript source maps are emitted, but complete original `.vdk` instruction-to-source mappings remain outstanding.
+The Language Server now compiles the declared project entry against unsaved buffers for open files, publishes diagnostics to the owning document, and supports definition/reference/hover across currently open relative named imports. Completion includes exported declarations from open project files and imported aliases. It still lacks rename, semantic type hovers, formatting, code actions, debugger support and full `.vdk` source-map composition.
 
 
 The registry hardening work now also includes a Fetch-compatible `/v1` API handler, trusted edge rate limiting, safe SQL migration loading, a transactional PostgreSQL metadata repository, immutable version-row triggers, expiring reservations, S3-compatible encrypted content-addressed storage and a digest-pinned isolated OCI archive validator. The API is still an alpha assembly layer: production identity-provider wiring, real PostgreSQL/Redis/S3 concurrency and failover tests, KMS/HSM key lifecycle and deployment operations are not yet complete.
