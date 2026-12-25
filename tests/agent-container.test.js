@@ -39,7 +39,7 @@ test('kills the container when the execution deadline expires', {
   skip
 }, async () => {
   const run = createContainerToolHandler({
-    image, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'wait', timeoutMs: 5000
+    image: configImage, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'wait', timeoutMs: 5000
   });
   await assert.rejects(run({ delayMs: 30000 }), /timed out/);
 });
@@ -49,7 +49,7 @@ test('kills the container when the host aborts', {
 }, async () => {
   const controller = new AbortController();
   const run = createContainerToolHandler({
-    image, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'wait', timeoutMs: 20000
+    image: configImage, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'wait', timeoutMs: 20000
   });
   const pending = run({ delayMs: 30000 }, { signal: controller.signal });
   setTimeout(() => controller.abort(new Error('host cancelled')), 1000);
