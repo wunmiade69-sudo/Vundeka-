@@ -10,6 +10,8 @@ export async function inspectSandbox() {
   const rootMount = mountInfo.split('\n').find(line => line.split(' - ')[0]?.split(' ')[4] === '/');
   const rootReadOnly = Boolean(rootMount && rootMount.split(' - ')[0].split(' ')[5]?.split(',').includes('ro'));
   const cgroup = readFileSync('/sys/fs/cgroup/pids.max', 'utf8').trim();
+  const memoryLimit = readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim();
+  const cpuLimit = readFileSync('/sys/fs/cgroup/cpu.max', 'utf8').trim();
   const networkBlocked = await new Promise(resolve => {
     const socket = connect({ host: '1.1.1.1', port: 80 });
     let done = false;
@@ -23,7 +25,7 @@ export async function inspectSandbox() {
     socket.once('connect', () => finish(false));
     socket.once('error', () => finish(true));
   });
-  return { uid, noNewPrivs, capEff, rootReadOnly, pidsLimit: cgroup, networkBlocked };
+  return { uid, noNewPrivs, capEff, rootReadOnly, pidsLimit: cgroup, memoryLimit, cpuLimit, networkBlocked };
 }
 
 export async function echo(input) {
