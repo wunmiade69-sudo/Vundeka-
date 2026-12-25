@@ -160,6 +160,7 @@ export function createAgentHost(ports) {
       return current;
     };
     const result = await runAgentTurn({
+      agentId,
       agent: config.agent,
       tools: config.tools,
       input,
