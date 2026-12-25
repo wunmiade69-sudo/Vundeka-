@@ -120,6 +120,8 @@ export function createContainerToolHandler(options) {
       'run', '--rm', '--pull=never', '--name', name,
       '--label', 'com.vundeka.agent-runner=true',
       '--network=none',
+      '--ipc=private',
+      '--uts=private',
       '--read-only',
       '--user=65532:65532',
       '--cap-drop=ALL',
