@@ -14,14 +14,9 @@ const kid = createHash('sha256')
   .digest('hex');
 const trustedKeys = new Map([[kid, { issuer, publicKey: pair.publicKey }]]);
 const token = signPrincipalToken({
-  iss: issuer,
-  sub: 'user-1',
-  tenant: 'tenant-a',
-  aud: audience,
-  iat: Math.floor(now / 1000) - 5,
-  exp: Math.floor(now / 1000) + 300,
-  jti: 'authority-broker-user-1',
-  scopes: ['agent:run:catalog-agent']
+  iss: issuer, sub: 'user-1', tenant: 'tenant-a', aud: audience,
+  iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
+  jti: 'authority-broker-user-1', scopes: ['agent:run:catalog-agent']
 }, pair.privateKey);
 
 const principal = { subjectId: 'user-1', tenantId: 'tenant-a' };
@@ -65,16 +60,14 @@ function harness(options = {}) {
     revoked: false,
     failAgentRead: 0,
     failGrantRead: 0,
-    brokerConfig: null,
-    brokerGrants: null,
-    secondCallDenied: false
+    brokerConfig: null
   };
   const agentStore = {
     async get(agentId, suppliedPrincipal) {
       state.agentReads += 1;
       if (agentId !== 'catalog-agent' || suppliedPrincipal.subjectId !== principal.subjectId) return null;
       if (state.failAgentRead === state.agentReads) throw new Error('private agent store error');
-      if (state.brokerConfig && state.agentReads > 1) return state.brokerConfig;
+      if (state.agentReads > 1 && state.brokerConfig !== null) return state.brokerConfig;
       return { agent, tools: [tool] };
     }
   };
@@ -82,7 +75,6 @@ function harness(options = {}) {
     async load() {
       state.grantReads += 1;
       if (state.failGrantRead === state.grantReads) throw new Error('private grant store error');
-      if (state.brokerGrants && state.grantReads > 2) return state.brokerGrants;
       if (state.revoked && state.grantReads > 2) return { hostGrants: [], principalGrants: [] };
       return grants;
     }
@@ -94,8 +86,9 @@ function harness(options = {}) {
       return { itemId: input.itemId };
     }
   }]);
-  const hostHandler = options.hostHandler || ((input, context) =>
-    broker.dispatch('catalog.read', input, context));
+  const hostHandler = options.hostHandlerFactory
+    ? options.hostHandlerFactory(broker, state)
+    : (input, context) => broker.dispatch('catalog.read', input, context);
   const bindingRegistry = createToolBindingRegistry([{
     binding: 'catalog.lookup',
     handler: hostHandler
@@ -130,7 +123,7 @@ function harness(options = {}) {
   };
 }
 
-test('creates an authority-checked read broker and calls the host handler through signed agent execution', async () => {
+test('allows a declared read capability only through a verified createAgentHost tool call', async () => {
   const { state, run } = harness();
   const result = await run();
   assert.equal(result.status, 'completed');
@@ -140,21 +133,102 @@ test('creates an authority-checked read broker and calls the host handler throug
   assert.equal(state.handlerCalls, 1);
 });
 
-test('re-fetches grants for every broker call and blocks the second call after revocation', async () => {
+test('re-fetches current grants for every broker call and denies the second call after revocation', async () => {
   const { state, run } = harness({
-    hostHandler: async (input, context) => {
+    hostHandlerFactory: (broker, currentState) => async (input, context) => {
       const first = await broker.dispatch('catalog.read', input, context);
-      state.revoked = true;
+      currentState.revoked = true;
+      let secondDenied = false;
       try {
         await broker.dispatch('catalog.read', input, context);
       } catch {
-        state.secondCallDenied = true;
+        secondDenied = true;
       }
+      assert.equal(secondDenied, true);
       return first;
     }
   });
-  // The binding must close over the broker created by the harness. Replace its
-  // handler through a purpose-built harness below to preserve the exact call chain.
-  assert.equal(typeof run, 'function');
-  assert.equal(state.secondCallDenied, false);
+  const result = await run();
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(state.agentReads, 3);
+  assert.equal(state.grantReads, 4);
+  assert.equal(state.handlerCalls, 1);
+});
+
+test('rejects a hand-constructed broker context without the verified host marker', async () => {
+  const { broker, state } = harness();
+  await assert.rejects(broker.dispatch('catalog.read', { itemId: 'item-8' }, {
+    agentId: 'catalog-agent',
+    agentName: 'CatalogAgent',
+    toolName: 'lookupCatalog',
+    principal,
+    resource
+  }), /capability_denied/);
+  assert.equal(state.agentReads, 0);
+  assert.equal(state.grantReads, 0);
+  assert.equal(state.handlerCalls, 0);
+});
+
+test('fails closed when the broker reload cannot retrieve current agent declarations', async () => {
+  const { state, run } = harness();
+  state.failAgentRead = 2;
+  const result = await run();
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'execution_error');
+  assert.equal(state.handlerCalls, 0);
+});
+
+test('fails closed when the broker reload cannot retrieve current grants', async () => {
+  const { state, run } = harness();
+  state.failGrantRead = 3;
+  const result = await run();
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'execution_error');
+  assert.equal(state.handlerCalls, 0);
+});
+
+test('fails closed when the refreshed agent no longer declares the capability', async () => {
+  const { state, run } = harness();
+  state.brokerConfig = {
+    agent: { ...agent, capabilities: [] },
+    tools: [tool]
+  };
+  const result = await run();
+  assert.equal(result.status, 'failed');
+  assert.equal(state.handlerCalls, 0);
+});
+
+test('fails closed when the refreshed parent tool is write-capable', async () => {
+  const { state, run } = harness();
+  state.brokerConfig = {
+    agent,
+    tools: [{ ...tool, effect: 'write', approval: 'required' }]
+  };
+  const result = await run();
+  assert.equal(result.status, 'failed');
+  assert.equal(state.handlerCalls, 0);
+});
+
+test('rejects write-capable or approval-requiring broker registrations', () => {
+  const stores = {
+    agentStore: { async get() { return { agent, tools: [tool] }; } },
+    grantStore: { async load() { return grants; } }
+  };
+  assert.throws(() => createAgentCapabilityBroker(stores, [{
+    name: 'catalog.write', effect: 'write', handler: async () => ({})
+  }]), /read-only/);
+  assert.throws(() => createAgentCapabilityBroker(stores, [{
+    name: 'catalog.write', approval: 'required', handler: async () => ({})
+  }]), /read-only/);
+});
+
+test('rejects requests outside the trusted tenant/resource scope before host dispatch', async () => {
+  const { state, run } = harness({
+    resourceResolver: async () => ({ ...resource, tenantId: 'tenant-b' })
+  });
+  const result = await run();
+  assert.equal(result.status, 'denied');
+  assert.equal(result.reason, 'tenant_mismatch');
+  assert.equal(state.handlerCalls, 0);
 });
