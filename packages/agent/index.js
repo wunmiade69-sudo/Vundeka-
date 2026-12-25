@@ -16,3 +16,5 @@ export { createProcessToolHandler } from './process-runner.js';
 export { createContainerToolHandler } from './container-runner.js';
 
 export { createHostCapabilityBroker } from './capability-broker.js';
+
+export { createAgentCapabilityBroker } from './agent-capability-broker.js';
