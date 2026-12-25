@@ -1,4 +1,7 @@
 import { compile } from '../compiler/index.js';
+import { compileProject } from '../compiler/node.js';
+import { readFile, realpath } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const KEYWORDS = ['app','page','component','function','async','await','const','let','if','else','for','in','while','break','continue','return','state','import','export','tool','agent'];
@@ -18,7 +21,7 @@ function symbols(document) {
       start: { line: index, character: start },
       end: { line: index, character: start + match[2].length }
     };
-    return [{ name: match[2], kind, range, selectionRange: range, declaration: line.trim() }];
+    return [{ name: match[2], kind, range, selectionRange: range, declaration: line.trim(), exported: /^\\s*export\\b/.test(line) }];
   });
 }
 
@@ -54,6 +57,94 @@ function fileName(uri) {
   catch { return uri; }
 }
 
+function filePath(uri) {
+  try {
+    const url = new URL(uri);
+    return url.protocol === 'file:' ? resolve(fileURLToPath(url)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isInside(root, file) {
+  const path = relative(root, file);
+  return path === '' || (!path.startsWith(`..${sep}`) && path !== '..' && !isAbsolute(path));
+}
+
+async function findProjectForFile(file) {
+  let directory = dirname(resolve(file));
+  for (let depth = 0; depth < 32; depth += 1) {
+    try {
+      const manifest = JSON.parse(await readFile(join(directory, 'vundeka.json'), 'utf8'));
+      if (manifest && typeof manifest.entry === 'string' &&
+          !manifest.entry.startsWith('/') && !manifest.entry.includes('\\\\') &&
+          !manifest.entry.split('/').includes('..')) {
+        const root = await realpath(directory);
+        const entry = resolve(root, manifest.entry);
+        if (isInside(root, entry)) return { root, entry };
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) return null;
+    }
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return null;
+}
+
+function namedImports(document) {
+  const lines = document.text.split(/\\r\\n|\\r|\\n/);
+  const found = [];
+  lines.forEach((line, lineIndex) => {
+    const match = /^\\s*import\\s+\\{([^}]+)\\}\\s+from\\s+["']([^"']+)["']/.exec(line);
+    if (!match) return;
+    for (const segment of match[1].split(',')) {
+      const specifier = /^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+as\\s+([A-Za-z_][A-Za-z0-9_]*))?\\s*$/.exec(segment);
+      if (!specifier) continue;
+      const local = specifier[2] || specifier[1];
+      const start = line.indexOf(local, match.index + match[0].indexOf('{'));
+      found.push({
+        imported: specifier[1],
+        local,
+        source: match[2],
+        range: { start: { line: lineIndex, character: start }, end: { line: lineIndex, character: start + local.length } }
+      });
+    }
+  });
+  return found;
+}
+
+function openImportTarget(document, source, documents) {
+  const importer = filePath(document.uri);
+  if (!importer || typeof source !== 'string' || !(source.startsWith('./') || source.startsWith('../'))) return null;
+  const base = resolve(dirname(importer), source);
+  const candidates = [
+    base,
+    base + '.vdk',
+    base + '.paxi',
+    join(base, 'index.vdk'),
+    join(base, 'index.paxi')
+  ];
+  for (const candidate of candidates) {
+    for (const other of documents.values()) {
+      const otherPath = filePath(other.uri);
+      if (otherPath && resolve(otherPath) === candidate) return other;
+    }
+  }
+  return null;
+}
+
+function dedupeLocations(items) {
+  const seen = new Set();
+  return items.filter(item => {
+    const key = item.uri + ':' + item.range.start.line + ':' + item.range.start.character;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function diagnostic(item) {
   const start = item.location?.start || { line: item.line || 1, column: item.column || 1 };
   const end = item.location?.end || { line: start.line, column: start.column + 1 };
@@ -72,7 +163,86 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
   let buffer = Buffer.alloc(0), queue = Promise.resolve(), started = false, shutdown = false;
   const send = message => { const body = Buffer.from(JSON.stringify(message)); output.write(Buffer.concat([Buffer.from('Content-Length: ' + body.length + '\r\n\r\n'), body])); };
   const respond = (id, result, error) => send(error ? { jsonrpc: '2.0', id, error: { code: error.code || -32603, message: error.message } } : { jsonrpc: '2.0', id, result });
-  const publish = document => { const result = compile(document.text, { fileName: fileName(document.uri) }); send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri: document.uri, version: document.version, diagnostics: result.diagnostics.map(diagnostic) } }); };
+  const publishDiagnostics = (document, items) => send({
+    jsonrpc: '2.0',
+    method: 'textDocument/publishDiagnostics',
+    params: {
+      uri: document.uri,
+      version: document.version,
+      diagnostics: items.map(diagnostic)
+    }
+  });
+  const publishIsolated = document => {
+    const result = compile(document.text, { fileName: fileName(document.uri) });
+    publishDiagnostics(document, result.diagnostics);
+  };
+  const publishWorkspace = async document => {
+    const currentPath = filePath(document.uri);
+    if (!currentPath) {
+      publishIsolated(document);
+      return;
+    }
+    const project = await findProjectForFile(currentPath);
+    if (!project) {
+      publishIsolated(document);
+      return;
+    }
+
+    const projectDocuments = [...documents.values()].filter(item => {
+      const path = filePath(item.uri);
+      return path && isInside(project.root, resolve(path));
+    });
+    const sourceOverrides = new Map();
+    const canonicalPaths = new Map();
+    for (const item of projectDocuments) {
+      const path = filePath(item.uri);
+      try {
+        const canonical = await realpath(path);
+        sourceOverrides.set(canonical, item.text);
+        canonicalPaths.set(item.uri, canonical);
+      } catch {
+        // The project compiler needs on-disk module files for resolution. An
+        // unsaved buffer for a newly-created, not-yet-written file is handled
+        // as an isolated document until the file exists on disk.
+      }
+    }
+
+    let result;
+    try {
+      result = await compileProject(project.entry, {
+        rootDir: project.root,
+        sourceOverrides
+      });
+    } catch {
+      publishIsolated(document);
+      return;
+    }
+
+    const includedFiles = new Set([
+      project.entry,
+      ...(result.modules || []).map(path => resolve(project.root, path))
+    ].map(path => resolve(path)));
+    const diagnosticsByFile = new Map();
+    for (const item of result.diagnostics || []) {
+      const name = item.file || item.source?.name;
+      const path = name
+        ? (isAbsolute(name) ? resolve(name) : resolve(project.root, name))
+        : project.entry;
+      const key = resolve(path);
+      const list = diagnosticsByFile.get(key) || [];
+      list.push(item);
+      diagnosticsByFile.set(key, list);
+    }
+
+    for (const item of projectDocuments) {
+      const canonical = canonicalPaths.get(item.uri) || resolve(filePath(item.uri));
+      if (includedFiles.has(canonical)) {
+        publishDiagnostics(item, diagnosticsByFile.get(canonical) || []);
+      } else {
+        publishIsolated(item);
+      }
+    }
+  };
   async function handle(message) {
     if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
