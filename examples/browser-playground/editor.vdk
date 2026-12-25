@@ -37,6 +37,7 @@ app BrowserEditorDemo {
         }
       }
       text("Last key captured by the editor:")
+      text(lastKey)
       text(error)
     }
   }
