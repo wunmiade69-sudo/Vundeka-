@@ -186,7 +186,7 @@ test('project diagnostics include unsaved imported-module buffers and map errors
     'import UI from "vundeka/ui"',
     'import { Label } from "./components/label"',
     'app Main { page Home { Label() } }'
-  ].join('\\n');
+  ].join('\n');
   input.write(frame({
     jsonrpc: '2.0',
     method: 'textDocument/didOpen',
