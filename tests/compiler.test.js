@@ -1427,6 +1427,93 @@ app IncompleteNestedReturns { page Home { text("x") } }`);
 });
 
 
+test('control-flow analysis resolves statically constant boolean branches', () => {
+  const literalTrue = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if true {
+    return 1
+  }
+}
+app ConstantTrueReturn { page Home { text("ok") } }`);
+  assert.equal(literalTrue.success, true, JSON.stringify(literalTrue.diagnostics));
+
+  const constantExpression = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if 1 < 2 {
+    return 1
+  } else {
+    return 2
+  }
+}
+app ConstantExpressionReturn { page Home { text("ok") } }`);
+  assert.equal(constantExpression.success, true, JSON.stringify(constantExpression.diagnostics));
+  assert.ok(constantExpression.diagnostics.some(item => item.code === 'PAXI2094' && item.severity === 'warning'));
+
+  const falseBranch = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if false {
+    return 1
+  } else {
+    return 2
+  }
+}
+app ConstantFalseBranch { page Home { text("ok") } }`);
+  assert.equal(falseBranch.success, true, JSON.stringify(falseBranch.diagnostics));
+});
+
+test('while true loops prove non-fallthrough unless a reachable break exits the loop', () => {
+  const returns = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while true {
+    return 1
+  }
+}
+app ConstantTrueLoopReturn { page Home { text("ok") } }`);
+  assert.equal(returns.success, true, JSON.stringify(returns.diagnostics));
+
+  const nestedLoopBreak = compile(`import UI from "vundeka/ui"
+function choose(items: number[]): number {
+  while true {
+    for item in items {
+      break
+    }
+    return 1
+  }
+}
+app NestedLoopBreak { page Home { text("ok") } }`);
+  assert.equal(nestedLoopBreak.success, true, JSON.stringify(nestedLoopBreak.diagnostics));
+
+  const mayBreak = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  while true {
+    if flag {
+      break
+    } else {
+      return 1
+    }
+  }
+}
+app ReachableWhileBreak { page Home { text("x") } }`);
+  assert.equal(mayBreak.success, false);
+  assert.ok(mayBreak.diagnostics.some(item => item.code === 'PAXI2093'));
+});
+
+test('statically false while bodies are unreachable and do not affect return-path analysis', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while false {
+    return 1
+  }
+  return 2
+}
+app ConstantFalseLoop { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.diagnostics.some(item =>
+    item.code === 'PAXI2094' && item.severity === 'warning' &&
+    /statically unreachable/.test(item.message)
+  ));
+});
+
 test('typed functions require typed parameters and statically verifiable return expressions', () => {
   const untyped = compile([
     'import UI from "vundeka/ui"',
