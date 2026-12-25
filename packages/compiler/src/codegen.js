@@ -76,13 +76,16 @@ function eventCode(handler, states, eventKey) {
   if (handler.action === 'decrement') return `() => { __vdkState.update(${json(arg.name)}, value => value - 1); __paxiRender(); }`;
   if (handler.action === 'set') return `() => { __vdkState.setState({ ${json(handler.args[0].name)}: ${emitValue(handler.args[1], states)} }); __paxiRender(); }`;
   if (handler.action === 'update') return `(event) => { __vdkState.setState({ ${json(arg.name)}: event?.currentTarget?.value ?? '' }); __paxiRender(); }`;
+  if (handler.action === 'captureKey') return `(event) => { __vdkState.setState({ ${json(arg.name)}: String(event?.key ?? '') }); __paxiRender(); }`;
+  if (handler.action === 'preventDefault') return `(event) => { event?.preventDefault?.(); }`;
+  if (handler.action === 'stopPropagation') return `(event) => { event?.stopPropagation?.(); }`;
   if (handler.action === 'invoke') {
     const [resultState, expression, errorState] = handler.args;
     const onSuccess = `__vdkState.setState({ ${json(resultState.name)}: __result${errorState ? `, ${json(errorState.name)}: ''` : ''} });`;
     const onError = errorState
       ? `__vdkState.setState({ ${json(errorState.name)}: String(__error?.message || __error).slice(0, 500) });`
       : `console.error('Vundeka action failed', __error);`;
-    return `async (event) => { ${prefix}try { const __result = await ${emitValue(expression, states)}; ${onSuccess} } catch (__error) { ${onError} } __paxiRender(); }`;
+    return `async (event) => { ${prefix}try { const __result = await ${emitValue(expression, states, new Set(['event']))}; ${onSuccess} } catch (__error) { ${onError} } __paxiRender(); }`;
   }
   if (handler.action === 'request') {
     const [state, method, path, body, errorState] = handler.args;
@@ -151,6 +154,17 @@ function emitComponent(node, states, customComponents, locals = new Set()) {
       }
       if (node.named.value?.type === 'IdentifierReference') extra.push(`${json('data-vdk-state')}: ${json(node.named.value.name)}`);
       return `UI.input({ ${extra.join(', ')} })`;
+    }
+    case 'textarea': {
+      const props = { ...node.named };
+      if (props.ariaLabel) { props['aria-label'] = props.ariaLabel; delete props.ariaLabel; }
+      const extra = Object.entries(props).map(([key, value]) => `${json(key)}: ${emitValue(value, states, locals)}`);
+      for (const [eventKey, handler] of Object.entries(node.events || {})) {
+        const name = eventKey.slice(2).toLowerCase();
+        extra.push(`${json(`on${name[0].toUpperCase()}${name.slice(1)}`)}: ${eventCode(handler, states, eventKey)}`);
+      }
+      if (node.named.value?.type === 'IdentifierReference') extra.push(`${json('data-vdk-state')}: ${json(node.named.value.name)}`);
+      return `UI.textarea({ ${extra.join(', ')} })`;
     }
     case 'divider': return 'UI.divider()';
     case 'stat': return `UI.stat(${emitValue(a[0] ?? '', states, locals)}, ${emitValue(a[1] ?? '', states, locals)}, ${emitValue(a[2] ?? '', states, locals)})`;
@@ -232,6 +246,10 @@ export function generate(program, options = {}) {
   if (!['legacy', 'frontend'].includes(runtimeTarget)) {
     throw new TypeError('runtimeTarget must be "legacy" or "frontend"');
   }
+  const mountSelector = options.mountSelector ?? '#app';
+  if (typeof mountSelector !== 'string' || !/^#[A-Za-z][A-Za-z0-9_-]*$/.test(mountSelector)) {
+    throw new TypeError('mountSelector must be a simple, valid element id selector');
+  }
   const runtime = options.runtimeImport || (runtimeTarget === 'frontend'
     ? (options.development === true ? '/frontend/src/index.js' : '@vundeka/frontend')
     : '/packages/ui/index.js');
@@ -289,8 +307,8 @@ if (Object.keys(__vdkMissingState).length) __vdkState.setState(__vdkMissingState
     : `import { UI, h, render } from ${json(runtime)};\n`;
 
   const routeAndMount = runtimeTarget === 'frontend'
-    ? `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;\nfunction __paxiRoot() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  return UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n}\nlet __paxiView = null;\nfunction __paxiRender() {\n  if (!__paxiView) {\n    __paxiView = __paxiRenderer.mount({ component: __paxiRoot, root: __paxiTarget });\n    return;\n  }\n  __paxiView.update({});\n}\nfunction __paxiDispose() {\n  globalThis.removeEventListener?.('hashchange', __paxiRender);\n  __paxiView?.dispose();\n  __paxiView = null;\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender, __paxiDispose };\n`
-    : `const __paxiTarget = globalThis.document.querySelector('#app') || globalThis.document.body;\nfunction __paxiRender() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  const __paxiApp = UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n  render(__paxiApp, __paxiTarget);\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender };\n`;
+    ? `const __paxiTarget = globalThis.document.querySelector(${json(mountSelector)}) || globalThis.document.body;\nfunction __paxiRoot() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  return UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n}\nlet __paxiView = null;\nfunction __paxiRender() {\n  if (!__paxiView) {\n    __paxiView = __paxiRenderer.mount({ component: __paxiRoot, root: __paxiTarget });\n    return;\n  }\n  __paxiView.update({});\n}\nfunction __paxiDispose() {\n  globalThis.removeEventListener?.('hashchange', __paxiRender);\n  __paxiView?.dispose();\n  __paxiView = null;\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender, __paxiDispose };\n`
+    : `const __paxiTarget = globalThis.document.querySelector(${json(mountSelector)}) || globalThis.document.body;\nfunction __paxiRender() {\n  const __paxiRoute = __paxiCurrentRoute();\n  const __paxiPage = __paxiPages[__paxiRoute];\n  const __paxiApp = UI.container(...(__paxiPage ? __paxiPage() : [UI.empty('Page not found', 'The requested page does not exist.') ]));\n  render(__paxiApp, __paxiTarget);\n}\nglobalThis.addEventListener?.('hashchange', __paxiRender);\n__paxiRender();\n\nexport { __paxiRender };\n`;
 
   return `// Generated by the Vundeka compiler alpha. Do not edit this file directly.\n${runtimeImports}${stateImport}${httpImport}${externalImports}${externalImports ? '\n' : ''}${stateDeclaration}${stateDeclaration ? '\n' : ''}${valueDeclarations}${valueDeclarations ? '\n\n' : ''}${componentDeclarations}${componentDeclarations ? '\n\n' : ''}${httpClient}const __paxiPages = {\n  ${pageEntries}\n};\nfunction __paxiCurrentRoute() {\n  const raw = globalThis.location?.hash?.slice(1) || '/';\n  const path = raw.split('?')[0] || '/';\n  return path.startsWith('/') ? path : '/' + path;\n}\n${routeAndMount}`;
 }
