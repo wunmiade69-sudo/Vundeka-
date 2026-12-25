@@ -71,7 +71,7 @@ test('publishes diagnostics on open and refreshes them after full document chang
     jsonrpc: '2.0', method: 'textDocument/didOpen',
     params: { textDocument: { uri, languageId: 'vundeka', version: 1, text: 'import UI from "vundeka/ui"\napp Broken { page Home { text("unterminated") }\n' } }
   }));
-  await flush();
+  await waitFor(() => parseFrames(bytes).some(item => item.method === 'textDocument/publishDiagnostics'));
   const first = parseFrames(bytes).find(item => item.method === 'textDocument/publishDiagnostics');
   assert.ok(first.params.diagnostics.length > 0);
   assert.equal(first.params.version, 1);
@@ -84,7 +84,7 @@ test('publishes diagnostics on open and refreshes them after full document chang
       contentChanges: [{ text: 'import UI from "vundeka/ui"\napp Good { page Home { text("ok") } }\n' }]
     }
   }));
-  await flush();
+  await waitFor(() => parseFrames(bytes).some(item => item.method === 'textDocument/publishDiagnostics' && item.params.version === 2));
   const second = parseFrames(bytes).find(item => item.method === 'textDocument/publishDiagnostics');
   assert.equal(second.params.version, 2);
   assert.deepEqual(second.params.diagnostics, []);
@@ -106,14 +106,19 @@ test('supports keyword completion, hover and clearing diagnostics on close', asy
     jsonrpc: '2.0', id: 3, method: 'textDocument/hover',
     params: { textDocument: { uri }, position: { line: 1, character: 3 } }
   }));
-  await flush();
+  await waitFor(() => {
+    const messages = parseFrames(bytes);
+    return messages.some(item => item.id === 2) && messages.some(item => item.id === 3);
+  });
   let messages = parseFrames(bytes);
   assert.ok(messages.find(item => item.id === 2).result.items.some(item => item.label === 'function'));
   assert.match(messages.find(item => item.id === 3).result.contents.value, /app/);
 
   bytes = Buffer.alloc(0);
   input.write(frame({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri } } }));
-  await flush();
+  await waitFor(() => parseFrames(bytes).some(item =>
+    item.method === 'textDocument/publishDiagnostics' && item.params.uri === uri
+  ));
   messages = parseFrames(bytes);
   assert.deepEqual(messages[0].params.diagnostics, []);
   server.stop();
@@ -143,7 +148,10 @@ test('language server indexes declarations for completion, definition, reference
   input.write(frame({ jsonrpc: '2.0', id: 12, method: 'textDocument/definition', params: { textDocument: { uri }, position: { line: 2, character: useCharacter } } }));
   input.write(frame({ jsonrpc: '2.0', id: 13, method: 'textDocument/references', params: { textDocument: { uri }, position: { line: 2, character: useCharacter } } }));
   input.write(frame({ jsonrpc: '2.0', id: 14, method: 'workspace/symbol', params: { query: 'Lab' } }));
-  await flush();
+  await waitFor(() => {
+    const messages = parseFrames(bytes);
+    return [10, 11, 12, 13, 14].every(id => messages.some(item => item.id === id));
+  });
   const messages = parseFrames(bytes);
   const documentSymbols = messages.find(item => item.id === 10).result;
   assert.ok(documentSymbols.some(item => item.name === 'Label'));
