@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve, relative, isAbsolute, extname, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const mimeTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".vdk": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml"
+};
+
+async function startRepositoryServer() {
+  const server = createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, "http://127.0.0.1");
+      const filePath = resolve(repositoryRoot, "." + decodeURIComponent(url.pathname));
+      const fromRoot = relative(repositoryRoot, filePath);
+      if (fromRoot.startsWith("..") || isAbsolute(fromRoot)) {
+        response.writeHead(403).end("Forbidden");
+        return;
+      }
+      const body = await readFile(filePath);
+      response.writeHead(200, {
+        "content-type": mimeTypes[extname(filePath)] ?? "application/octet-stream",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff"
+      });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end("Not found");
+    }
+  });
+  await new Promise((resolveServer, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolveServer);
+  });
+  const address = server.address();
+  return {
+    url: "http://127.0.0.1:" + address.port,
+    close: () => new Promise((resolveClose, reject) =>
+      server.close(error => error ? reject(error) : resolveClose()))
+  };
+}
+
+test("Chromium compiles and runs the Vundeka browser IDE playground with a working editor bridge", async () => {
+  const server = await startRepositoryServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const browserErrors = [];
+    page.on("pageerror", error => browserErrors.push(error.message));
+    await page.goto(server.url + "/examples/browser-playground/index.html");
+    await page.waitForFunction(() => {
+      const editor = document.querySelector("#source-editor");
+      return editor && editor.value.includes("app BrowserEditorDemo");
+    });
+
+    await page.getByRole("button", { name: "Run preview" }).click();
+    await page.waitForFunction(() => document.querySelector("#preview-root #sample-editor"));
+    const sourceEditor = page.locator("#preview-root #sample-editor");
+    assert.equal(await sourceEditor.getAttribute("aria-label"), "Vundeka sample source");
+    assert.equal(await sourceEditor.inputValue(), "// Edit this source, then run the preview.\nconst answer = 42");
+    assert.equal(await page.locator("#preview-status").textContent(), "Running");
+
+    await sourceEditor.fill("const current = 7");
+    assert.equal(await sourceEditor.inputValue(), "const current = 7");
+
+    await page.keyboard.press("Control+K");
+    await page.waitForFunction(() =>
+      window.__VUNDEKA_HMR_STATES__?.BrowserEditorDemo?.getState?.().lastKey === "k"
+    );
+
+    await page.getByRole("button", { name: "Select all" }).click();
+    const selected = await sourceEditor.evaluate(node => ({
+      start: node.selectionStart,
+      end: node.selectionEnd,
+      length: node.value.length
+    }));
+    assert.equal(selected.start, 0);
+    assert.equal(selected.end, selected.length);
+
+    await page.getByRole("button", { name: "Insert comment" }).click();
+    await page.waitForFunction(() =>
+      document.querySelector("#preview-root #sample-editor")?.value ===
+      "// Updated by the browser host bridge"
+    );
+    assert.equal(await sourceEditor.inputValue(), "// Updated by the browser host bridge");
+    assert.deepEqual(browserErrors, []);
+    await context.close();
+  } finally {
+    if (browser) await browser.close();
+    await server.close();
+  }
+});
