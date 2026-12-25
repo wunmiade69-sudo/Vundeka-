@@ -99,17 +99,28 @@ function namedImports(document) {
   lines.forEach((line, lineIndex) => {
     const match = /^\s*import\s+\{([^}]+)\}\s+from\s+["']([^"']+)["']/.exec(line);
     if (!match) return;
+    let cursor = match.index + match[0].indexOf('{') + 1;
     for (const segment of match[1].split(',')) {
       const specifier = /^\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?\s*$/.exec(segment);
       if (!specifier) continue;
       const local = specifier[2] || specifier[1];
-      const start = line.indexOf(local, match.index + match[0].indexOf('{'));
+      const segmentStart = line.indexOf(segment, cursor);
+      const importedStart = segmentStart + segment.indexOf(specifier[1]);
+      const localStart = segmentStart + segment.lastIndexOf(local);
       found.push({
         imported: specifier[1],
         local,
         source: match[2],
-        range: { start: { line: lineIndex, character: start }, end: { line: lineIndex, character: start + local.length } }
+        importedRange: {
+          start: { line: lineIndex, character: importedStart },
+          end: { line: lineIndex, character: importedStart + specifier[1].length }
+        },
+        range: {
+          start: { line: lineIndex, character: localStart },
+          end: { line: lineIndex, character: localStart + local.length }
+        }
       });
+      cursor = segmentStart + segment.length + 1;
     }
   });
   return found;
@@ -164,12 +175,7 @@ function resolveSymbolTarget(document, word, documents) {
     if (symbol) return { document: target, symbol };
   }
 
-  const candidates = [...documents.values()].flatMap(item =>
-    symbols(item)
-      .filter(symbol => symbol.exported && symbol.name === word)
-      .map(symbol => ({ document: item, symbol }))
-  );
-  return candidates.length === 1 ? candidates[0] : null;
+  return null;
 }
 
 function referencesForSymbol(targetDocument, symbolName, documents) {
@@ -298,7 +304,7 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     const params = message.params || {};
-    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.1' } }); return; }
+    if (message.method === 'initialize') { respond(message.id, { capabilities: { textDocumentSync: { openClose: true, change: 1 }, completionProvider: { resolveProvider: false, triggerCharacters: ['.', ':'] }, hoverProvider: true, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: 'vundeka-language-server', version: '0.1.0-alpha.2' } }); return; }
     if (message.method === 'initialized') return;
     if (message.method === 'shutdown') { shutdown = true; respond(message.id, null); return; }
     if (message.method === 'exit') { stop(); return; }
@@ -322,25 +328,37 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     }
     if (message.method === 'textDocument/completion' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      const declared = doc ? symbols(doc).map(item => ({ label: item.name, kind: item.kind, detail: item.declaration })) : [];
+      const declared = [...documents.values()].flatMap(owner => symbols(owner)
+        .filter(item => owner.uri === doc?.uri || item.exported)
+        .map(item => ({
+          label: item.name,
+          kind: item.kind,
+          detail: owner.uri === doc?.uri ? item.declaration : 'Exported from ' + fileName(owner.uri)
+        })));
+      for (const binding of doc ? namedImports(doc) : []) {
+        declared.push({ label: binding.local, kind: 12, detail: 'Imported from ' + binding.source });
+      }
       const items = [...KEYWORDS.map(label => ({ label, kind: 14, detail: 'Vundeka language keyword' })),
         ...BUILTINS.map(label => ({ label, kind: 3, detail: 'Vundeka standard UI/runtime function' })), ...declared];
       respond(message.id, { isIncomplete: false, items: [...new Map(items.map(item => [item.label, item])).values()] }); return;
     }
     if (message.method === 'textDocument/documentSymbol' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
-      respond(message.id, doc ? symbols(doc).map(({ declaration, ...item }) => item) : []); return;
+      respond(message.id, doc ? symbols(doc).map(({ declaration, exported, ...item }) => item) : []); return;
     }
     if (message.method === 'textDocument/definition' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
       const word = doc && wordAt(doc, params.position)?.word;
-      const found = word && symbols(doc).find(item => item.name === word);
-      respond(message.id, found ? [{ uri: doc.uri, range: found.selectionRange }] : null); return;
+      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      respond(message.id, target ? [{ uri: target.document.uri, range: target.symbol.selectionRange }] : null); return;
     }
     if (message.method === 'textDocument/references' && hasId) {
       const doc = documents.get(params.textDocument?.uri);
       const word = doc && wordAt(doc, params.position)?.word;
-      respond(message.id, word ? occurrences(doc, word) : []); return;
+      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      respond(message.id, target
+        ? referencesForSymbol(target.document, target.symbol.name, documents)
+        : (word ? occurrences(doc, word) : [])); return;
     }
     if (message.method === 'workspace/symbol' && hasId) {
       const query = typeof params.query === 'string' ? params.query.toLowerCase() : '';
@@ -352,7 +370,8 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     if (message.method === 'textDocument/hover' && hasId) {
       const uri = params.textDocument?.uri, doc = documents.get(uri);
       const word = doc && wordAt(doc, params.position)?.word;
-      const found = word && symbols(doc).find(item => item.name === word);
+      const target = doc && word ? resolveSymbolTarget(doc, word, documents) : null;
+      const found = target?.symbol || (word && doc ? symbols(doc).find(item => item.name === word) : null);
       const value = found
         ? '**Vundeka declaration**\n\n' + found.declaration
         : word && KEYWORDS.includes(word) ? '**Vundeka keyword**: ' + word : null;
