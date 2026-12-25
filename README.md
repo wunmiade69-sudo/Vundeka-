@@ -6,7 +6,12 @@
 > **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
 
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.18: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.19: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+
+
+## Compiler source milestone — 0.10.3-alpha.19
+
+Type narrowing now composes through boolean `&&`, `||` and negation. Conjunction true branches accumulate both predicates; disjunction false branches accumulate both negated predicates; alternative paths are joined as unions so a fact is retained only when supported by each path. The same flow-sensitive narrowing is available in typed function blocks and application UI branches. See [Compound Condition Narrowing](docs/COMPOUND-CONDITION-NARROWING-0.10.3-alpha.19.md).
 
 ## Compiler source milestone — 0.10.3-alpha.17
 
