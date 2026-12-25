@@ -1721,6 +1721,26 @@ test('application UI branches support compound nullable narrowing', () => {
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
 });
 
+test('compound condition joins do not narrow a value that is only refined on one alternative path', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'component TextValue(value: string) { text(value) }',
+    'app CompoundOrUnsafeJoin {',
+    '  state selected: string | null = null',
+    '  state backup: string | null = null',
+    '  page Home {',
+    '    if selected == null || backup == null {',
+    '      TextValue(selected)',
+    '    } else {',
+    '      text("both present")',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /expects string, received/.test(item.message)));
+});
+
 test('object return inference fails closed when any property has an unknown type', () => {
   const result = compile([
     'import UI from "vundeka/ui"',
