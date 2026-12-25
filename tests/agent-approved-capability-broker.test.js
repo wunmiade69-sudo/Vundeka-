@@ -83,6 +83,7 @@ function createHarness(options = {}) {
     grantReads: 0,
     handlerCalls: 0,
     revoked: false,
+    revokeAtGrantRead: null,
     parentToolOverride: null,
     agentOverride: null
   };
@@ -99,7 +100,7 @@ function createHarness(options = {}) {
   const grantStore = {
     async load() {
       state.grantReads += 1;
-      return state.revoked
+      return (state.revoked || state.grantReads === state.revokeAtGrantRead)
         ? { hostGrants: [], principalGrants: [] }
         : grants;
     }
@@ -250,7 +251,7 @@ test('revalidates current grants after approval consumption and denies a revoked
   const { state, requestApproval, approve, execute } = createHarness();
   const pending = await requestApproval();
   await approve(pending.approvalId);
-  state.revoked = true;
+  state.revokeAtGrantRead = state.grantReads + 4;
   const result = await execute(pending.approvalId);
   assert.equal(result.status, 'failed');
   assert.equal(state.handlerCalls, 0);
@@ -258,7 +259,7 @@ test('revalidates current grants after approval consumption and denies a revoked
 
 test('one consumed approval envelope cannot be replayed for a second broker dispatch', async () => {
   const { state, requestApproval, approve, execute } = createHarness({
-    bindingHandlerFactory: async (broker) => async (action, context) => {
+    bindingHandlerFactory: broker => async (action, context) => {
       const first = await broker.dispatch('payout.submit', action, context);
       await assert.rejects(
         broker.dispatch('payout.submit', action, context),
