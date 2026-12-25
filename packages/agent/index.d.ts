@@ -216,6 +216,8 @@ export interface ContainerToolHandlerOptions {
   maxOutputBytes?: number;
   /** Trusted container CLI executable; defaults to docker. */
   runtime?: string;
+  /** Optional trusted host-only callback for bounded runtime diagnostics. */
+  onDiagnostic?: (message: string) => void;
 }
 /** Executes a prebuilt tool module in a locked-down container. Requires a trusted Docker daemon and digest-pinned image. */
 export function createContainerToolHandler(
