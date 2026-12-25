@@ -541,12 +541,12 @@ test('rename refuses shadowed or ambiguous symbols and conflicting or reserved d
     'function render(Label: string): string {',
     '  return Label;',
     '}'
-  ].join('\\n'));
+  ].join('\n'));
   const entryPath = await writeProjectFile(root, 'src/main.vdk', [
     'import UI from "vundeka/ui"',
     'import { Label } from "./components/label"',
     'app Main { page Home { Label() } }'
-  ].join('\\n'));
+  ].join('\n'));
   await writeProjectFile(root, 'vundeka.json', JSON.stringify({
     name: 'lsp-rename-safe',
     version: '0.1.0',
@@ -561,12 +561,12 @@ test('rename refuses shadowed or ambiguous symbols and conflicting or reserved d
     'function render(Label: string): string {',
     '  return Label;',
     '}'
-  ].join('\\n');
+  ].join('\n');
   const entryText = [
     'import UI from "vundeka/ui"',
     'import { Label } from "./components/label"',
     'app Main { page Home { Label() } }'
-  ].join('\\n');
+  ].join('\n');
 
   const input = new PassThrough(), output = new PassThrough();
   const server = createLanguageServer({ input, output });
@@ -590,14 +590,14 @@ test('rename refuses shadowed or ambiguous symbols and conflicting or reserved d
     jsonrpc: '2.0', id: 51, method: 'textDocument/prepareRename',
     params: {
       textDocument: { uri: moduleUri },
-      position: { line: 1, character: moduleText.split('\\n')[1].indexOf('Label') + 2 }
+      position: { line: 1, character: moduleText.split('\n')[1].indexOf('Label') + 2 }
     }
   }));
   input.write(frame({
     jsonrpc: '2.0', id: 52, method: 'textDocument/rename',
     params: {
       textDocument: { uri: moduleUri },
-      position: { line: 1, character: moduleText.split('\\n')[1].indexOf('Label') + 2 },
+      position: { line: 1, character: moduleText.split('\n')[1].indexOf('Label') + 2 },
       newName: 'text'
     }
   }));
