@@ -55,12 +55,16 @@ function validateOptions(options) {
     throw new RangeError('Container tool limits are outside the supported range.');
   }
   const runtime = options.runtime ?? 'docker';
+  const onDiagnostic = options.onDiagnostic;
+  if (onDiagnostic !== undefined && typeof onDiagnostic !== 'function') {
+    throw new TypeError('Container diagnostics must be a trusted callback.');
+  }
   if (typeof runtime !== 'string' || runtime.length === 0) {
     throw new TypeError('A container runtime executable is required.');
   }
   return {
     image, modulePath, exportName, timeoutMs, memoryMb, maxHeapMb,
-    cpuCount, pidsLimit, tmpfsMb, maxInputBytes, maxOutputBytes, runtime
+    cpuCount, pidsLimit, tmpfsMb, maxInputBytes, maxOutputBytes, runtime, onDiagnostic
   };
 }
 
@@ -121,8 +125,6 @@ export function createContainerToolHandler(options) {
       '--label', 'com.vundeka.agent-runner=true',
       '--network=none',
       '--ipc=private',
-      '--uts=private',
-      '--pid=private',
       '--cgroupns=private',
       '--read-only',
       '--user=65532:65532',
@@ -152,6 +154,7 @@ export function createContainerToolHandler(options) {
       let settled = false;
       let timer;
       let stdout = Buffer.alloc(0);
+      let stderr = Buffer.alloc(0);
       const cleanup = () => {
         clearTimeout(timer);
         context.signal?.removeEventListener('abort', abort);
@@ -175,7 +178,7 @@ export function createContainerToolHandler(options) {
       }
       try {
         child = spawn(config.runtime, args, {
-          stdio: ['pipe', 'pipe', 'ignore'],
+          stdio: ['pipe', 'pipe', 'pipe'],
           shell: false
         });
       } catch {
@@ -183,6 +186,9 @@ export function createContainerToolHandler(options) {
         return;
       }
       child.once('error', () => fail(new Error('Container runtime could not be started.'), false));
+      child.stderr.on('data', chunk => {
+        if (stderr.length < 4096) stderr = Buffer.concat([stderr, chunk.subarray(0, 4096 - stderr.length)]);
+      });
       child.stdout.on('data', chunk => {
         if (settled) return;
         stdout = Buffer.concat([stdout, chunk]);
@@ -195,6 +201,9 @@ export function createContainerToolHandler(options) {
         cleanup();
         if (code !== 0) {
           settled = true;
+          if (config.onDiagnostic) {
+            try { config.onDiagnostic(stderr.toString('utf8').slice(0, 4096)); } catch {}
+          }
           rejectResult(new Error('Container tool execution failed or the container policy could not be enforced.'));
           return;
         }
