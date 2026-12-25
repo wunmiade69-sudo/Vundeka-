@@ -19,6 +19,89 @@ const isUnary = value => value && typeof value === 'object' && value.type === 'U
 const isAwait = value => value && typeof value === 'object' && value.type === 'AwaitExpression';
 const isPromiseType = value => value !== null && typeof value === 'object' && value.kind === 'promise';
 const isLiteral = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every(isLiteral)) || (isObjectLiteral(value) && Object.values(value.value).every(isLiteral));
+
+// Evaluate only side-effect-free primitive expressions. Unknown identifiers,
+// calls, member reads and unsupported operators remain unknown, never guessed.
+const evaluateStaticValue = (expression, depth = 0) => {
+  if (depth > 32) return { known: false, value: undefined };
+  if (expression === null || ['string', 'number', 'boolean'].includes(typeof expression)) {
+    return { known: true, value: expression };
+  }
+  if (isUnary(expression)) {
+    const operand = evaluateStaticValue(expression.argument, depth + 1);
+    if (!operand.known) return { known: false, value: undefined };
+    if (expression.operator === '!' && typeof operand.value === 'boolean') {
+      return { known: true, value: !operand.value };
+    }
+    if (expression.operator === '-' && typeof operand.value === 'number') {
+      const value = -operand.value;
+      return Number.isFinite(value) ? { known: true, value } : { known: false, value: undefined };
+    }
+    return { known: false, value: undefined };
+  }
+  if (!isBinary(expression)) return { known: false, value: undefined };
+
+  const left = evaluateStaticValue(expression.left, depth + 1);
+  if (expression.operator === '&&' && left.known && typeof left.value === 'boolean' && !left.value) {
+    return { known: true, value: false };
+  }
+  if (expression.operator === '||' && left.known && typeof left.value === 'boolean' && left.value) {
+    return { known: true, value: true };
+  }
+  const right = evaluateStaticValue(expression.right, depth + 1);
+  if (!left.known || !right.known) return { known: false, value: undefined };
+
+  const a = left.value;
+  const b = right.value;
+  switch (expression.operator) {
+    case '&&':
+      return typeof a === 'boolean' && typeof b === 'boolean'
+        ? { known: true, value: a && b }
+        : { known: false, value: undefined };
+    case '||':
+      return typeof a === 'boolean' && typeof b === 'boolean'
+        ? { known: true, value: a || b }
+        : { known: false, value: undefined };
+    case '==':
+      return { known: true, value: a === b };
+    case '!=':
+      return { known: true, value: a !== b };
+    case '<':
+    case '<=':
+    case '>':
+    case '>=': {
+      if (typeof a !== typeof b || !['number', 'string'].includes(typeof a)) {
+        return { known: false, value: undefined };
+      }
+      if (expression.operator === '<') return { known: true, value: a < b };
+      if (expression.operator === '<=') return { known: true, value: a <= b };
+      if (expression.operator === '>') return { known: true, value: a > b };
+      return { known: true, value: a >= b };
+    }
+    case '+':
+    case '-':
+    case '*':
+    case '/':
+    case '%': {
+      if (typeof a !== 'number' || typeof b !== 'number') return { known: false, value: undefined };
+      let value;
+      if (expression.operator === '+') value = a + b;
+      else if (expression.operator === '-') value = a - b;
+      else if (expression.operator === '*') value = a * b;
+      else if (expression.operator === '/') value = a / b;
+      else value = a % b;
+      return Number.isFinite(value)
+        ? { known: true, value }
+        : { known: false, value: undefined };
+    }
+    default:
+      return { known: false, value: undefined };
+  }
+};
+const evaluateStaticBoolean = expression => {
+  const result = evaluateStaticValue(expression);
+  return result.known && typeof result.value === 'boolean' ? result.value : null;
+};
 const MAX_TYPE_ANNOTATION_DEPTH = 32;
 const MAX_UNION_MEMBERS = 32;
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'null']);
@@ -470,29 +553,61 @@ export function analyze(program) {
   const functions = program.functions || [];
   const inferFunctionReturnType = fn => {
     const returns = [];
-    const walk = (statements, scope) => {
+    const walk = (statements, scope, inLoop = false) => {
+      let canFallThrough = true;
+      let breaksLoop = false;
       for (const statement of statements || []) {
+        if (!canFallThrough) break;
         if (statement.type === 'VariableDeclaration') {
           const inferred = inferTypeDescriptor(statement.value, scope);
           scope.set(statement.name, statement.annotation || inferred || null);
         } else if (statement.type === 'ReturnStatement') {
           const inferred = inferTypeDescriptor(statement.value, scope);
           if (inferred) returns.push(inferred);
+          canFallThrough = false;
+        } else if (statement.type === 'BreakStatement' && inLoop) {
+          canFallThrough = false;
+          breaksLoop = true;
+        } else if (statement.type === 'ContinueStatement' && inLoop) {
+          canFallThrough = false;
         } else if (statement.type === 'IfStatement') {
           const narrowed = narrowBranchesForCondition(statement.condition, scope);
-          walk(statement.consequent, narrowed?.consequent || new Map(scope));
-          walk(statement.alternate, narrowed?.alternate || new Map(scope));
+          const staticCondition = evaluateStaticBoolean(statement.condition);
+          if (staticCondition === true) {
+            const branch = walk(statement.consequent, narrowed?.consequent || new Map(scope), inLoop);
+            canFallThrough = branch.canFallThrough;
+            breaksLoop = branch.breaksLoop;
+          } else if (staticCondition === false) {
+            const branch = walk(statement.alternate, narrowed?.alternate || new Map(scope), inLoop);
+            canFallThrough = branch.canFallThrough;
+            breaksLoop = branch.breaksLoop;
+          } else {
+            const consequent = walk(statement.consequent, narrowed?.consequent || new Map(scope), inLoop);
+            const alternate = walk(statement.alternate || [], narrowed?.alternate || new Map(scope), inLoop);
+            canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
+            breaksLoop = consequent.breaksLoop || alternate.breaksLoop;
+          }
         } else if (statement.type === 'ForEachStatement') {
           const sourceType = inferTypeDescriptor(statement.source, scope);
           if (isArrayType(sourceType)) {
             const loopScope = new Map(scope);
             loopScope.set(statement.name, getArrayElementType(sourceType));
-            walk(statement.body, loopScope);
+            // A collection may be empty, so loop returns are possible but do
+            // not make code after the loop unreachable.
+            walk(statement.body, loopScope, true);
           }
         } else if (statement.type === 'WhileStatement') {
-          walk(statement.body, new Map(scope));
+          const condition = evaluateStaticBoolean(statement.condition);
+          if (condition !== false) {
+            const body = walk(statement.body, new Map(scope), true);
+            if (condition === true) {
+              // Only a reachable break can leave a literal-true loop.
+              canFallThrough = body.breaksLoop;
+            }
+          }
         }
       }
+      return { canFallThrough, breaksLoop };
     };
     walk(fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
     return returns.length ? unionType(returns.filter(Boolean)) : null;
@@ -701,11 +816,13 @@ export function analyze(program) {
     checkFunctionStatements(fn, fn.body || [{ type: 'ReturnStatement', value: fn.value }], new Map(fn.params.map(name => [name, fn.paramTypes?.[name] || null])));
   }
 
-  // A conservative, structured control-flow pass. Loops are deliberately
-  // considered capable of executing zero times; break/continue only terminate
-  // the current loop body, never prove that the function returns.
-  const analyzeControlFlow = (statements, loopDepth = 0) => {
+  // Structured control-flow analysis tracks exits from the current loop.
+  // Foreach and unknown/false while conditions may skip their bodies. A literal
+  // true while loop cannot fall through unless a reachable break exits it.
+  const analyzeControlFlow = (statements, inLoop = false) => {
     let canFallThrough = true;
+    let breaksLoop = false;
+    let continuesLoop = false;
     const unreachable = [];
     for (const statement of statements || []) {
       if (!canFallThrough) {
@@ -714,30 +831,65 @@ export function analyze(program) {
       }
       if (statement.type === 'ReturnStatement') {
         canFallThrough = false;
-      } else if (statement.type === 'IfStatement') {
-        const consequent = analyzeControlFlow(statement.consequent, loopDepth);
-        const hasAlternate = Array.isArray(statement.alternate) && statement.alternate.length > 0;
-        const alternate = hasAlternate
-          ? analyzeControlFlow(statement.alternate, loopDepth)
-          : { canFallThrough: true, unreachable: [] };
-        unreachable.push(...consequent.unreachable, ...alternate.unreachable);
-        canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
-      } else if (statement.type === 'ForEachStatement' || statement.type === 'WhileStatement') {
-        const body = analyzeControlFlow(statement.body, loopDepth + 1);
-        unreachable.push(...body.unreachable);
-        // The loop may execute zero times, so it cannot prove a function return.
-      } else if (loopDepth > 0 &&
-          (statement.type === 'BreakStatement' || statement.type === 'ContinueStatement')) {
+      } else if (statement.type === 'BreakStatement' && inLoop) {
         canFallThrough = false;
+        breaksLoop = true;
+      } else if (statement.type === 'ContinueStatement' && inLoop) {
+        canFallThrough = false;
+        continuesLoop = true;
+      } else if (statement.type === 'IfStatement') {
+        const staticCondition = evaluateStaticBoolean(statement.condition);
+        if (staticCondition === true) {
+          const consequent = analyzeControlFlow(statement.consequent, inLoop);
+          unreachable.push(...(statement.alternate || []), ...consequent.unreachable);
+          canFallThrough = consequent.canFallThrough;
+          breaksLoop = consequent.breaksLoop;
+          continuesLoop = consequent.continuesLoop;
+        } else if (staticCondition === false) {
+          const alternate = analyzeControlFlow(statement.alternate, inLoop);
+          unreachable.push(...(statement.consequent || []), ...alternate.unreachable);
+          canFallThrough = alternate.canFallThrough;
+          breaksLoop = alternate.breaksLoop;
+          continuesLoop = alternate.continuesLoop;
+        } else {
+          const consequent = analyzeControlFlow(statement.consequent, inLoop);
+          const alternate = statement.alternate?.length
+            ? analyzeControlFlow(statement.alternate, inLoop)
+            : { canFallThrough: true, breaksLoop: false, continuesLoop: false, unreachable: [] };
+          unreachable.push(...consequent.unreachable, ...alternate.unreachable);
+          canFallThrough = consequent.canFallThrough || alternate.canFallThrough;
+          breaksLoop = consequent.breaksLoop || alternate.breaksLoop;
+          continuesLoop = consequent.continuesLoop || alternate.continuesLoop;
+        }
+      } else if (statement.type === 'WhileStatement') {
+        const body = analyzeControlFlow(statement.body, true);
+        unreachable.push(...body.unreachable);
+        const condition = evaluateStaticBoolean(statement.condition);
+        if (condition === false) {
+          unreachable.push(...statement.body);
+          canFallThrough = true;
+        } else if (condition === true) {
+          canFallThrough = body.breaksLoop;
+        } else {
+          // The condition is not proven true, so this loop may execute zero times.
+          canFallThrough = true;
+        }
+        // Break/continue inside this loop are consumed here, not propagated to
+        // an enclosing loop.
+      } else if (statement.type === 'ForEachStatement') {
+        const body = analyzeControlFlow(statement.body, true);
+        unreachable.push(...body.unreachable);
+        // The collection may be empty, and break/continue belong to this loop.
+        canFallThrough = true;
       }
     }
-    return { canFallThrough, unreachable };
+    return { canFallThrough, breaksLoop, continuesLoop, unreachable };
   };
 
   for (const fn of program.functions || []) {
     const flow = analyzeControlFlow(fn.body || []);
     for (const statement of flow.unreachable) {
-      addWarning('Unreachable statement after a guaranteed return or loop-control transfer.', statement, 'PAXI2094');
+      addWarning('Unreachable statement in a statically unreachable branch or after a guaranteed control-flow transfer.', statement, 'PAXI2094');
     }
     if (fn.returnType && flow.canFallThrough) {
       add(`Function "${fn.name}" does not return a value on every control-flow path.`, fn, 'PAXI2093');

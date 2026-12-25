@@ -1427,6 +1427,136 @@ app IncompleteNestedReturns { page Home { text("x") } }`);
 });
 
 
+test('control-flow analysis resolves statically constant boolean branches', () => {
+  const literalTrue = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if true {
+    return 1
+  }
+}
+app ConstantTrueReturn { page Home { text("ok") } }`);
+  assert.equal(literalTrue.success, true, JSON.stringify(literalTrue.diagnostics));
+
+  const constantExpression = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if 1 < 2 {
+    return 1
+  } else {
+    return 2
+  }
+}
+app ConstantExpressionReturn { page Home { text("ok") } }`);
+  assert.equal(constantExpression.success, true, JSON.stringify(constantExpression.diagnostics));
+  assert.ok(constantExpression.diagnostics.some(item => item.code === 'PAXI2094' && item.severity === 'warning'));
+
+  const falseBranch = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  if false {
+    return 1
+  } else {
+    return 2
+  }
+}
+app ConstantFalseBranch { page Home { text("ok") } }`);
+  assert.equal(falseBranch.success, true, JSON.stringify(falseBranch.diagnostics));
+});
+
+test('while true loops prove non-fallthrough unless a reachable break exits the loop', () => {
+  const returns = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while true {
+    return 1
+  }
+}
+app ConstantTrueLoopReturn { page Home { text("ok") } }`);
+  assert.equal(returns.success, true, JSON.stringify(returns.diagnostics));
+
+  const nestedLoopBreak = compile(`import UI from "vundeka/ui"
+function choose(items: number[]): number {
+  while true {
+    for item in items {
+      break
+    }
+    return 1
+  }
+}
+app NestedLoopBreak { page Home { text("ok") } }`);
+  assert.equal(nestedLoopBreak.success, true, JSON.stringify(nestedLoopBreak.diagnostics));
+
+  const mayBreak = compile(`import UI from "vundeka/ui"
+function choose(flag: boolean): number {
+  while true {
+    if flag {
+      break
+    } else {
+      return 1
+    }
+  }
+}
+app ReachableWhileBreak { page Home { text("x") } }`);
+  assert.equal(mayBreak.success, false);
+  assert.ok(mayBreak.diagnostics.some(item => item.code === 'PAXI2093'));
+});
+
+test('nested loop breaks are consumed by the nearest loop and do not escape', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while true {
+    while true {
+      break
+    }
+    return 1
+  }
+}
+app NestedWhileBreak { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('function return inference ignores statically unreachable return expressions', () => {
+  const constantBranch = compile(`import UI from "vundeka/ui"
+function choose() {
+  if false {
+    return "unreachable"
+  } else {
+    return 1
+  }
+}
+function use(): number {
+  return choose()
+}
+app ConstantBranchInference { page Home { text("ok") } }`);
+  assert.equal(constantBranch.success, true, JSON.stringify(constantBranch.diagnostics));
+
+  const infiniteLoop = compile(`import UI from "vundeka/ui"
+function choose() {
+  while true {
+    return 1
+  }
+  return "unreachable"
+}
+function use(): number {
+  return choose()
+}
+app InfiniteLoopInference { page Home { text("ok") } }`);
+  assert.equal(infiniteLoop.success, true, JSON.stringify(infiniteLoop.diagnostics));
+});
+
+test('statically false while bodies are unreachable and do not affect return-path analysis', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while false {
+    return 1
+  }
+  return 2
+}
+app ConstantFalseLoop { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.diagnostics.some(item =>
+    item.code === 'PAXI2094' && item.severity === 'warning' &&
+    /statically unreachable/.test(item.message)
+  ));
+});
+
 test('typed functions require typed parameters and statically verifiable return expressions', () => {
   const untyped = compile([
     'import UI from "vundeka/ui"',
