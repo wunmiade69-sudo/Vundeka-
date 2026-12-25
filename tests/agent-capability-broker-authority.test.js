@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createAgentCapabilityBroker } from '../packages/agent/agent-capability-broker.js';
+import { createAgentHost, signPrincipalToken } from '../packages/agent/authority.js';
+import { createToolBindingRegistry } from '../packages/agent/bindings.js';
 
 const principal = { subjectId: 'user-1', tenantId: 'tenant-a' };
 const resource = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' };
@@ -159,4 +162,119 @@ test('only permits top-level read tools with no approval as the broker caller', 
   }]);
   await assert.rejects(broker.dispatch('catalog.read', {}, context), /capability_denied/);
   assert.equal(invoked, 0);
+});
+
+test('createAgentHost forwards its verified agent identity into the authority-aware broker', async () => {
+  const issuer = 'https://identity.example';
+  const audience = 'vundeka-agent-api';
+  const now = Date.parse('2026-12-25T06:00:00.000Z');
+  const pair = generateKeyPairSync('ed25519');
+  const kid = createHash('sha256')
+    .update(pair.publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('hex');
+  const trustedKeys = new Map([[kid, { issuer, publicKey: pair.publicKey }]]);
+  const token = signPrincipalToken({
+    iss: issuer,
+    sub: 'user-1',
+    tenant: 'tenant-a',
+    aud: audience,
+    iat: Math.floor(now / 1000) - 5,
+    exp: Math.floor(now / 1000) + 300,
+    jti: 'broker-authority-user-1',
+    scopes: ['agent:run:catalog-agent']
+  }, pair.privateKey);
+
+  const agentConfig = {
+    name: 'CatalogAgent',
+    model: 'catalogProfile',
+    memory: 'turn',
+    inputType: { kind: 'object', properties: { itemId: 'string' }, optionalProperties: [] },
+    outputType: { kind: 'object', properties: { answer: 'string' }, optionalProperties: [] },
+    tools: ['lookupCatalog'],
+    capabilities: ['catalog.read'],
+    limits: { maxSteps: 3, timeoutMs: 5000, maxOutputBytes: 8192 }
+  };
+  const toolConfig = {
+    name: 'lookupCatalog',
+    params: ['itemId'],
+    paramTypes: { itemId: 'string' },
+    returnType: { kind: 'object', properties: { itemId: 'string' }, optionalProperties: [] },
+    capability: 'catalog.read',
+    effect: 'read',
+    approval: 'none',
+    host: 'catalog.lookup'
+  };
+  const resourceScope = { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' };
+  const grantsForTool = {
+    hostGrants: [{
+      capability: 'catalog.read', tenantId: 'tenant-a',
+      resourceType: 'catalog', resourceId: 'catalog-1'
+    }],
+    principalGrants: [{
+      capability: 'catalog.read', tenantId: 'tenant-a', subjectId: 'user-1',
+      resourceType: 'catalog', resourceId: 'catalog-1'
+    }]
+  };
+  let agentLoads = 0;
+  let grantLoads = 0;
+  let hostCalls = 0;
+  const agentStore = {
+    async get(agentId, principalValue) {
+      agentLoads += 1;
+      assert.equal(agentId, 'catalog-agent');
+      assert.equal(principalValue.subjectId, 'user-1');
+      return { agent: agentConfig, tools: [toolConfig] };
+    }
+  };
+  const grantStore = {
+    async load() {
+      grantLoads += 1;
+      return grantsForTool;
+    }
+  };
+  const broker = createAgentCapabilityBroker({ agentStore, grantStore }, [{
+    name: 'catalog.read',
+    handler: async input => {
+      hostCalls += 1;
+      return { itemId: input.itemId };
+    }
+  }]);
+  const bindingRegistry = createToolBindingRegistry([{
+    binding: 'catalog.lookup',
+    handler: (input, context) => broker.dispatch('catalog.read', input, context)
+  }]);
+  const approvalStore = {
+    async createPending() { throw new Error('not used by read-only test'); },
+    async getPending() { return null; },
+    async approvePending() { return { status: 'conflict' }; },
+    async consumeApproved() { return null; }
+  };
+  const host = createAgentHost({
+    trustedKeys,
+    audience,
+    now: () => now,
+    agentStore,
+    grantStore,
+    approvalStore,
+    modelAdapterResolver: async () => ({
+      async next({ messages }) {
+        return messages.length === 0
+          ? { type: 'tool_call', toolName: 'lookupCatalog', arguments: { itemId: 'item-8' } }
+          : { type: 'final', output: { answer: 'found' } };
+      }
+    }),
+    resourceResolver: async () => resourceScope,
+    bindingRegistry
+  });
+
+  const result = await host.runTurn({
+    token,
+    agentId: 'catalog-agent',
+    input: { itemId: 'item-8' }
+  });
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(agentLoads, 2); // initial trusted load + broker re-load for the host call
+  assert.ok(grantLoads >= 3); // initial, tool preflight, and broker authorization
+  assert.equal(hostCalls, 1);
 });
