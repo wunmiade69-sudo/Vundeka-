@@ -1498,6 +1498,49 @@ app ReachableWhileBreak { page Home { text("x") } }`);
   assert.ok(mayBreak.diagnostics.some(item => item.code === 'PAXI2093'));
 });
 
+test('nested loop breaks are consumed by the nearest loop and do not escape', () => {
+  const result = compile(`import UI from "vundeka/ui"
+function choose(): number {
+  while true {
+    while true {
+      break
+    }
+    return 1
+  }
+}
+app NestedWhileBreak { page Home { text("ok") } }`);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('function return inference ignores statically unreachable return expressions', () => {
+  const constantBranch = compile(`import UI from "vundeka/ui"
+function choose() {
+  if false {
+    return "unreachable"
+  } else {
+    return 1
+  }
+}
+function use(): number {
+  return choose()
+}
+app ConstantBranchInference { page Home { text("ok") } }`);
+  assert.equal(constantBranch.success, true, JSON.stringify(constantBranch.diagnostics));
+
+  const infiniteLoop = compile(`import UI from "vundeka/ui"
+function choose() {
+  while true {
+    return 1
+  }
+  return "unreachable"
+}
+function use(): number {
+  return choose()
+}
+app InfiniteLoopInference { page Home { text("ok") } }`);
+  assert.equal(infiniteLoop.success, true, JSON.stringify(infiniteLoop.diagnostics));
+});
+
 test('statically false while bodies are unreachable and do not affect return-path analysis', () => {
   const result = compile(`import UI from "vundeka/ui"
 function choose(): number {
