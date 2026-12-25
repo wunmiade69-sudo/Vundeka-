@@ -91,9 +91,10 @@ test("Chromium compiles and runs the Vundeka browser IDE playground with a worki
     await sourceEditor.fill("const current = 7");
     assert.equal(await sourceEditor.inputValue(), "const current = 7");
 
-    await page.keyboard.press("Control+K");
+    await sourceEditor.focus();
+    await page.keyboard.press("q");
     await page.waitForFunction(() =>
-      window.__VUNDEKA_HMR_STATES__?.BrowserEditorDemo?.getState?.().lastKey === "k"
+      window.__VUNDEKA_HMR_STATES__?.BrowserEditorDemo?.getState?.().lastKey === "q"
     );
 
     await page.getByRole("button", { name: "Select all" }).click();
