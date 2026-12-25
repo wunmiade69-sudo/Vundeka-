@@ -190,6 +190,7 @@ export function createContainerToolHandler(options) {
       let child;
       let settled = false;
       let timer;
+      const brokerAbortController = new AbortController();
       let stdoutPending = Buffer.alloc(0);
       let stdoutBytes = 0;
       let stderr = Buffer.alloc(0);
@@ -205,6 +206,7 @@ export function createContainerToolHandler(options) {
       const fail = (error, terminate = true) => {
         if (settled) return;
         settled = true;
+        if (!brokerAbortController.signal.aborted) brokerAbortController.abort(error);
         cleanup();
         if (terminate && child && child.exitCode === null && child.signalCode === null) {
           void killNamedContainer(config.runtime, name, child);
@@ -250,7 +252,7 @@ export function createContainerToolHandler(options) {
             toolName: context.toolName,
             principal: context.principal,
             resource: context.resource,
-            signal: context.signal
+            signal: brokerAbortController.signal
           });
           const responseJson = serialize(result, config.maxBrokerInputBytes, 'Broker response');
           await sendBrokerResult(message.requestId, true, JSON.parse(responseJson));
@@ -332,6 +334,7 @@ export function createContainerToolHandler(options) {
         cleanup();
         if (code !== 0) {
           settled = true;
+          if (!brokerAbortController.signal.aborted) brokerAbortController.abort(new Error('Container exited before successful completion'));
           if (config.onDiagnostic) {
             try { config.onDiagnostic(stderr.toString('utf8').slice(0, 4096)); } catch {}
           }
@@ -344,6 +347,7 @@ export function createContainerToolHandler(options) {
           return;
         }
         settled = true;
+        if (!brokerAbortController.signal.aborted) brokerAbortController.abort(new Error('Container execution completed'));
         resolveResult(finalResult.result);
       });
       context.signal?.addEventListener('abort', abort, { once: true });
