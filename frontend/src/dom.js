@@ -280,7 +280,7 @@ function applyVirtualProps(element, props) {
       continue;
     }
     if (/^on[A-Z]/.test(name)) {
-      const eventType = name.slice(2).replace(/^[A-Z]/, letter => letter.toLowerCase());
+      const eventType = name.slice(2).toLowerCase();
       if (value !== null && value !== undefined) bindDOMEvent(element, eventType, value);
       continue;
     }
