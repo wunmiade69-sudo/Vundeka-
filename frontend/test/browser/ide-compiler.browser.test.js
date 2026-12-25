@@ -144,7 +144,9 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
     }, previewServer.url + "/examples/browser-playground/isolated-preview.html");
     const frame = page.locator("iframe[title='Isolated Vundeka preview']");
     assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
-    const origin = await frame.contentFrame().then(child => child.evaluate(() => location.origin));
+    const child = page.frame({ url: /isolated-preview\\.html/ });
+    assert.ok(child, "isolated preview frame should be available");
+    const origin = await child.evaluate(() => location.origin);
     assert.equal(origin, "null");
     const result = await page.evaluate(async () => {
       const { compileForBrowser } = await import("/packages/compiler/browser.js");
@@ -154,7 +156,7 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
       return window.__isolatedPreview.run(compiled);
     });
     assert.equal(result.ok, true);
-    assert.equal(await frame.contentFrame().then(child => child.locator("#vundeka-preview").textContent()), "isolated app");
+    assert.equal(await child.locator("#vundeka-preview").textContent(), "isolated app");
     await page.evaluate(() => window.__isolatedPreview.dispose());
   } finally {
     if (browser) await browser.close();
