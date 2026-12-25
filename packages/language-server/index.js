@@ -145,6 +145,57 @@ function dedupeLocations(items) {
   });
 }
 
+function importBindingAt(document, word) {
+  return namedImports(document).find(binding =>
+    binding.local === word || binding.imported === word
+  ) || null;
+}
+
+function resolveSymbolTarget(document, word, documents) {
+  const local = symbols(document).find(item => item.name === word);
+  if (local) return { document, symbol: local };
+
+  const binding = importBindingAt(document, word);
+  if (binding) {
+    const target = openImportTarget(document, binding.source, documents);
+    const symbol = target && symbols(target).find(item =>
+      item.name === binding.imported && item.exported
+    );
+    if (symbol) return { document: target, symbol };
+  }
+
+  const candidates = [...documents.values()].flatMap(item =>
+    symbols(item)
+      .filter(symbol => symbol.exported && symbol.name === word)
+      .map(symbol => ({ document: item, symbol }))
+  );
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+function referencesForSymbol(targetDocument, symbolName, documents) {
+  const result = occurrences(targetDocument, symbolName);
+  for (const document of documents.values()) {
+    if (document.uri === targetDocument.uri) continue;
+    for (const binding of namedImports(document)) {
+      const target = openImportTarget(document, binding.source, documents);
+      if (target?.uri !== targetDocument.uri || binding.imported !== symbolName) continue;
+      result.push({
+        uri: document.uri,
+        range: binding.importedRange
+      });
+      if (binding.local !== binding.imported) {
+        result.push(...occurrences(document, binding.local));
+      } else {
+        result.push(...occurrences(document, binding.local).filter(location =>
+          location.range.start.line !== binding.importedRange.start.line ||
+          location.range.start.character !== binding.importedRange.start.character
+        ));
+      }
+    }
+  }
+  return dedupeLocations(result);
+}
+
 function diagnostic(item) {
   const start = item.location?.start || { line: item.line || 1, column: item.column || 1 };
   const end = item.location?.end || { line: start.line, column: start.column + 1 };
