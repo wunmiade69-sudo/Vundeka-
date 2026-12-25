@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const DIGEST_IMAGE = /^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/;
 const LOCAL_IMAGE_ID = /^[a-f0-9]{64}$/;
@@ -135,6 +136,7 @@ export function createContainerToolHandler(options) {
   return async function runInContainer(input, context = {}) {
     const inputJson = serialize(input, config.maxInputBytes, 'Container tool input');
     const contextJson = serialize({
+      agentId: context.agentId,
       agentName: context.agentName,
       toolName: context.toolName,
       principal: context.principal,
@@ -248,11 +250,15 @@ export function createContainerToolHandler(options) {
         seenRequestIds.add(message.requestId);
         try {
           const result = await config.capabilityBroker.dispatch(message.capability, brokerInput, {
+            agentId: context.agentId,
             agentName: context.agentName,
             toolName: context.toolName,
             principal: context.principal,
             resource: context.resource,
-            signal: brokerAbortController.signal
+            signal: brokerAbortController.signal,
+            ...(context[AGENT_AUTHORITY_CONTEXT] === AGENT_AUTHORITY_CONTEXT
+              ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT }
+              : {})
           });
           const responseJson = serialize(result, config.maxBrokerInputBytes, 'Broker response');
           await sendBrokerResult(message.requestId, true, JSON.parse(responseJson));

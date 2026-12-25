@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { resolveToolBinding } from './bindings.js';
+import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const MAX_TYPE_DEPTH = 32;
 const MAX_ARRAY_ITEMS = 10000;
@@ -158,10 +159,10 @@ export async function runAgentTurn(options) {
   const trace = [];
   if (!isPlainDataRecord(options)) return finish('failed', 'invalid_request', trace);
   const {
-    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
+    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter, agentId,
     principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
     principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
-    authorizationResolver, signal, onEvent, approvalId, approvalResolver
+    authorizationResolver, signal, onEvent, approvalId, approvalResolver, authorityContext
   } = options;
   if (!isPlainDataRecord(suppliedAgent) || typeof suppliedAgent.name !== 'string' || typeof suppliedAgent.model !== 'string' ||
       !isPlainDataArray(suppliedAgent.tools) || !suppliedAgent.tools.every(name => typeof name === 'string' && name.length > 0) ||
@@ -183,6 +184,8 @@ export async function runAgentTurn(options) {
       typeof resourceResolver !== 'function' || !bindingRegistry ||
       (approvalResolver !== undefined && typeof approvalResolver !== 'function') ||
       (authorizationResolver !== undefined && typeof authorizationResolver !== 'function') ||
+      (agentId !== undefined && (typeof agentId !== 'string' || agentId.length === 0 || agentId.trim() !== agentId || agentId.length > 256)) ||
+      (authorityContext !== undefined && authorityContext !== AGENT_AUTHORITY_CONTEXT) ||
       (approvalId !== undefined && (typeof approvalId !== 'string' || approvalId.length > 128)) ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
     return finish('failed', 'invalid_request', trace);
@@ -396,11 +399,13 @@ export async function runAgentTurn(options) {
       if (!handler) return finish('denied', 'host_binding_not_registered', trace, { tool: tool.name });
       emit(onEvent, 'tool.started', { step, tool: tool.name });
       const rawResult = await abortable(handler(safeArgs, Object.freeze({
+        agentId,
         agentName: agent.name,
         toolName: tool.name,
         principal,
         resource: safeResource,
-        signal: controller.signal
+        signal: controller.signal,
+        ...(authorityContext === AGENT_AUTHORITY_CONTEXT ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT } : {})
       })), controller.signal);
       const normalizedResult = normalizeValue(rawResult, tool.returnType);
       if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });

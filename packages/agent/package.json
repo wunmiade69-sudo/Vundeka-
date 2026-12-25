@@ -1,6 +1,6 @@
 {
   "name": "@vundeka/agent",
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "type": "module",
   "private": true,
   "description": "Vundeka agent runtime, signed identity and capability authorization",
@@ -11,7 +11,8 @@
     "./approval-store-postgres": "./approval-store-postgres.js",
     "./process-runner": "./process-runner.js",
     "./container-runner": "./container-runner.js",
-    "./capability-broker": "./capability-broker.js"
+    "./capability-broker": "./capability-broker.js",
+    "./agent-capability-broker": "./agent-capability-broker.js"
   },
   "types": "./index.d.ts",
   "engines": {

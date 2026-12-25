@@ -109,6 +109,8 @@ export function runAgentTurn<T = unknown>(options: {
   agent: Record<string, any>;
   tools: readonly Record<string, any>[];
   input: unknown;
+  /** Trusted host-supplied agent ID; omitted only for direct low-level runtime use. */
+  agentId?: string;
   modelAdapter: AgentModelAdapter;
   principal: AgentPrincipal;
   hostGrants: readonly HostCapabilityGrant[];
@@ -193,6 +195,7 @@ export interface ProcessToolHandlerOptions {
 export function createProcessToolHandler(
   options: ProcessToolHandlerOptions
 ): (input: unknown, context?: {
+  agentId?: string;
   agentName?: string;
   toolName?: string;
   principal?: AgentPrincipal;
@@ -229,6 +232,7 @@ export interface ContainerToolHandlerOptions {
 export function createContainerToolHandler(
   options: ContainerToolHandlerOptions
 ): (input: unknown, context?: {
+  agentId?: string;
   agentName?: string;
   toolName?: string;
   principal?: AgentPrincipal;
@@ -237,6 +241,7 @@ export function createContainerToolHandler(
 }) => Promise<unknown>;
 
 export interface HostCapabilityRequest {
+  agentId?: string;
   agentName?: string;
   toolName?: string;
   principal?: AgentPrincipal;
@@ -257,6 +262,7 @@ export interface HostCapabilityBroker {
   has(name: string): boolean;
   list(): readonly string[];
   dispatch(name: string, input: unknown, context?: {
+    agentId?: string;
     agentName?: string;
     toolName?: string;
     principal?: AgentPrincipal;
@@ -267,5 +273,41 @@ export interface HostCapabilityBroker {
 /** Creates a trusted host-side broker. Authorization is checked on every dispatch. */
 export function createHostCapabilityBroker(
   entries: readonly HostCapabilityEntry[],
+  options?: { maxConcurrentCalls?: number }
+): HostCapabilityBroker;
+
+export interface AgentCapabilityBrokerEntry {
+  name: string;
+  /** Trusted host implementation for this read-only capability. */
+  handler(input: unknown, request: HostCapabilityRequest): unknown | Promise<unknown>;
+  /** Write capabilities and approval-requiring entries are rejected. */
+  effect?: 'read';
+  approval?: 'none';
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
+}
+export interface AgentCapabilityBrokerPorts {
+  agentStore: {
+    get(agentId: string, principal: AgentPrincipal): Promise<{
+      agent: AgentCapabilityDeclaration & { name: string };
+      tools: readonly ToolCapabilityDeclaration[];
+    } | null>;
+  };
+  grantStore: {
+    load(input: {
+      principal: AgentPrincipal;
+      agent: AgentCapabilityDeclaration;
+      tool?: ToolCapabilityDeclaration;
+      resource?: AgentResourceScope;
+    }): Promise<{
+      hostGrants: readonly HostCapabilityGrant[];
+      principalGrants: readonly PrincipalCapabilityGrant[];
+    }>;
+  };
+}
+/** Creates a read-only broker that reloads trusted agent declarations and exact-scope grants on every request. */
+export function createAgentCapabilityBroker(
+  ports: AgentCapabilityBrokerPorts,
+  entries: readonly AgentCapabilityBrokerEntry[],
   options?: { maxConcurrentCalls?: number }
 ): HostCapabilityBroker;

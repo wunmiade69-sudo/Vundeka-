@@ -1,4 +1,5 @@
 import { isPlainDataArray, isPlainDataRecord } from './policy.js';
+import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$/;
 const MAX_DEPTH = 32;
@@ -105,7 +106,7 @@ export function createHostCapabilityBroker(entries, options = {}) {
       try {
         safeInput = boundedJson(input, entry.maxInputBytes, 'Capability input').copy;
         const metadata = {};
-        for (const key of ['agentName', 'toolName', 'principal', 'resource']) {
+        for (const key of ['agentId', 'agentName', 'toolName', 'principal', 'resource']) {
           if (context[key] !== undefined) metadata[key] = context[key];
         }
         safeMetadata = boundedJson(metadata, 65536, 'Capability context').copy;
@@ -121,7 +122,10 @@ export function createHostCapabilityBroker(entries, options = {}) {
           ...safeMetadata,
           capability: name,
           input: safeInput,
-          signal
+          signal,
+          ...(context[AGENT_AUTHORITY_CONTEXT] === AGENT_AUTHORITY_CONTEXT
+            ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT }
+            : {})
         });
         let allowed = false;
         try {
