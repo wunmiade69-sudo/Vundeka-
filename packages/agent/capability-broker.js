@@ -23,9 +23,14 @@ function cloneJson(value, seen = new Set(), depth = 0) {
     throw new TypeError('Only plain, acyclic JSON records are accepted.');
   }
   seen.add(value);
-  const copy = Object.create(null);
+  const copy = {};
   for (const key of Object.keys(value)) {
-    copy[key] = cloneJson(Object.getOwnPropertyDescriptor(value, key).value, seen, depth + 1);
+    Object.defineProperty(copy, key, {
+      value: cloneJson(Object.getOwnPropertyDescriptor(value, key).value, seen, depth + 1),
+      enumerable: true,
+      configurable: false,
+      writable: false
+    });
   }
   seen.delete(value);
   return Object.freeze(copy);
