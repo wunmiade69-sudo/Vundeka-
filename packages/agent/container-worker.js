@@ -96,6 +96,8 @@ async function main() {
           rejectCall = reject;
         });
         pending.set(requestId, { resolve: resolveCall, reject: rejectCall, promise });
+        // Attach a rejection observer even when a tool forgets to await the call.
+        void promise.catch(() => {});
         try {
           writeEvent({ type: 'broker_call', requestId, capability: name, input });
         } catch {
