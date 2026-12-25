@@ -121,7 +121,7 @@ export function createContainerToolHandler(options) {
 
     const name = 'vundeka-agent-' + randomUUID();
     const args = [
-      'run', '--rm', '--pull=never', '--name', name,
+      'run', '--interactive', '--rm', '--pull=never', '--name', name,
       '--label', 'com.vundeka.agent-runner=true',
       '--network=none',
       '--ipc=private',
