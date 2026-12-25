@@ -56,10 +56,16 @@ test('kills the container when the host aborts', {
   await assert.rejects(pending, /host cancelled/);
 });
 
+test('rejects oversized requests before starting a container', async () => {
+  const bounded = handler({ maxInputBytes: 8 });
+  await assert.rejects(bounded({ query: 'too large for limit' }), /byte limit/);
+});
+
 test('rejects mutable tags, unsafe module paths and invalid resource limits', () => {
   assert.throws(() => handler({ image: 'node:22-alpine' }), /pinned/);
   assert.throws(() => createContainerToolHandler({
     image: configImage, modulePath: '/etc/passwd', exportName: 'inspectSandbox'
   }), /inside/);
   assert.throws(() => handler({ memoryMb: 32 }), /limits/);
+  assert.throws(() => handler({ modulePath: '/opt/vundeka/tools/../etc/passwd' }), /inside/);
 });
