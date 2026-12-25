@@ -1160,7 +1160,7 @@ export function analyze(program) {
       if (!(['heading', 'text', 'paragraph', 'button', 'badge', 'avatar', 'empty', 'link'].includes(node.name) && (isReference(node.args[0]) || isMember(node.args[0]) || isCall(node.args[0])))) add(`${node.name} requires a string as its first argument`, node, 'PAXI2019');
     }
     node.args.forEach((arg, index) => checkReferences(arg, node, ['heading', 'text', 'paragraph'].includes(node.name) && index === 0 || (node.name === 'stat' && index > 0), `${node.name} arguments`, locals, localTypes));
-    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((node.name === 'input' && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals, localTypes));
+    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((['input', 'textarea'].includes(node.name) && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals, localTypes));
     if (node.name === 'heading') {
       const level = node.named.level ?? node.args[1] ?? 2;
       if (!Number.isInteger(level) || level < 1 || level > 6) add('heading level must be an integer from 1 to 6', node, 'PAXI2009');
