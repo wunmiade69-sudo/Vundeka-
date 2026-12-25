@@ -312,6 +312,20 @@ export async function runAgentTurn(options) {
           return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
         }
       }
+      const preflightDecision = authorizeToolCall({
+        agent,
+        tool,
+        principal,
+        resource: safeResource,
+        hostGrants: currentHostGrants,
+        principalGrants: currentPrincipalGrants,
+        argumentsDigest
+      });
+      if (!preflightDecision.allowed && !preflightDecision.requiresApproval) {
+        trace.push(Object.freeze({ type: 'denied', step, tool: tool.name, reason: preflightDecision.reason }));
+        emit(onEvent, 'tool.denied', { step, tool: tool.name, reason: preflightDecision.reason });
+        return finish('denied', preflightDecision.reason, trace, { tool: tool.name });
+      }
       let approvedAction = null;
       if (approvalId !== undefined) {
         if (typeof approvalResolver !== 'function') return finish('denied', 'approval_verifier_unavailable', trace, { tool: tool.name });
