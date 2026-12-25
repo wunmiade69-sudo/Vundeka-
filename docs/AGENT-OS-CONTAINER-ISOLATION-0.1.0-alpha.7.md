@@ -5,7 +5,7 @@ This milestone adds `createContainerToolHandler()`. It executes a tool module ba
 ## Security controls applied to every execution
 
 - Image must be addressed by a registry `@sha256:` digest or a full local image ID. The runner uses `--pull=never`; mutable tags are rejected.
-- `--network=none`: no external network interface or egress from the tool container. Private PID, IPC, UTS and cgroup namespaces are set explicitly.
+- `--network=none`: no external network interface or egress from the tool container. Docker's private PID, IPC and UTS namespaces are used; a private cgroup namespace is explicitly requested.
 - `--read-only`: immutable container root filesystem. The only writable path is a bounded tmpfs at `/tmp`, mounted with `nosuid,nodev,noexec`.
 - Runs as UID/GID `65532:65532`; drops all Linux capabilities and sets `no-new-privileges`.
 - Enforces Docker cgroup limits for memory, swap (disabled by setting equal to memory), CPU quota, and process count.
