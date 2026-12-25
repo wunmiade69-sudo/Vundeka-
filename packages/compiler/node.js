@@ -20,7 +20,11 @@ const CURATED_MODULES = new Map([
   ['@vundeka/auth', { runtimePath: 'auth/index.js', exports: { createMemorySessionStore: [0, 1, 'sessionStore'], createAuthClient: [1, 2, 'authClient'] } }],
   ['@vundeka/data', { runtimePath: 'data/index.js', exports: { createDataClient: [1, 1, 'dataClient'] } }],
   ['@vundeka/supabase', { runtimePath: 'supabase/index.js', exports: { createSupabaseAdapter: [1, 1, 'dataAdapter'], createSupabaseAuthProvider: [1, 1, 'authProvider'] } }],
-  ['@vundeka/config', { runtimePath: 'config/index.js', exports: { getPublicConfig: [0, 0, 'publicConfig'], getPublicEnv: [1, 1], hasPublicEnv: [1, 1], getAuthProvider: [0, 0, 'authProvider'], getDataAdapter: [0, 0, 'dataAdapter'] } }]
+  ['@vundeka/config', { runtimePath: 'config/index.js', exports: { getPublicConfig: [0, 0, 'publicConfig'], getPublicEnv: [1, 1], hasPublicEnv: [1, 1], getAuthProvider: [0, 0, 'authProvider'], getDataAdapter: [0, 0, 'dataAdapter'] } }],
+  ['@vundeka/browser', { runtimePath: 'browser/index.js', exports: {
+    copyText: [1, 1], readText: [0, 0], focusElement: [1, 1],
+    setSelectionRange: [3, 4], replaceSelection: [2, 2], delay: [1, 1]
+  } }]
 ]);
 const STD_MIN_ARGS = {
   string: { isBlank: 1, capitalize: 1, truncate: 2, slugify: 1, kebabCase: 1, camelCase: 1, padStart: 2, padEnd: 2 },
