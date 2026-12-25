@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { compileForBrowser } from "../packages/compiler/browser.js";
+
+const editorSource = `import UI from "vundeka/ui"
+import { copyText, setSelectionRange, replaceSelection } from "@vundeka/browser"
+app BrowserEditor {
+  state source = "const answer = 42"
+  state lastKey = ""
+  state copied = false
+  state error = ""
+  page Editor {
+    textarea(value: source, rows: 18, cols: 80, ariaLabel: "Vundeka source editor", spellcheck: false) {
+      onInput { update(source) }
+      onKeyDown { captureKey(lastKey) }
+      onPaste { preventDefault() }
+    }
+    button("Copy") {
+      onClick { invoke(copied, copyText(source), error) }
+    }
+  }
+}`;
+
+test("browser compiler emits a textarea with editor keyboard and text-selection events", () => {
+  const result = compileForBrowser(editorSource);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /UI\.textarea\(/);
+  assert.match(result.code, /oninput:/);
+  assert.match(result.code, /onkeydown:/);
+  assert.match(result.code, /onpaste:/);
+  assert.match(result.code, /event\?\.key/);
+  assert.match(result.code, /event\?\.preventDefault/);
+});
+
+test("browser compiler links only the curated browser host API", () => {
+  const result = compileForBrowser(editorSource);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /import \{ copyText as copyText/);
+  assert.match(result.code, /packages\/browser\/index\.js/);
+  assert.match(result.code, /setSelectionRange as setSelectionRange/);
+});
+
+test("browser compiler rejects arbitrary and local module imports with a diagnostic", () => {
+  const result = compileForBrowser(`import { something } from "some-browser-library"
+app Unsafe { page Home { text("No arbitrary imports") } }`);
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.ok(result.diagnostics.some(item => item.code === "PAXI3020"));
+});
+
+test("browser compiler rejects unapproved @vundeka/browser exports", () => {
+  const result = compileForBrowser(`import { evalCode } from "@vundeka/browser"
+app Unsafe { page Home { text("No arbitrary execution") } }`);
+  assert.equal(result.success, false);
+  assert.equal(result.code, null);
+  assert.ok(result.diagnostics.some(item => item.code === "PAXI3020"));
+});
+
+test("browser compiler validates the preview mount selector", () => {
+  const result = compileForBrowser(`import UI from "vundeka/ui"
+app Mount { page Home { text("Preview") } }`, { mountSelector: "body *" });
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.length > 0);
+});
