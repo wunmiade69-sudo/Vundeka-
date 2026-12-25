@@ -518,7 +518,107 @@ export function analyze(program) {
     return null;
   };
 
+  const identityNarrowing = scope => ({
+    consequent: new Map(scope),
+    alternate: new Map(scope)
+  });
+  const impossibleNarrowing = scope => new Map(
+    [...scope.keys()].map(name => [name, 'never'])
+  );
+  const joinNarrowedScopes = (left, right, base) => {
+    const joined = new Map(base);
+    const names = new Set([...base.keys(), ...left.keys(), ...right.keys()]);
+    for (const name of names) {
+      const hasLeft = left.has(name);
+      const hasRight = right.has(name);
+      const hasBase = base.has(name);
+      // If a fact is present on only one path and the base scope did not carry
+      // an explicit type, retain the original resolver fallback rather than
+      // treating the missing path as though it had the narrowed type.
+      if ((!hasLeft || !hasRight) && !hasBase) {
+        joined.delete(name);
+        continue;
+      }
+      const original = base.get(name) ?? null;
+      const a = hasLeft ? left.get(name) : original;
+      const b = hasRight ? right.get(name) : original;
+      if (a === 'never' && b === 'never') joined.set(name, 'never');
+      else if (a === 'never') joined.set(name, b ?? original);
+      else if (b === 'never') joined.set(name, a ?? original);
+      else if (a && b) {
+        const union = unionType([a, b]);
+        if (union) joined.set(name, union);
+        else if (hasBase) joined.set(name, original);
+        else joined.delete(name);
+      } else if (hasBase) {
+        joined.set(name, original);
+      } else {
+        joined.delete(name);
+      }
+    }
+    return joined;
+  };
+
   const narrowBranchesForCondition = (condition, localTypes = new Map()) => {
+    const knownCondition = evaluateStaticBoolean(condition);
+    if (knownCondition === true) {
+      return { consequent: new Map(localTypes), alternate: impossibleNarrowing(localTypes) };
+    }
+    if (knownCondition === false) {
+      return { consequent: impossibleNarrowing(localTypes), alternate: new Map(localTypes) };
+    }
+
+    if (isUnary(condition) && condition.operator === '!') {
+      const inner = narrowBranchesForCondition(condition.argument, localTypes);
+      return inner
+        ? { consequent: inner.alternate, alternate: inner.consequent }
+        : null;
+    }
+
+    if (isBinary(condition) && ['&&', '||'].includes(condition.operator)) {
+      const left = narrowBranchesForCondition(condition.left, localTypes) || identityNarrowing(localTypes);
+      const leftStatic = evaluateStaticBoolean(condition.left);
+      const rightOnLeftTrue = narrowBranchesForCondition(condition.right, left.consequent) ||
+        identityNarrowing(left.consequent);
+      const rightOnLeftFalse = narrowBranchesForCondition(condition.right, left.alternate) ||
+        identityNarrowing(left.alternate);
+      const rightStatic = evaluateStaticBoolean(condition.right);
+
+      if (condition.operator === '&&') {
+        let consequent = rightOnLeftTrue.consequent;
+        let alternate = joinNarrowedScopes(
+          left.alternate,
+          rightOnLeftTrue.alternate,
+          localTypes
+        );
+        if (leftStatic === false || rightStatic === false) {
+          consequent = impossibleNarrowing(localTypes);
+        }
+        if (leftStatic === true) alternate = rightOnLeftTrue.alternate;
+        if (leftStatic === false) alternate = left.alternate;
+        return { consequent, alternate };
+      }
+
+      let consequent = joinNarrowedScopes(
+        left.consequent,
+        rightOnLeftFalse.consequent,
+        localTypes
+      );
+      let alternate = rightOnLeftFalse.alternate;
+      if (leftStatic === true) {
+        consequent = left.consequent;
+        alternate = impossibleNarrowing(localTypes);
+      } else if (leftStatic === false) {
+        consequent = rightOnLeftFalse.consequent;
+        alternate = rightOnLeftFalse.alternate;
+      } else if (rightStatic === true) {
+        // If the right operand is true, the expression is true whether the
+        // left path was already true or reached the right operand.
+        alternate = impossibleNarrowing(localTypes);
+      }
+      return { consequent, alternate };
+    }
+
     const consequent = new Map(localTypes);
     const alternate = new Map(localTypes);
     if (condition?.type === 'TypeGuardExpression') {

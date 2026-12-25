@@ -1638,6 +1638,109 @@ test('static typing rejects boolean operators and comparisons with invalid opera
   assert.ok(comparison.diagnostics.some(item => /statically known boolean type/.test(item.message)));
 });
 
+test('compound && conditions narrow all facts on the true path and join false paths conservatively', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null, other: string | null): string {',
+    '  if value != null && other != null {',
+    '    return acceptText(value)',
+    '  } else {',
+    '    return "empty"',
+    '  }',
+    '}',
+    'app CompoundAndNarrowing { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+
+  const unsafeJoin = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null, other: string | null): string {',
+    '  if value == null && other != null {',
+    '    return "empty"',
+    '  } else {',
+    '    return acceptText(value)',
+    '  }',
+    '}',
+    'app CompoundAndUnsafeJoin { page Home { text("x") } }'
+  ].join('\n'));
+  assert.equal(unsafeJoin.success, false);
+  assert.ok(unsafeJoin.diagnostics.some(item => /expects string, received/.test(item.message)));
+});
+
+test('compound || conditions narrow the false path by combining both negated predicates', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null, other: string | null): string {',
+    '  if value == null || other == null {',
+    '    return "empty"',
+    '  } else {',
+    '    return acceptText(value)',
+    '  }',
+    '}',
+    'app CompoundOrNarrowing { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+});
+
+test('negated nullable predicates swap the narrowed branches without leaking facts', () => {
+  const valid = compile([
+    'import UI from "vundeka/ui"',
+    'function acceptText(value: string): string { return value }',
+    'function describe(value: string | null): string {',
+    '  if !(value == null) {',
+    '    return acceptText(value)',
+    '  } else {',
+    '    return "empty"',
+    '  }',
+    '}',
+    'app NegatedNarrowing { page Home { text("ok") } }'
+  ].join('\n'));
+  assert.equal(valid.success, true, JSON.stringify(valid.diagnostics));
+});
+
+test('application UI branches support compound nullable narrowing', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'component TextValue(value: string) { text(value) }',
+    'app CompoundUiNarrowing {',
+    '  state selected: string | null = null',
+    '  state backup: string | null = null',
+    '  page Home {',
+    '    if selected == null || backup == null {',
+    '      text("empty")',
+    '    } else {',
+    '      TextValue(selected)',
+    '      TextValue(backup)',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+});
+
+test('compound condition joins do not narrow a value that is only refined on one alternative path', () => {
+  const result = compile([
+    'import UI from "vundeka/ui"',
+    'component TextValue(value: string) { text(value) }',
+    'app CompoundOrUnsafeJoin {',
+    '  state selected: string | null = null',
+    '  state backup: string | null = null',
+    '  page Home {',
+    '    if selected == null || backup == null {',
+    '      TextValue(selected)',
+    '    } else {',
+    '      text("both present")',
+    '    }',
+    '  }',
+    '}'
+  ].join('\n'));
+  assert.equal(result.success, false);
+  assert.ok(result.diagnostics.some(item => /expects string, received/.test(item.message)));
+});
+
 test('object return inference fails closed when any property has an unknown type', () => {
   const result = compile([
     'import UI from "vundeka/ui"',
