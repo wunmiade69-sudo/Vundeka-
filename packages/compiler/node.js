@@ -606,15 +606,6 @@ export async function compileProject(entryFile, options = {}) {
       }
       const content = override === undefined ? await readFile(file, 'utf8') : override;
       const sourceBytes = Buffer.byteLength(content, 'utf8');
-      if (!countedSourceFiles.has(file) &&
-          projectSourceBytes + sourceBytes > resourceLimits.maxProjectSourceBytes) {
-        throw createProjectResourceLimitError(
-          'maxProjectSourceBytes',
-          resourceLimits.maxProjectSourceBytes,
-          projectSourceBytes + sourceBytes,
-          relativeFile
-        );
-      }
       const actualBytes = sourceBytes;
       if (actualBytes > resourceLimits.maxSourceBytes) {
         throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, actualBytes, relativeFile);
