@@ -148,7 +148,7 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
     assert.equal(origin, "null");
     const result = await page.evaluate(async () => {
       const { compileForBrowser } = await import("/packages/compiler/browser.js");
-      const source = 'import UI from "vundeka/ui"\\napp IsolatedPreview { page Home { text("isolated app") } }';
+      const source = 'import UI from "vundeka/ui"\napp IsolatedPreview { page Home { text("isolated app") } }';
       const compiled = compileForBrowser(source, { mountSelector: "#vundeka-preview" });
       if (!compiled.success) throw new Error(JSON.stringify(compiled.diagnostics));
       return window.__isolatedPreview.run(compiled);
