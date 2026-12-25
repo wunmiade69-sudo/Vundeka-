@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const KEYWORDS = ['app','page','component','function','async','await','const','let','if','else','for','in','while','break','continue','return','state','import','export','tool','agent'];
 
 const BUILTINS = ['text','heading','button','card','column','row','grid','input','form','each','set','increment','decrement','formatCurrency','slugify','clamp'];
-const DECLARATION = /^\\s*(?:export\\s+)?(?:(?:async)\\s+)?(function|component|const|tool|agent|app|page|state)\\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const DECLARATION = /^\s*(?:export\s+)?(?:(?:async)\s+)?(function|component|const|tool|agent|app|page|state)\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const isWordCharacter = value => typeof value === 'string' && /[A-Za-z0-9_]/.test(value);
 
 function symbols(document) {
