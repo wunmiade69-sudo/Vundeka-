@@ -258,6 +258,328 @@ function referencesForSymbol(targetDocument, symbolName, documents) {
   return dedupeLocations(result);
 }
 
+function astTopLevelDeclarations(ast) {
+  return [
+    ...(ast?.components || []),
+    ...(ast?.functions || []),
+    ...(ast?.constants || []),
+    ...(ast?.tools || []),
+    ...(ast?.agents || [])
+  ];
+}
+
+function collectLocalBindings(ast) {
+  const names = [];
+  const visitStatements = statements => {
+    for (const statement of statements || []) {
+      if (statement.type === 'VariableDeclaration') names.push(statement.name);
+      else if (statement.type === 'ForEachStatement') {
+        names.push(statement.name);
+        visitStatements(statement.body);
+      } else if (statement.type === 'WhileStatement') visitStatements(statement.body);
+      else if (statement.type === 'IfStatement') {
+        visitStatements(statement.consequent);
+        visitStatements(statement.alternate);
+      }
+    }
+  };
+  const visitUi = nodes => {
+    for (const node of nodes || []) {
+      if (node.type === 'Each') names.push(node.itemName);
+      if (node.children) visitUi(node.children);
+      if (node.consequent) visitUi(node.consequent);
+      if (node.alternate) visitUi(node.alternate);
+    }
+  };
+
+  for (const component of ast?.components || []) {
+    names.push(...(component.params || []));
+    visitUi(component.children);
+  }
+  for (const fn of ast?.functions || []) {
+    names.push(...(fn.params || []));
+    visitStatements(fn.body);
+  }
+  for (const tool of ast?.tools || []) names.push(...(tool.params || []));
+  for (const state of ast?.app?.states || []) names.push(state.name);
+  for (const page of ast?.app?.pages || []) visitUi(page.children);
+  return names;
+}
+
+function hasLocalNameConflict(document, name, allowedImport = null) {
+  const ast = parseDocument(document);
+  if (!ast) return true;
+  if (astTopLevelDeclarations(ast).some(item => item.name === name)) return true;
+  if (collectLocalBindings(ast).includes(name)) return true;
+  const importMatches = namedImports(document).filter(binding =>
+    binding.local === name && binding !== allowedImport
+  );
+  return importMatches.length > 0;
+}
+
+function tokenRange(token, source) {
+  return {
+    start: offsetPosition(source, token.startOffset),
+    end: offsetPosition(source, token.endOffset)
+  };
+}
+
+function renameTargetAt(document, position, documents) {
+  const token = identifierTokenAt(document, position);
+  if (!token) return null;
+  const name = token.value;
+
+  const aliases = namedImports(document).filter(binding =>
+    binding.local === name && binding.local !== binding.imported &&
+    openImportTarget(document, binding.source, documents)
+  );
+  if (aliases.length > 1) return null;
+  if (aliases.length === 1) {
+    const binding = aliases[0];
+    const module = openImportTarget(document, binding.source, documents);
+    const exported = module && symbols(module).find(item =>
+      item.name === binding.imported && item.exported
+    );
+    if (!exported || ![5, 12].includes(exported.kind) ||
+        hasLocalNameConflict(document, name, binding)) return null;
+    return { kind: 'alias', document, binding, module, exported, token };
+  }
+
+  const target = resolveSymbolTarget(document, name, documents);
+  if (!target || ![5, 12].includes(target.symbol.kind)) return null;
+  const ast = parseDocument(target.document);
+  if (!ast) return null;
+  const declarations = astTopLevelDeclarations(ast).filter(item => item.name === name);
+  if (declarations.length !== 1 ||
+      hasLocalNameConflict(target.document, name)) return null;
+
+  for (const importer of documents.values()) {
+    if (importer.uri === target.document.uri) continue;
+    const bindings = namedImports(importer).filter(binding => {
+      const module = openImportTarget(importer, binding.source, documents);
+      return module?.uri === target.document.uri && binding.imported === name;
+    });
+    for (const binding of bindings) {
+      if (binding.local === binding.imported && hasLocalNameConflict(importer, name, binding)) {
+        return null;
+      }
+    }
+  }
+  return { kind: 'export', document: target.document, symbol: target.symbol, token };
+}
+
+function canUseNewName(newName) {
+  return typeof newName === 'string' &&
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(newName) &&
+    !KEYWORDS.includes(newName) &&
+    !BUILTINS.includes(newName);
+}
+
+function addTextEdit(changes, uri, range, newText) {
+  if (!changes[uri]) changes[uri] = [];
+  changes[uri].push({ range, newText });
+}
+
+function uniqueTextEdits(changes) {
+  for (const [uri, edits] of Object.entries(changes)) {
+    const seen = new Set();
+    changes[uri] = edits.filter(edit => {
+      const key = edit.range.start.line + ':' + edit.range.start.character + ':' +
+        edit.range.end.line + ':' + edit.range.end.character;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a, b) =>
+      b.range.start.line - a.range.start.line ||
+      b.range.start.character - a.range.start.character
+    );
+    if (changes[uri].length === 0) delete changes[uri];
+  }
+  return changes;
+}
+
+function buildRenameEdits(target, newName, documents) {
+  if (!canUseNewName(newName)) return null;
+  const oldName = target.kind === 'alias' ? target.binding.local : target.symbol.name;
+  if (oldName === newName) return { changes: {} };
+  const changes = {};
+
+  if (target.kind === 'alias') {
+    const document = target.document;
+    const ast = parseDocument(document);
+    if (!ast || hasLocalNameConflict(document, newName) ||
+        namedImports(document).some(binding => binding !== target.binding && binding.local === newName)) {
+      return null;
+    }
+    for (const location of identifierLocations(document, oldName)) {
+      addTextEdit(changes, location.uri, location.range, newName);
+    }
+    return { changes: uniqueTextEdits(changes) };
+  }
+
+  const declarationAst = parseDocument(target.document);
+  if (!declarationAst || astTopLevelDeclarations(declarationAst).some(item => item.name === newName) ||
+      collectLocalBindings(declarationAst).includes(newName)) return null;
+
+  for (const location of identifierLocations(target.document, oldName)) {
+    addTextEdit(changes, location.uri, location.range, newName);
+  }
+
+  for (const importer of documents.values()) {
+    if (importer.uri === target.document.uri) continue;
+    const bindings = namedImports(importer).filter(binding =>
+      binding.imported === oldName &&
+      openImportTarget(importer, binding.source, documents)?.uri === target.document.uri
+    );
+    for (const binding of bindings) {
+      if (binding.local === binding.imported) {
+        if (hasLocalNameConflict(importer, newName, binding) ||
+            namedImports(importer).some(other => other !== binding && other.local === newName)) {
+          return null;
+        }
+        for (const location of identifierLocations(importer, oldName)) {
+          addTextEdit(changes, location.uri, location.range, newName);
+        }
+      } else {
+        // Preserve the importer's local alias and its call sites.
+        addTextEdit(changes, importer.uri, binding.importedRange, newName);
+      }
+    }
+  }
+  return { changes: uniqueTextEdits(changes) };
+}
+
+function formatType(type, depth = 0) {
+  if (depth > 16 || type === null || type === undefined) return 'unknown';
+  if (typeof type === 'string') return type;
+  if (type.kind === 'array') return formatType(type.elementType, depth + 1) + '[]';
+  if (type.kind === 'union') return (type.types || []).map(item => formatType(item, depth + 1)).join(' | ');
+  if (type.kind === 'object') {
+    const optional = new Set(type.optionalProperties || []);
+    return '{ ' + Object.entries(type.properties || {}).map(([key, value]) =>
+      key + (optional.has(key) ? '?' : '') + ': ' + formatType(value, depth + 1)
+    ).join('; ') + ' }';
+  }
+  return 'unknown';
+}
+
+function inferLiteralType(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return 'string';
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'boolean') return 'boolean';
+  return 'unknown';
+}
+
+function signatureForDeclaration(document, name) {
+  const ast = parseDocument(document);
+  if (!ast) return null;
+  for (const component of ast.components || []) {
+    if (component.name === name) {
+      const params = (component.params || []).map(param =>
+        param + ': ' + formatType(component.paramTypes?.[param])
+      );
+      return 'component ' + name + '(' + params.join(', ') + ')';
+    }
+  }
+  for (const fn of ast.functions || []) {
+    if (fn.name === name) {
+      const params = (fn.params || []).map(param =>
+        param + ': ' + formatType(fn.paramTypes?.[param])
+      );
+      return (fn.async ? 'async ' : '') + 'function ' + name + '(' + params.join(', ') +
+        '): ' + formatType(fn.returnType || inferFunctionLiteralReturn(fn));
+    }
+  }
+  for (const constant of ast.constants || []) {
+    if (constant.name === name) return 'const ' + name + ': ' + inferLiteralType(constant.value);
+  }
+  for (const tool of ast.tools || []) {
+    if (tool.name === name) {
+      const params = (tool.params || []).map(param =>
+        param + ': ' + formatType(tool.paramTypes?.[param])
+      );
+      return 'tool ' + name + '(' + params.join(', ') + '): ' + formatType(tool.returnType);
+    }
+  }
+  for (const agent of ast.agents || []) {
+    if (agent.name === name) {
+      return 'agent ' + name + ' { input: ' + formatType(agent.inputType) +
+        '; output: ' + formatType(agent.outputType) + ' }';
+    }
+  }
+  for (const state of ast.app?.states || []) {
+    if (state.name === name) return 'state ' + name + ': ' +
+      formatType(state.annotation || inferLiteralType(state.initial));
+  }
+  return null;
+}
+
+function collectReturnExpressions(statements, result = []) {
+  for (const statement of statements || []) {
+    if (statement.type === 'ReturnStatement') result.push(statement.value);
+    else if (statement.type === 'IfStatement') {
+      collectReturnExpressions(statement.consequent, result);
+      collectReturnExpressions(statement.alternate, result);
+    } else if (statement.type === 'WhileStatement' || statement.type === 'ForEachStatement') {
+      collectReturnExpressions(statement.body, result);
+    }
+  }
+  return result;
+}
+
+function inferFunctionLiteralReturn(fn) {
+  const types = [...new Set(collectReturnExpressions(fn.body).map(inferLiteralType))];
+  return types.length === 1 ? types[0] : 'unknown';
+}
+
+function collectStatementNodes(statements, result = []) {
+  for (const statement of statements || []) {
+    result.push(statement);
+    if (statement.type === 'IfStatement') {
+      collectStatementNodes(statement.consequent, result);
+      collectStatementNodes(statement.alternate, result);
+    } else if (statement.type === 'WhileStatement' || statement.type === 'ForEachStatement') {
+      collectStatementNodes(statement.body, result);
+    }
+  }
+  return result;
+}
+
+function localTypeHover(document, word, position) {
+  const ast = parseDocument(document);
+  if (!ast) return null;
+  const line = (position?.line || 0) + 1;
+  for (const fn of ast.functions || []) {
+    const body = collectStatementNodes(fn.body);
+    const maxLine = Math.max(fn.line || 1, ...body.map(item => item.line || fn.line || 1));
+    if (line < fn.line || line > maxLine) continue;
+    if ((fn.params || []).includes(word)) {
+      return 'parameter ' + word + ': ' + formatType(fn.paramTypes?.[word]);
+    }
+    const local = body.find(item => item.type === 'VariableDeclaration' && item.name === word && line >= item.line);
+    if (local) return 'local ' + word + ': ' + formatType(local.annotation || inferLiteralType(local.value));
+  }
+  for (const component of ast.components || []) {
+    const uiNodes = [];
+    const visit = nodes => {
+      for (const node of nodes || []) {
+        uiNodes.push(node);
+        if (node.children) visit(node.children);
+        if (node.consequent) visit(node.consequent);
+        if (node.alternate) visit(node.alternate);
+      }
+    };
+    visit(component.children);
+    const maxLine = Math.max(component.line || 1, ...uiNodes.map(item => item.line || component.line || 1));
+    if (line < component.line || line > maxLine) continue;
+    if ((component.params || []).includes(word)) {
+      return 'component parameter ' + word + ': ' + formatType(component.paramTypes?.[word]);
+    }
+  }
+  return null;
+}
+
 function diagnostic(item) {
   const start = item.location?.start || { line: item.line || 1, column: item.column || 1 };
   const end = item.location?.end || { line: start.line, column: start.column + 1 };
