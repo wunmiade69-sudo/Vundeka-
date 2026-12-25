@@ -144,7 +144,7 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
     }, previewServer.url + "/examples/browser-playground/isolated-preview.html");
     const frame = page.locator("iframe[title='Isolated Vundeka preview']");
     assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
-    const child = page.frame({ url: /isolated-preview\\.html/ });
+    const child = page.frame({ url: /isolated-preview\.html/ });
     assert.ok(child, "isolated preview frame should be available");
     const origin = await child.evaluate(() => location.origin);
     assert.equal(origin, "null");
