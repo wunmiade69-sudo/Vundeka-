@@ -306,10 +306,10 @@ function collectLocalBindings(ast) {
   return names;
 }
 
-function hasLocalNameConflict(document, name, allowedImport = null) {
+function hasLocalNameConflict(document, name, allowedImport = null, allowExistingTopLevel = false) {
   const ast = parseDocument(document);
   if (!ast) return true;
-  if (astTopLevelDeclarations(ast).some(item => item.name === name)) return true;
+  if (!allowExistingTopLevel && astTopLevelDeclarations(ast).some(item => item.name === name)) return true;
   if (collectLocalBindings(ast).includes(name)) return true;
   const importMatches = namedImports(document).filter(binding =>
     binding.local === name && binding !== allowedImport
@@ -351,7 +351,7 @@ function renameTargetAt(document, position, documents) {
   if (!ast) return null;
   const declarations = astTopLevelDeclarations(ast).filter(item => item.name === name);
   if (declarations.length !== 1 ||
-      hasLocalNameConflict(target.document, name)) return null;
+      hasLocalNameConflict(target.document, name, null, true)) return null;
 
   for (const importer of documents.values()) {
     if (importer.uri === target.document.uri) continue;
@@ -488,7 +488,7 @@ function signatureForDeclaration(document, name) {
         param + ': ' + formatType(fn.paramTypes?.[param])
       );
       return (fn.async ? 'async ' : '') + 'function ' + name + '(' + params.join(', ') +
-        '): ' + formatType(fn.returnType || inferFunctionLiteralReturn(fn));
+        '): ' + formatType(fn.returnType);
     }
   }
   for (const constant of ast.constants || []) {
