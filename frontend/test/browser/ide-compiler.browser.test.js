@@ -31,7 +31,8 @@ async function startRepositoryServer() {
       response.writeHead(200, {
         "content-type": mimeTypes[extname(filePath)] ?? "application/octet-stream",
         "cache-control": "no-store",
-        "x-content-type-options": "nosniff"
+        "x-content-type-options": "nosniff",
+        "access-control-allow-origin": "*"
       });
       response.end(body);
     } catch {
@@ -117,5 +118,36 @@ test("Chromium compiles and runs the Vundeka browser IDE playground with a worki
   } finally {
     if (browser) await browser.close();
     await server.close();
+  }
+});
+
+
+test("isolated preview runs compiled code in a separate-origin opaque sandbox", async () => {
+  const ideServer = await startRepositoryServer();
+  const previewServer = await startRepositoryServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    await page.goto(ideServer.url + "/examples/browser-playground/index.html");
+    await page.evaluate(async previewUrl => {
+      const { createIsolatedPreviewFrame } = await import("/packages/browser/index.js");
+      const instance = createIsolatedPreviewFrame({ previewUrl, container: document.body, timeoutMs: 10000 });
+      window.__isolatedPreview = instance;
+      await instance.ready;
+    }, previewServer.url + "/examples/browser-playground/isolated-preview.html");
+    const frame = page.locator("iframe[title='Isolated Vundeka preview']");
+    assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
+    const origin = await frame.contentFrame().then(child => child.evaluate(() => location.origin));
+    assert.equal(origin, "null");
+    const result = await page.evaluate(async () => window.__isolatedPreview.run(
+      'document.querySelector("#vundeka-preview").textContent = location.origin; export {};'
+    ));
+    assert.equal(result.ok, true);
+    assert.equal(await frame.contentFrame().then(child => child.locator("#vundeka-preview").textContent()), "null");
+    await page.evaluate(() => window.__isolatedPreview.dispose());
+  } finally {
+    if (browser) await browser.close();
+    await Promise.all([ideServer.close(), previewServer.close()]);
   }
 });
