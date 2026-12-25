@@ -1021,8 +1021,34 @@ export function analyze(program) {
       key: 'string', code: 'string', ctrlKey: 'boolean', metaKey: 'boolean', shiftKey: 'boolean', altKey: 'boolean', repeat: 'boolean',
       currentTarget: { kind: 'object', properties: { value: 'string', selectionStart: 'number', selectionEnd: 'number' }, optionalProperties: [] }
     }, optionalProperties: [] };
+    const containsRawEvent = value => {
+      if (!value || typeof value !== 'object') return false;
+      if (isReference(value)) return value.name === 'event';
+      if (isMember(value)) {
+        const path = [];
+        let current = value;
+        while (isMember(current)) {
+          path.unshift(current.property);
+          current = current.object;
+        }
+        if (isReference(current) && current.name === 'event') {
+          const key = path.join('.');
+          return ![
+            'key', 'code', 'ctrlKey', 'metaKey', 'shiftKey', 'altKey', 'repeat',
+            'currentTarget.value', 'currentTarget.selectionStart', 'currentTarget.selectionEnd'
+          ].includes(key);
+        }
+        return containsRawEvent(value.object);
+      }
+      if (isObjectLiteral(value)) return Object.values(value.value || {}).some(containsRawEvent);
+      if (isCall(value)) return containsRawEvent(value.callee) || (value.args || []).some(containsRawEvent);
+      if (isBinary(value)) return containsRawEvent(value.left) || containsRawEvent(value.right);
+      if (isUnary(value)) return containsRawEvent(value.argument);
+      if (isAwait(value)) return containsRawEvent(value.argument);
+      return false;
+    };
     checkReferences(expression, node, true, 'invoke expression', new Set(['event']), new Map([['event', eventType]]));
-    if (isReference(expression) && expression.name === 'event') add('Pass an explicit keyboard or editor property such as event.key or event.currentTarget.value, not the raw event object.', node, 'PAXI2095');
+    if (containsRawEvent(expression)) add('Use explicit keyboard fields or currentTarget.value/selection bounds; raw DOM event and target objects cannot be passed to imported host functions.', node, 'PAXI2095');
     if (handler.args.length === 3 && (!isReference(errorReference) || !states.has(errorReference.name) || typeof states.get(errorReference.name).initial !== 'string')) {
       add('The optional invoke error target must be a declared string state', node, 'PAXI2058');
     }
