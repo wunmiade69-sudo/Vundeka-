@@ -311,3 +311,19 @@ export function createAgentCapabilityBroker(
   entries: readonly AgentCapabilityBrokerEntry[],
   options?: { maxConcurrentCalls?: number }
 ): HostCapabilityBroker;
+
+export interface ApprovedAgentCapabilityBrokerEntry {
+  name: string;
+  effect: 'write';
+  approval: 'required';
+  /** Trusted host implementation for the exact action approved by the human. */
+  handler(input: unknown, request: HostCapabilityRequest): unknown | Promise<unknown>;
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
+}
+/** Builds a one-operation write broker bound to the consumed createAgentHost approval for the exact parent arguments. */
+export function createApprovedAgentCapabilityBroker(
+  ports: AgentCapabilityBrokerPorts,
+  entries: readonly ApprovedAgentCapabilityBrokerEntry[],
+  options?: { maxConcurrentCalls?: number }
+): HostCapabilityBroker & { singleUse: true };
