@@ -461,6 +461,20 @@ export async function compileProject(entryFile, options = {}) {
     try { projectManifest = JSON.parse(await readFile(resolve(rootDir, 'vundeka.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const resourceLimits = resolveProjectResourceLimits({ ...(projectManifest?.resourceLimits || {}), ...(options.resourceLimits || {}) });
+    const sourceOverrides = options.sourceOverrides;
+    if (sourceOverrides !== undefined &&
+        (!(sourceOverrides instanceof Map) ||
+         [...sourceOverrides.values()].some(value => typeof value !== 'string'))) {
+      throw new TypeError('sourceOverrides must be a Map of absolute source paths to source text.');
+    }
+    if (sourceOverrides && sourceOverrides.size > resourceLimits.maxProjectModules + 1) {
+      throw createProjectResourceLimitError(
+        'maxProjectModules',
+        resourceLimits.maxProjectModules + 1,
+        sourceOverrides.size,
+        'in-memory source overrides'
+      );
+    }
     const rootDependencies = validateDependencyMap(projectManifest?.dependencies, 'dependencies');
     let npmProjectManifest = {};
     try { npmProjectManifest = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')); }
@@ -565,11 +579,12 @@ export async function compileProject(entryFile, options = {}) {
 
     async function readBoundedSource(file) {
       const relativeFile = relative(rootDir, file).split(sep).join('/');
+      const override = sourceOverrides?.get(file) ?? sourceOverrides?.get(resolve(file));
       const metadata = await stat(file);
       if (!metadata.isFile()) {
         throw new ModuleResolutionError('A project source module must be a regular file.', null, 'PAXI3002');
       }
-      if (metadata.size > resourceLimits.maxSourceBytes) {
+      if (override === undefined && metadata.size > resourceLimits.maxSourceBytes) {
         throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, metadata.size, relativeFile);
       }
       if (!countedSourceFiles.has(file) &&
@@ -582,7 +597,7 @@ export async function compileProject(entryFile, options = {}) {
         );
       }
 
-      const content = await readFile(file, 'utf8');
+      const content = override === undefined ? await readFile(file, 'utf8') : override;
       const actualBytes = Buffer.byteLength(content, 'utf8');
       if (actualBytes > resourceLimits.maxSourceBytes) {
         throw createProjectResourceLimitError('maxSourceBytes', resourceLimits.maxSourceBytes, actualBytes, relativeFile);
