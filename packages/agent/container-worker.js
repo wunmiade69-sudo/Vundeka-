@@ -89,15 +89,20 @@ async function main() {
           return Promise.reject(new Error('capability_input_invalid'));
         }
         const requestId = 'b' + (++callCount);
-        return new Promise((resolve, reject) => {
-          pending.set(requestId, { resolve, reject });
-          try {
-            writeEvent({ type: 'broker_call', requestId, capability: name, input });
-          } catch {
-            pending.delete(requestId);
-            reject(new Error('capability_transport_failed'));
-          }
+        let resolveCall;
+        let rejectCall;
+        const promise = new Promise((resolve, reject) => {
+          resolveCall = resolve;
+          rejectCall = reject;
         });
+        pending.set(requestId, { resolve: resolveCall, reject: rejectCall, promise });
+        try {
+          writeEvent({ type: 'broker_call', requestId, capability: name, input });
+        } catch {
+          pending.delete(requestId);
+          rejectCall(new Error('capability_transport_failed'));
+        }
+        return promise;
       };
 
       const safeContext = Object.freeze({
@@ -105,6 +110,10 @@ async function main() {
         callHostCapability
       });
       const result = await handler(request.input, safeContext);
+      // Do not let un-awaited host requests outlive the tool invocation.
+      if (pending.size > 0) {
+        await Promise.all([...pending.values()].map(entry => entry.promise));
+      }
       const json = JSON.stringify(result);
       if (typeof json !== 'string' || Buffer.byteLength(json, 'utf8') > maxOutputBytes) {
         throw new RangeError('output_limit_exceeded');
