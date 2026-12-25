@@ -334,9 +334,11 @@ function renameTargetAt(document, position, documents) {
   const token = identifierTokenAt(document, position);
   if (!token) return null;
   const name = token.value;
+  const sameNameImports = namedImports(document).filter(binding => binding.local === name);
+  if (sameNameImports.length > 1) return null;
 
-  const aliases = namedImports(document).filter(binding =>
-    binding.local === name && binding.local !== binding.imported &&
+  const aliases = sameNameImports.filter(binding =>
+    binding.local !== binding.imported &&
     openImportTarget(document, binding.source, documents)
   );
   if (aliases.length > 1) return null;
@@ -424,8 +426,7 @@ function buildRenameEdits(target, newName, documents) {
   }
 
   const declarationAst = parseDocument(target.document);
-  if (!declarationAst || astTopLevelDeclarations(declarationAst).some(item => item.name === newName) ||
-      collectLocalBindings(declarationAst).includes(newName)) return null;
+  if (!declarationAst || hasLocalNameConflict(target.document, newName)) return null;
 
   for (const location of identifierLocations(target.document, oldName)) {
     addTextEdit(changes, location.uri, location.range, newName);
@@ -438,9 +439,12 @@ function buildRenameEdits(target, newName, documents) {
       openImportTarget(importer, binding.source, documents)?.uri === target.document.uri
     );
     for (const binding of bindings) {
+      const matchingLocalBindings = namedImports(importer).filter(other =>
+        other.local === binding.local
+      );
+      if (matchingLocalBindings.length !== 1) return null;
       if (binding.local === binding.imported) {
-        if (hasLocalNameConflict(importer, newName, binding) ||
-            namedImports(importer).some(other => other !== binding && other.local === newName)) {
+        if (hasLocalNameConflict(importer, newName, binding)) {
           return null;
         }
         for (const location of identifierLocations(importer, oldName)) {
