@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { authorizeToolCall, isPlainDataArray, isPlainDataRecord } from './policy.js';
 import { resolveToolBinding } from './bindings.js';
-import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
+import { AGENT_AUTHORITY_CONTEXT, AGENT_APPROVAL_CONTEXT } from './authority-context.js';
 
 const MAX_TYPE_DEPTH = 32;
 const MAX_ARRAY_ITEMS = 10000;
@@ -405,7 +405,13 @@ export async function runAgentTurn(options) {
         principal,
         resource: safeResource,
         signal: controller.signal,
-        ...(authorityContext === AGENT_AUTHORITY_CONTEXT ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT } : {})
+        ...(authorityContext === AGENT_AUTHORITY_CONTEXT ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT } : {}),
+        ...(approvedAction ? {
+          [AGENT_APPROVAL_CONTEXT]: Object.freeze({
+            approval: immutableDataCopy(approvedAction),
+            argumentsDigest
+          })
+        } : {})
       })), controller.signal);
       const normalizedResult = normalizeValue(rawResult, tool.returnType);
       if (!normalizedResult.valid) return finish('failed', 'invalid_tool_output', trace, { tool: tool.name });

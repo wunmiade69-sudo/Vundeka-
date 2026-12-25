@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
+import { AGENT_AUTHORITY_CONTEXT, AGENT_APPROVAL_CONTEXT } from './authority-context.js';
 
 const DIGEST_IMAGE = /^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/;
 const LOCAL_IMAGE_ID = /^[a-f0-9]{64}$/;
@@ -45,7 +45,8 @@ function validateOptions(options) {
   const tmpfsMb = options.tmpfsMb ?? 16;
   const maxInputBytes = options.maxInputBytes ?? 65536;
   const maxOutputBytes = options.maxOutputBytes ?? 65536;
-  const maxBrokerCalls = options.maxBrokerCalls ?? 16;
+  const capabilityBroker = options.capabilityBroker;
+  const maxBrokerCalls = options.maxBrokerCalls ?? (capabilityBroker?.singleUse === true ? 1 : 16);
   const maxBrokerInputBytes = options.maxBrokerInputBytes ?? Math.min(16384, maxInputBytes);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000 ||
       !Number.isSafeInteger(memoryMb) || memoryMb < 64 || memoryMb > 2048 ||
@@ -67,7 +68,6 @@ function validateOptions(options) {
     throw new TypeError('Allowed host capabilities must be a unique list of exact capability names.');
   }
   const allowedCapabilities = [...(options.allowedCapabilities ?? [])];
-  const capabilityBroker = options.capabilityBroker;
   if (allowedCapabilities.length > 0 && (!capabilityBroker ||
       typeof capabilityBroker.dispatch !== 'function' || typeof capabilityBroker.has !== 'function')) {
     throw new TypeError('A host capability broker is required for allowed capabilities.');
@@ -85,6 +85,9 @@ function validateOptions(options) {
   }
   if (typeof runtime !== 'string' || runtime.length === 0) {
     throw new TypeError('A container runtime executable is required.');
+  }
+  if (capabilityBroker?.singleUse === true && maxBrokerCalls !== 1) {
+    throw new RangeError('Approval-bound broker handlers permit exactly one capability call.');
   }
   if (allowedCapabilities.length > 0 && maxBrokerCalls === 0) {
     throw new RangeError('Brokered capabilities require a positive call limit.');
@@ -258,6 +261,9 @@ export function createContainerToolHandler(options) {
             signal: brokerAbortController.signal,
             ...(context[AGENT_AUTHORITY_CONTEXT] === AGENT_AUTHORITY_CONTEXT
               ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT }
+              : {}),
+            ...(context[AGENT_APPROVAL_CONTEXT]
+              ? { [AGENT_APPROVAL_CONTEXT]: context[AGENT_APPROVAL_CONTEXT] }
               : {})
           });
           const responseJson = serialize(result, config.maxBrokerInputBytes, 'Broker response');

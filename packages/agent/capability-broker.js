@@ -1,4 +1,5 @@
 import { isPlainDataArray, isPlainDataRecord } from './policy.js';
+import { AGENT_APPROVAL_CONTEXT } from './authority-context.js';
 import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$/;
@@ -125,6 +126,9 @@ export function createHostCapabilityBroker(entries, options = {}) {
           signal,
           ...(context[AGENT_AUTHORITY_CONTEXT] === AGENT_AUTHORITY_CONTEXT
             ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT }
+            : {}),
+          ...(context[AGENT_APPROVAL_CONTEXT]
+            ? { [AGENT_APPROVAL_CONTEXT]: context[AGENT_APPROVAL_CONTEXT] }
             : {})
         });
         let allowed = false;
