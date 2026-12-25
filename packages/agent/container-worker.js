@@ -7,7 +7,7 @@ const TOOL_ROOT = '/opt/vundeka/tools';
 const EXPORT_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/;
 
 function send(payload) {
-  const line = PREFIX + JSON.stringify(payload) + '\n';
+  const line = '\n' + PREFIX + JSON.stringify(payload) + '\n';
   process.stdout.write(line, () => process.exit(payload.ok ? 0 : 1));
 }
 
