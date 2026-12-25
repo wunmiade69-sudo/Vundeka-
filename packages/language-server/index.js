@@ -311,9 +311,15 @@ function hasLocalNameConflict(document, name, allowedImport = null, allowExistin
   if (!ast) return true;
   if (!allowExistingTopLevel && astTopLevelDeclarations(ast).some(item => item.name === name)) return true;
   if (collectLocalBindings(ast).includes(name)) return true;
-  const importMatches = namedImports(document).filter(binding =>
-    binding.local === name && binding !== allowedImport
-  );
+  const importMatches = namedImports(document).filter(binding => {
+    if (binding.local !== name) return false;
+    if (!allowedImport) return true;
+    return binding.source !== allowedImport.source ||
+      binding.imported !== allowedImport.imported ||
+      binding.local !== allowedImport.local ||
+      binding.range.start.line !== allowedImport.range.start.line ||
+      binding.range.start.character !== allowedImport.range.start.character;
+  });
   return importMatches.length > 0;
 }
 
