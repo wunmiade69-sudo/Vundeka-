@@ -13,6 +13,7 @@ app BrowserEditor {
     textarea(value: source, rows: 18, cols: 80, ariaLabel: "Vundeka source editor", spellcheck: false) {
       onInput { update(source) }
       onKeyDown { captureKey(lastKey) }
+      onKeyUp { invoke(copied, copyText(event.currentTarget.value), error) }
       onPaste { preventDefault() }
     }
     button("Copy") {
@@ -25,9 +26,9 @@ test("browser compiler emits a textarea with editor keyboard and text-selection 
   const result = compileForBrowser(editorSource);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /UI\.textarea\(/);
-  assert.match(result.code, /oninput:/);
-  assert.match(result.code, /onKeydown:/);
-  assert.match(result.code, /onpaste:/);
+  assert.match(result.code, /onInput/);
+  assert.match(result.code, /onKeyDown/);
+  assert.match(result.code, /onPaste/);
   assert.match(result.code, /event\?\.key/);
   assert.match(result.code, /event\?\.preventDefault/);
 });
