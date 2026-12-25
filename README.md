@@ -8,9 +8,9 @@
 
 Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.18: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
-## Compiler source milestone — 0.10.3-alpha.18
+## Compiler source milestone — 0.10.3-alpha.17
 
-Union and nullable values now narrow locally inside user-defined function branches through explicit `value is Type` guards and `value == null` / `value != null` checks. The same null checks narrow application UI branches, and type facts do not leak past the branch join. See [Flow-sensitive Type Narrowing](docs/TYPE-FLOW-NARROWING-0.10.3-alpha.18.md).
+Union and nullable values now narrow locally inside user-defined function branches through explicit `value is Type` guards and `value == null` / `value != null` checks. The same null checks narrow application UI branches, and type facts do not leak past the branch join. See [Flow-sensitive Type Narrowing](docs/TYPE-FLOW-NARROWING-0.10.3-alpha.17.md).
 
 
 ## Compiler source milestone — 0.10.3-alpha.18
