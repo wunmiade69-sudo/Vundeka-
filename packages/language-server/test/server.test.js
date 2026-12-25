@@ -164,7 +164,7 @@ test('project diagnostics include unsaved imported-module buffers and map errors
     'import UI from "vundeka/ui"',
     'import { Label } from "./components/label"',
     'app Main { page Home { Label() } }'
-  ].join('\\n'));
+  ].join('\n'));
   const modulePath = await writeProjectFile(root, 'src/components/label.vdk',
     'export component Label() { text("saved module") }');
   await writeProjectFile(root, 'vundeka.json', JSON.stringify({
@@ -189,7 +189,7 @@ test('project diagnostics include unsaved imported-module buffers and map errors
       'import UI from "vundeka/ui"',
       'import { Label } from "./components/label"',
       'app Main { page Home { Label() } }'
-    ].join('\\n') : '' } }
+    ].join('\n') : '' } }
   }));
   await waitFor(() => parseFrames(bytes).some(item =>
     item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
@@ -255,12 +255,12 @@ test('project language server resolves aliased imports across open files for com
   const moduleSource = [
     'import UI from "vundeka/ui"',
     'export component Label() { text("Reusable") }'
-  ].join('\\n');
+  ].join('\n');
   const entrySource = [
     'import UI from "vundeka/ui"',
     'import { Label as Badge } from "./components/label"',
     'app Main { page Home { Badge() } }'
-  ].join('\\n');
+  ].join('\n');
 
   const input = new PassThrough(), output = new PassThrough();
   const server = createLanguageServer({ input, output });
@@ -282,7 +282,7 @@ test('project language server resolves aliased imports across open files for com
   ));
   bytes = Buffer.alloc(0);
 
-  const useLine = entrySource.split('\\n')[2];
+  const useLine = entrySource.split('\n')[2];
   const useCharacter = useLine.indexOf('Badge') + 2;
   input.write(frame({
     jsonrpc: '2.0', id: 21, method: 'textDocument/definition',
