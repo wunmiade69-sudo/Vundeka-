@@ -1,0 +1,43 @@
+import UI from "vundeka/ui"
+import { copyText, setSelectionRange, replaceSelection } from "@vundeka/browser"
+
+app BrowserEditorDemo {
+  state code = "// Edit this source, then run the preview.\nconst answer = 42"
+  state lastKey = ""
+  state copied = false
+  state selection = { start: 0, end: 0, direction: "none" }
+  state error = ""
+
+  page Editor {
+    container {
+      heading("Vundeka in the browser", level: 1)
+      text("This app is compiled from .vdk source in the browser.")
+      textarea(
+        id: "sample-editor",
+        value: code,
+        rows: 9,
+        cols: 64,
+        ariaLabel: "Vundeka sample source",
+        spellcheck: false,
+        autocomplete: "off",
+        autoCapitalize: "off"
+      ) {
+        onInput { update(code) }
+        onKeyDown { captureKey(lastKey) }
+      }
+      row {
+        button("Copy source") {
+          onClick { invoke(copied, copyText(code), error) }
+        }
+        button("Select all") {
+          onClick { invoke(selection, setSelectionRange("sample-editor", 0, 1000000, "backward"), error) }
+        }
+        button("Insert comment") {
+          onClick { invoke(code, replaceSelection("sample-editor", "// Updated by the browser host bridge"), error) }
+        }
+      }
+      text("Last key: " + lastKey)
+      text(error)
+    }
+  }
+}
