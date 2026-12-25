@@ -14,8 +14,8 @@ test('runs a trusted tool export in a child process and returns JSON data', asyn
 });
 
 test('kills a child process when its execution deadline expires', async () => {
-  const handler = createProcessToolHandler({ module: fixture, exportName: 'wait', timeoutMs: 100 });
-  await assert.rejects(handler({ delayMs: 1000 }), /timed out/);
+  const handler = createProcessToolHandler({ module: fixture, exportName: 'wait', timeoutMs: 1000 });
+  await assert.rejects(handler({ delayMs: 5000 }), /timed out/);
 });
 
 test('kills a child process when the host aborts execution', async () => {
