@@ -77,7 +77,12 @@ test("Chromium compiles and runs the Vundeka browser IDE playground with a worki
       output: initialOutput,
       browserErrors
     }));
-    await page.waitForFunction(() => document.querySelector("#preview-root #sample-editor"), null, { timeout: 5000 });
+    const rendered = await page.evaluate(() => ({
+      preview: document.querySelector("#preview-root")?.innerHTML ?? null,
+      sampleEditorCount: document.querySelectorAll("#sample-editor").length,
+      body: document.body.innerHTML
+    }));
+    assert.equal(rendered.sampleEditorCount, 1, JSON.stringify({ rendered, browserErrors }));
     const sourceEditor = page.locator("#preview-root #sample-editor");
     assert.equal(await sourceEditor.getAttribute("aria-label"), "Vundeka sample source");
     assert.equal(await sourceEditor.inputValue(), "// Edit this source, then run the preview.\nconst answer = 42");
