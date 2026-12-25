@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createContainerToolHandler } from '../packages/agent/container-runner.js';
 
 const image = process.env.VUNDEKA_AGENT_CONTAINER_TEST_IMAGE;
+const configImage = image || 'a'.repeat(64);
 const skip = !image ? 'Set VUNDEKA_AGENT_CONTAINER_TEST_IMAGE to a locally-built sandbox image ID.' : false;
 const handler = options => createContainerToolHandler({
-  image,
+  image: configImage,
   modulePath: '/opt/vundeka/tools/example.mjs',
   exportName: 'inspectSandbox',
   ...options
@@ -27,7 +28,7 @@ test('runs tool code in a separate constrained container and returns structured 
   skip
 }, async () => {
   const result = await createContainerToolHandler({
-    image, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'echo'
+    image: configImage, modulePath: '/opt/vundeka/tools/example.mjs', exportName: 'echo'
   })({ value: 'sandboxed' });
   assert.deepEqual(result, { value: 'sandboxed', uid: 65532 });
 });
