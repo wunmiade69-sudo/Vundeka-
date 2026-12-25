@@ -219,11 +219,14 @@ export function createIsolatedPreviewFrame(options = {}) {
   let resolveReady;
   let rejectReady;
   const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-  const cleanup = () => {
-    if (timer) clearTimeout(timer);
-    if (port) { port.close(); port = null; }
+  const cleanupListeners = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
     iframe.removeEventListener("load", onLoad);
     iframe.removeEventListener("error", onError);
+  };
+  const cleanup = () => {
+    cleanupListeners();
+    if (port) { port.close(); port = null; }
   };
   const onError = () => {
     if (settled) return;
@@ -239,7 +242,7 @@ export function createIsolatedPreviewFrame(options = {}) {
       const data = event.data;
       if (!data || data.type !== "vundeka:preview-ready") return;
       settled = true;
-      cleanup();
+      cleanupListeners();
       resolveReady(Object.freeze({ iframe, status: data.status ?? "ready" }));
     };
     port.start();
