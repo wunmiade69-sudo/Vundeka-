@@ -158,7 +158,7 @@ export async function runAgentTurn(options) {
   const trace = [];
   if (!isPlainDataRecord(options)) return finish('failed', 'invalid_request', trace);
   const {
-    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter,
+    agent: suppliedAgent, tools: suppliedTools, input: suppliedInput, modelAdapter, agentId,
     principal: suppliedPrincipal, hostGrants: suppliedHostGrants,
     principalGrants: suppliedPrincipalGrants, resourceResolver, bindingRegistry,
     authorizationResolver, signal, onEvent, approvalId, approvalResolver
@@ -183,6 +183,7 @@ export async function runAgentTurn(options) {
       typeof resourceResolver !== 'function' || !bindingRegistry ||
       (approvalResolver !== undefined && typeof approvalResolver !== 'function') ||
       (authorizationResolver !== undefined && typeof authorizationResolver !== 'function') ||
+      (agentId !== undefined && (typeof agentId !== 'string' || agentId.length === 0 || agentId.trim() !== agentId || agentId.length > 256)) ||
       (approvalId !== undefined && (typeof approvalId !== 'string' || approvalId.length > 128)) ||
       (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function'))) {
     return finish('failed', 'invalid_request', trace);
@@ -396,6 +397,7 @@ export async function runAgentTurn(options) {
       if (!handler) return finish('denied', 'host_binding_not_registered', trace, { tool: tool.name });
       emit(onEvent, 'tool.started', { step, tool: tool.name });
       const rawResult = await abortable(handler(safeArgs, Object.freeze({
+        agentId,
         agentName: agent.name,
         toolName: tool.name,
         principal,
