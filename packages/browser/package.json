@@ -1,0 +1,11 @@
+{
+  "name": "@vundeka/browser",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "types": "./index.d.ts",
+  "description": "Explicitly permission-gated browser capabilities for Vundeka applications and IDE hosts.",
+  "exports": {
+    ".": "./index.js"
+  }
+}

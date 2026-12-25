@@ -103,6 +103,7 @@ export function createCompilerRuntime() {
     },
     container(...children) { return node("div", { className: "paxi-container" }, children); },
     input(props = {}) { return node("input", { className: "paxi-input", ...props }); },
+    textarea(props = {}) { return node("textarea", { className: "paxi-input", rows: 8, ...props }); },
     select(options = [], props = {}) {
       if (!Array.isArray(options)) throw new TypeError("select() options must be an array");
       return node("select", { className: "paxi-input", ...props }, options.map(option =>

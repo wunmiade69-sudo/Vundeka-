@@ -91,6 +91,7 @@ export const UI = {
   grid: (children, props = {}) => h('div', { className: 'paxi-grid', style: { '--paxi-columns': props.columns || 2, ...(props.style || {}) } }, ...children),
   container: (...children) => h('div', { className: 'paxi-container' }, ...children),
   input: (props = {}) => h('input', { className: 'paxi-input', ...props }),
+  textarea: (props = {}) => h('textarea', { className: 'paxi-input', rows: 8, ...props }),
   select: (options = [], props = {}) => h('select', { className: 'paxi-input', ...props }, ...options.map(o => h('option', { value: typeof o === 'string' ? o : o.value }, typeof o === 'string' ? o : o.label))),
   label: (caption, control, props = {}) => h('label', { className: 'paxi-field', ...props }, h('span', { className: 'paxi-field-label' }, caption), control),
   avatar: (initials, props = {}) => h('span', { className: 'paxi-avatar', ...props }, initials),

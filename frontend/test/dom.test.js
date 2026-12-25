@@ -575,3 +575,26 @@ test('hydration reports missing and unexpected nested nodes before repairing the
   assert.ok(report.mismatches.some(item => item.reason === 'unexpected-child'));
   view.dispose();
 });
+
+
+test("DOM renderer normalizes multiword event props to native lowercase event names", () => {
+  const { documentRef } = createFakeDocument();
+  const root = documentRef.createElement("main");
+  const received = [];
+  const view = createDOMRenderer({ document: documentRef }).mount({
+    root,
+    component: () => h("textarea", {
+      onKeyDown: event => received.push(["keydown", event.key]),
+      onKeyUp: event => received.push(["keyup", event.key])
+    })
+  });
+
+  const editor = view.element;
+  assert.equal(editor._events.has("keydown"), true);
+  assert.equal(editor._events.has("keyup"), true);
+  for (const [type, key] of [["keydown", "q"], ["keyup", "q"]]) {
+    for (const listener of editor._events.get(type) ?? []) listener({ type, key, currentTarget: editor, target: editor });
+  }
+  assert.deepEqual(received, [["keydown", "q"], ["keyup", "q"]]);
+  view.dispose();
+});

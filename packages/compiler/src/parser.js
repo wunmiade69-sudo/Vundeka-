@@ -1,7 +1,7 @@
 import { tokenize, tokenizeWithDiagnostics, VundekaSyntaxError } from './lexer.js';
 import { CompilerDiagnosticCode, createCompilerDiagnostic, normalizeCompilerError } from './diagnostics.js';
 
-const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit']);
+const EVENTS = new Set(['onClick', 'onInput', 'onChange', 'onSubmit', 'onKeyDown', 'onKeyUp', 'onFocus', 'onBlur', 'onSelect', 'onCopy', 'onPaste']);
 const DEFAULT_MAX_DIAGNOSTICS = 100;
 const MAX_DIAGNOSTICS_LIMIT = 10000;
 const MAX_TYPE_ANNOTATION_DEPTH = 32;

@@ -1,13 +1,14 @@
 import { createCompilerDiagnostic } from './diagnostics.js';
 const COMPONENTS = new Set([
   'column', 'row', 'grid', 'container', 'card', 'section', 'header', 'footer', 'main', 'nav', 'form',
-  'heading', 'text', 'paragraph', 'button', 'badge', 'input', 'divider', 'stat', 'avatar', 'empty', 'link', 'image', 'spacer'
+  'heading', 'text', 'paragraph', 'button', 'badge', 'input', 'textarea', 'divider', 'stat', 'avatar', 'empty', 'link', 'image', 'spacer'
 ]);
-const ACTIONS = new Set(['log', 'alert', 'navigate', 'increment', 'decrement', 'set', 'update', 'request', 'invoke']);
+const ACTIONS = new Set(['log', 'alert', 'navigate', 'increment', 'decrement', 'set', 'update', 'request', 'invoke', 'captureKey', 'preventDefault', 'stopPropagation']);
 const OPTIONS = {
   grid: new Set(['columns']), heading: new Set(['level']), badge: new Set(['tone']),
   button: new Set(['variant', 'disabled', 'title', 'ariaLabel', 'type']),
   input: new Set(['type', 'placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'autocomplete', 'min', 'max']),
+  textarea: new Set(['id', 'placeholder', 'name', 'value', 'disabled', 'required', 'ariaLabel', 'rows', 'cols', 'wrap', 'spellcheck', 'maxLength', 'autocomplete', 'autoCapitalize', 'readOnly']),
   link: new Set(['href', 'target']), spacer: new Set(['size']), image: new Set(['src', 'alt', 'width', 'height', 'loading'])
 };
 const isReference = value => value && typeof value === 'object' && value.type === 'IdentifierReference';
@@ -1010,13 +1011,44 @@ export function analyze(program) {
     if (handler.args.length === 5 && (!isReference(errorReference) || !states.has(errorReference.name) || typeof states.get(errorReference.name).initial !== 'string')) add('The optional request error target must be a declared string state', node, 'PAXI2047');
   };
 
-  const validateInvoke = (handler, node) => {
+  const validateInvoke = (handler, node, eventName) => {
     const [resultReference, expression, errorReference] = handler.args;
     if (handler.args.length < 2 || handler.args.length > 3 || !isReference(resultReference) || !states.has(resultReference.name) || !isCall(expression)) {
       add('invoke expects invoke(resultState, importedAsyncCall, optionalErrorState)', node, 'PAXI2057');
       return;
     }
-    checkReferences(expression, node, true, 'invoke expression');
+    const eventType = { kind: 'object', properties: {
+      key: 'string', code: 'string', ctrlKey: 'boolean', metaKey: 'boolean', shiftKey: 'boolean', altKey: 'boolean', repeat: 'boolean',
+      currentTarget: { kind: 'object', properties: { value: 'string', selectionStart: 'number', selectionEnd: 'number' }, optionalProperties: [] }
+    }, optionalProperties: [] };
+    const containsRawEvent = value => {
+      if (!value || typeof value !== 'object') return false;
+      if (isReference(value)) return value.name === 'event';
+      if (isMember(value)) {
+        const path = [];
+        let current = value;
+        while (isMember(current)) {
+          path.unshift(current.property);
+          current = current.object;
+        }
+        if (isReference(current) && current.name === 'event') {
+          const key = path.join('.');
+          return ![
+            'key', 'code', 'ctrlKey', 'metaKey', 'shiftKey', 'altKey', 'repeat',
+            'currentTarget.value', 'currentTarget.selectionStart', 'currentTarget.selectionEnd'
+          ].includes(key);
+        }
+        return containsRawEvent(value.object);
+      }
+      if (isObjectLiteral(value)) return Object.values(value.value || {}).some(containsRawEvent);
+      if (isCall(value)) return containsRawEvent(value.callee) || (value.args || []).some(containsRawEvent);
+      if (isBinary(value)) return containsRawEvent(value.left) || containsRawEvent(value.right);
+      if (isUnary(value)) return containsRawEvent(value.argument);
+      if (isAwait(value)) return containsRawEvent(value.argument);
+      return false;
+    };
+    checkReferences(expression, node, true, 'invoke expression', new Set(['event']), new Map([['event', eventType]]));
+    if (containsRawEvent(expression)) add('Use explicit keyboard fields or currentTarget.value/selection bounds; raw DOM event and target objects cannot be passed to imported host functions.', node, 'PAXI2095');
     if (handler.args.length === 3 && (!isReference(errorReference) || !states.has(errorReference.name) || typeof states.get(errorReference.name).initial !== 'string')) {
       add('The optional invoke error target must be a declared string state', node, 'PAXI2058');
     }
@@ -1026,7 +1058,18 @@ export function analyze(program) {
     if (!ACTIONS.has(handler.action)) add(`Unsupported ${eventName} action "${handler.action}". Available actions: ${[...ACTIONS].join(', ')}`, node, 'PAXI2015');
     if (['log', 'alert', 'navigate'].includes(handler.action) && (handler.args.length !== 1 || typeof handler.args[0] !== 'string')) add(`${handler.action} requires one string argument`, node, 'PAXI2016');
     if (handler.action === 'request') validateRequest(handler, node);
-    if (handler.action === 'invoke') validateInvoke(handler, node);
+    if (handler.action === 'invoke') validateInvoke(handler, node, eventName);
+    if (handler.action === 'captureKey') {
+      const reference = handler.args[0];
+      if (!['keydown', 'keyup'].includes(eventName) || handler.args.length !== 1 || !isReference(reference) || !states.has(reference.name) || typeof states.get(reference.name).initial !== 'string') {
+        add('captureKey requires a keydown/keyup event and one declared string state.', node, 'PAXI2096');
+      }
+    }
+    if (['preventDefault', 'stopPropagation'].includes(handler.action)) {
+      if (handler.args.length !== 0 || !['keydown', 'keyup', 'copy', 'paste', 'select'].includes(eventName)) {
+        add(`${handler.action} requires a keyboard, copy, paste or selection event and no arguments.`, node, 'PAXI2097');
+      }
+    }
     if (handler.action === 'update') {
       const reference = handler.args[0];
       if (!['input', 'change'].includes(eventName) || handler.args.length !== 1 || !isReference(reference) || !states.has(reference.name) || typeof states.get(reference.name).initial !== 'string') add('update requires an input/change event and one declared string state', node, 'PAXI2048');
@@ -1135,7 +1178,7 @@ export function analyze(program) {
     for (const key of Object.keys(node.named)) if (!allowed.has(key)) add(`Unknown option "${key}" for component "${node.name}"`, node, 'PAXI2008');
     const arity = {
       column: [0, 0], row: [0, 0], grid: [0, 0], container: [0, 0], card: [0, 0], section: [0, 0], header: [0, 0], footer: [0, 0], main: [0, 0], nav: [0, 0], form: [0, 0],
-      heading: [1, 2], text: [1, 1], paragraph: [1, 1], button: [1, 1], badge: [1, 2], input: [0, 0],
+      heading: [1, 2], text: [1, 1], paragraph: [1, 1], button: [1, 1], badge: [1, 2], input: [0, 0], textarea: [0, 0],
       divider: [0, 0], stat: [1, 3], avatar: [1, 1], empty: [1, 2], link: [1, 1], image: [0, 0], spacer: [0, 0]
     }[node.name];
     if (arity && (node.args.length < arity[0] || node.args.length > arity[1])) add(`${node.name} expects ${arity[0] === arity[1] ? arity[0] : `${arity[0]} to ${arity[1]}`} positional argument(s)`, node, 'PAXI2018');
@@ -1143,7 +1186,7 @@ export function analyze(program) {
       if (!(['heading', 'text', 'paragraph', 'button', 'badge', 'avatar', 'empty', 'link'].includes(node.name) && (isReference(node.args[0]) || isMember(node.args[0]) || isCall(node.args[0])))) add(`${node.name} requires a string as its first argument`, node, 'PAXI2019');
     }
     node.args.forEach((arg, index) => checkReferences(arg, node, ['heading', 'text', 'paragraph'].includes(node.name) && index === 0 || (node.name === 'stat' && index > 0), `${node.name} arguments`, locals, localTypes));
-    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((node.name === 'input' && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals, localTypes));
+    Object.entries(node.named).forEach(([key, value]) => checkReferences(value, node, ((['input', 'textarea'].includes(node.name) && key === 'value') || (node.name === 'image' && ['src', 'alt'].includes(key))), `${node.name} options`, locals, localTypes));
     if (node.name === 'heading') {
       const level = node.named.level ?? node.args[1] ?? 2;
       if (!Number.isInteger(level) || level < 1 || level > 6) add('heading level must be an integer from 1 to 6', node, 'PAXI2009');
@@ -1169,6 +1212,23 @@ export function analyze(program) {
       if (node.named.disabled != null && typeof node.named.disabled !== 'boolean') add('input disabled option must be a boolean', node, 'PAXI2023');
       if (node.named.required != null && typeof node.named.required !== 'boolean') add('input required option must be a boolean', node, 'PAXI2024');
     }
+    if (node.name === 'textarea') {
+      for (const key of ['id', 'placeholder', 'name', 'ariaLabel', 'wrap', 'autocomplete', 'autoCapitalize']) {
+        if (node.named[key] != null && typeof node.named[key] !== 'string') add(`textarea ${key} option must be a string`, node, 'PAXI2098');
+      }
+      if (node.named.value != null && !(typeof node.named.value === 'string' || (isReference(node.named.value) && states.has(node.named.value.name) && typeof states.get(node.named.value.name).initial === 'string'))) {
+        add('textarea value must be a string or a declared string state', node, 'PAXI2098');
+      }
+      for (const key of ['disabled', 'required', 'spellcheck', 'readOnly']) {
+        if (node.named[key] != null && typeof node.named[key] !== 'boolean') add(`textarea ${key} option must be a boolean`, node, 'PAXI2098');
+      }
+      for (const key of ['rows', 'cols', 'maxLength']) {
+        const value = node.named[key];
+        if (value != null && (!Number.isSafeInteger(value) || value < (key === 'maxLength' ? 0 : 1) || value > 1_000_000)) {
+          add(`textarea ${key} must be a valid non-negative integer (rows and cols must be positive)`, node, 'PAXI2098');
+        }
+      }
+    }
     if (node.name === 'image') {
       for (const key of ['src', 'alt', 'loading']) if (node.named[key] != null && typeof node.named[key] !== 'string') add(`image ${key} must be a string`, node, 'PAXI2050');
       if (node.named.src && /^(?:javascript|data|vbscript):/i.test(node.named.src)) add('image src cannot use an executable or data URL scheme', node, 'PAXI2051');
@@ -1176,7 +1236,8 @@ export function analyze(program) {
     for (const [eventKey, handler] of Object.entries(node.events || {})) {
       const eventName = eventKey.slice(2).toLowerCase();
       if (eventKey === 'onClick' && node.name !== 'button' && node.name !== 'link') add('onClick is supported on buttons and links', node, 'PAXI2014');
-      if ((eventKey === 'onInput' || eventKey === 'onChange') && node.name !== 'input') add(`${eventKey} is supported on input components`, node, 'PAXI2052');
+      if ((eventKey === 'onInput' || eventKey === 'onChange') && !['input', 'textarea'].includes(node.name)) add(`${eventKey} is supported on input and textarea components`, node, 'PAXI2052');
+      if (['onKeyDown', 'onKeyUp', 'onFocus', 'onBlur', 'onSelect', 'onCopy', 'onPaste'].includes(eventKey) && !['input', 'textarea'].includes(node.name)) add(`${eventKey} is supported on input and textarea components`, node, 'PAXI2099');
       if (eventKey === 'onSubmit' && node.name !== 'form') add('onSubmit is supported on form components', node, 'PAXI2053');
       validateHandler(eventName, handler, node);
     }

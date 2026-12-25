@@ -5,7 +5,8 @@
   "private": true,
   "exports": {
     ".": "./index.js",
-    "./node": "./node.js"
+    "./node": "./node.js",
+    "./browser": "./browser.js"
   },
   "engines": {
     "node": ">=22"
