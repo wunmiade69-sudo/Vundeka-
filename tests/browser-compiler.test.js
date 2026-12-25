@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { compileForBrowser } from "../packages/compiler/browser.js";
 
 const editorSource = `import UI from "vundeka/ui"
@@ -10,7 +11,7 @@ app BrowserEditor {
   state copied = false
   state error = ""
   page Editor {
-    textarea(value: source, rows: 18, cols: 80, ariaLabel: "Vundeka source editor", spellcheck: false) {
+    textarea(id: "source-editor", value: source, rows: 18, cols: 80, ariaLabel: "Vundeka source editor", spellcheck: false) {
       onInput { update(source) }
       onKeyDown { captureKey(lastKey) }
       onKeyUp { invoke(copied, copyText(event.currentTarget.value), error) }
@@ -62,4 +63,14 @@ test("browser compiler validates the preview mount selector", () => {
 app Mount { page Home { text("Preview") } }`, { mountSelector: "body *" });
   assert.equal(result.success, false);
   assert.ok(result.diagnostics.length > 0);
+});
+
+test("checked-in browser playground .vdk sample compiles with native textarea and browser operations", async () => {
+  const sample = await readFile(new URL("../examples/browser-playground/editor.vdk", import.meta.url), "utf8");
+  const result = compileForBrowser(sample);
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.match(result.code, /UI\.textarea\(/);
+  assert.match(result.code, /copyText as copyText/);
+  assert.match(result.code, /setSelectionRange as setSelectionRange/);
+  assert.match(result.code, /replaceSelection as replaceSelection/);
 });
