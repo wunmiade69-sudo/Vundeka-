@@ -9,6 +9,7 @@ const handler = options => createContainerToolHandler({
   image: configImage,
   modulePath: '/opt/vundeka/tools/example.mjs',
   exportName: 'inspectSandbox',
+  onDiagnostic: message => process.stderr.write('[container-runner] ' + message + '\\n'),
   ...options
 });
 
