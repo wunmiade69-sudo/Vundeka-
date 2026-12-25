@@ -32,6 +32,11 @@ test('rejects invalid limits, relative paths and invalid environment entries', (
   assert.throws(() => createProcessToolHandler({ module: fixture, env: { API_KEY: 42 } }), /environment/);
 });
 
+test('rejects oversized child output before sending it over IPC', async () => {
+  const handler = createProcessToolHandler({ module: fixture, exportName: 'largeOutput', maxOutputBytes: 16 });
+  await assert.rejects(handler({ size: 100 }), /execution failed/);
+});
+
 test('rejects oversized input before spawning a child', async () => {
   const handler = createProcessToolHandler({ module: fixture, maxInputBytes: 8 });
   await assert.rejects(handler({ value: 'this is too long' }), /byte limit/);
