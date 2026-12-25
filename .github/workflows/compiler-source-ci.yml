@@ -64,6 +64,7 @@ jobs:
           node --check packages/agent/container-worker.js
           node --check packages/agent/capability-broker.js
           node --check packages/agent/agent-capability-broker.js
+          node --check packages/agent/authority-context.js
           node --check infrastructure/registry/registry-service.mjs
           node --check platforms/mobile/src/platform-adapters.js
           node --check platforms/desktop/src/platform-adapters.js
