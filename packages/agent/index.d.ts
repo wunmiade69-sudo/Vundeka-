@@ -232,6 +232,7 @@ export interface ContainerToolHandlerOptions {
 export function createContainerToolHandler(
   options: ContainerToolHandlerOptions
 ): (input: unknown, context?: {
+  agentId?: string;
   agentName?: string;
   toolName?: string;
   principal?: AgentPrincipal;
@@ -296,8 +297,8 @@ export interface AgentCapabilityBrokerPorts {
     load(input: {
       principal: AgentPrincipal;
       agent: AgentCapabilityDeclaration;
-      tool: ToolCapabilityDeclaration;
-      resource: AgentResourceScope;
+      tool?: ToolCapabilityDeclaration;
+      resource?: AgentResourceScope;
     }): Promise<{
       hostGrants: readonly HostCapabilityGrant[];
       principalGrants: readonly PrincipalCapabilityGrant[];
