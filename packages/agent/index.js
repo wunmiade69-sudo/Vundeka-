@@ -12,3 +12,5 @@ export { createAgentHost, signPrincipalToken, verifyPrincipalToken } from './aut
 export { createPostgresApprovalStore } from './approval-store-postgres.js';
 
 export { createProcessToolHandler } from './process-runner.js';
+
+export { createContainerToolHandler } from './container-runner.js';

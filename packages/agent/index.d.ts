@@ -199,3 +199,33 @@ export function createProcessToolHandler(
   resource?: AgentResourceScope;
   signal?: AbortSignal;
 }) => Promise<unknown>;
+
+export interface ContainerToolHandlerOptions {
+  /** Immutable registry image reference with @sha256 digest, or a full local image ID. */
+  image: string;
+  /** Absolute module path baked into the image under /opt/vundeka/tools. */
+  modulePath: string;
+  exportName?: string;
+  timeoutMs?: number;
+  memoryMb?: number;
+  maxHeapMb?: number;
+  cpuCount?: number;
+  pidsLimit?: number;
+  tmpfsMb?: number;
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
+  /** Trusted container CLI executable; defaults to docker. */
+  runtime?: string;
+  /** Optional trusted host-only callback for bounded runtime diagnostics. */
+  onDiagnostic?: (message: string) => void;
+}
+/** Executes a prebuilt tool module in a locked-down container. Requires a trusted Docker daemon and digest-pinned image. */
+export function createContainerToolHandler(
+  options: ContainerToolHandlerOptions
+): (input: unknown, context?: {
+  agentName?: string;
+  toolName?: string;
+  principal?: AgentPrincipal;
+  resource?: AgentResourceScope;
+  signal?: AbortSignal;
+}) => Promise<unknown>;

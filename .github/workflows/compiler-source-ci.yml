@@ -60,12 +60,30 @@ jobs:
           node --check packages/cli/dev-server.js
           node --check packages/agent/authority.js
           node --check packages/agent/approval-store-postgres.js
+          node --check packages/agent/container-runner.js
+          node --check packages/agent/container-worker.js
           node --check infrastructure/registry/registry-service.mjs
           node --check platforms/mobile/src/platform-adapters.js
           node --check platforms/desktop/src/platform-adapters.js
 
       - name: Run active compiler, build and resource-limit regression tests
         run: npm test
+
+      - name: Build and verify the OS-isolated agent container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull node:22-alpine
+          NODE_BASE_IMAGE="$(docker image inspect node:22-alpine --format '{{index .RepoDigests 0}}')"
+          if [[ ! "$NODE_BASE_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
+            echo "Could not resolve Node base image to an immutable registry digest" >&2
+            exit 1
+          fi
+          docker build --pull=false --build-arg "NODE_BASE_IMAGE=$NODE_BASE_IMAGE" \
+            --file packages/agent/container/Dockerfile --tag vundeka-agent-container-ci .
+          IMAGE_ID="$(docker image inspect vundeka-agent-container-ci --format '{{.Id}}')"
+          IMAGE_ID="${IMAGE_ID#sha256:}"
+          VUNDEKA_AGENT_CONTAINER_TEST_IMAGE="$IMAGE_ID" node --test tests/agent-container.test.js
 
       - name: Smoke-test Vundeka CLI and source examples
         run: |
