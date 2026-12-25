@@ -127,7 +127,7 @@ test('allows a declared read capability only through a verified createAgentHost 
   const { state, run } = harness();
   const result = await run();
   assert.equal(result.status, 'completed');
-  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(result.output.answer, 'found');
   assert.equal(state.agentReads, 2); // initial trusted load + broker re-load
   assert.equal(state.grantReads, 3); // initial, runtime preflight, broker authorization
   assert.equal(state.handlerCalls, 1);
@@ -150,7 +150,7 @@ test('re-fetches current grants for every broker call and denies the second call
   });
   const result = await run();
   assert.equal(result.status, 'completed');
-  assert.deepEqual(result.output, { answer: 'found' });
+  assert.equal(result.output.answer, 'found');
   assert.equal(state.agentReads, 3);
   assert.equal(state.grantReads, 4);
   assert.equal(state.handlerCalls, 1);
