@@ -138,8 +138,7 @@ function emitComponent(node, states, customComponents, locals = new Set()) {
       const extra = Object.entries(props).map(([key, value]) => `${json(key)}: ${emitValue(value, states, locals)}`);
       for (const [eventKey, handler] of Object.entries(node.events || {})) {
         if (eventKey === 'onClick') continue;
-        const name = eventKey.slice(2).toLowerCase();
-        extra.push(`${json(`on${name[0].toUpperCase()}${name.slice(1)}`)}: ${eventCode(handler, states, eventKey)}`);
+        extra.push(`${json(eventKey)}: ${eventCode(handler, states, eventKey)}`);
       }
       return `UI.button(${emitValue(a[0] ?? '', states, locals)}, ${eventCode(node.onClick, states, 'onClick')}, { ${extra.join(', ')} })`;
     }
@@ -149,8 +148,7 @@ function emitComponent(node, states, customComponents, locals = new Set()) {
       if (props.ariaLabel) { props['aria-label'] = props.ariaLabel; delete props.ariaLabel; }
       const extra = Object.entries(props).map(([key, value]) => `${json(key)}: ${emitValue(value, states, locals)}`);
       for (const [eventKey, handler] of Object.entries(node.events || {})) {
-        const name = eventKey.slice(2).toLowerCase();
-        extra.push(`${json(`on${name[0].toUpperCase()}${name.slice(1)}`)}: ${eventCode(handler, states, eventKey)}`);
+        extra.push(`${json(eventKey)}: ${eventCode(handler, states, eventKey)}`);
       }
       if (node.named.value?.type === 'IdentifierReference') extra.push(`${json('data-vdk-state')}: ${json(node.named.value.name)}`);
       return `UI.input({ ${extra.join(', ')} })`;
@@ -160,8 +158,7 @@ function emitComponent(node, states, customComponents, locals = new Set()) {
       if (props.ariaLabel) { props['aria-label'] = props.ariaLabel; delete props.ariaLabel; }
       const extra = Object.entries(props).map(([key, value]) => `${json(key)}: ${emitValue(value, states, locals)}`);
       for (const [eventKey, handler] of Object.entries(node.events || {})) {
-        const name = eventKey.slice(2).toLowerCase();
-        extra.push(`${json(`on${name[0].toUpperCase()}${name.slice(1)}`)}: ${eventCode(handler, states, eventKey)}`);
+        extra.push(`${json(eventKey)}: ${eventCode(handler, states, eventKey)}`);
       }
       if (node.named.value?.type === 'IdentifierReference') extra.push(`${json('data-vdk-state')}: ${json(node.named.value.name)}`);
       return `UI.textarea({ ${extra.join(', ')} })`;
