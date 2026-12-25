@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vundeka Browser IDE Playground</title>
+  <link rel="stylesheet" href="./playground.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">VUNDEKA · COMPILER LAB</p>
+        <h1>Browser IDE Playground</h1>
+        <p class="intro">Edit real .vdk source, compile it in the browser, and run it in a preview.</p>
+      </div>
+      <span class="version">Browser compiler</span>
+    </header>
+
+    <section class="workspace">
+      <div class="panel editor-panel">
+        <div class="panel-heading">
+          <div><h2>Source editor</h2><span class="subtle">editor.vdk</span></div>
+          <div class="actions">
+            <button id="copy-source" class="quiet" type="button">Copy</button>
+            <button id="reset-source" class="quiet" type="button">Reset</button>
+          </div>
+        </div>
+        <textarea id="source-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Vundeka source code"></textarea>
+        <div class="panel-footer">
+          <span id="source-status" role="status">Loading sample…</span>
+          <div class="actions">
+            <button id="compile" class="secondary" type="button">Compile</button>
+            <button id="run" class="primary" type="button">Run preview</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel preview-panel">
+        <div class="panel-heading"><div><h2>Live preview</h2><span class="subtle">The preview runs in this page</span></div><span id="preview-status" class="status">Not compiled</span></div>
+        <div id="preview-root" class="preview-root">
+          <p class="placeholder">Compile and run the sample to see your Vundeka app.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel output-panel">
+      <div class="panel-heading"><div><h2>Compiler output</h2><span class="subtle">Diagnostics and generated module</span></div><button id="toggle-output" class="quiet" type="button">Show output</button></div>
+      <pre id="compiler-output" hidden aria-live="polite">No compilation has been run.</pre>
+    </section>
+    <footer class="footer">Vundeka browser compiler · Single-file browser compilation · Explicit host capabilities</footer>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
