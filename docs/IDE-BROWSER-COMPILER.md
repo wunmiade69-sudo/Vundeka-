@@ -120,7 +120,7 @@ The browser compiler deliberately does **not** resolve local multi-file Vundeka 
 Start the Vundeka dev server from the repository root:
 
 ```sh
-npm run vundeka -- dev examples/browser-playground/main.vdk
+npm run vundeka -- dev examples/browser-playground/editor.vdk
 ```
 
 Or serve the repository root with any static HTTP server and open `/examples/browser-playground/index.html`. The playground includes a live `.vdk` editor, compiler diagnostics, generated JavaScript, a preview mount and a permission-configured host bridge.
