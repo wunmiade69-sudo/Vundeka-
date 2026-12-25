@@ -542,6 +542,14 @@ export function analyze(program) {
   };
 
   const narrowBranchesForCondition = (condition, localTypes = new Map()) => {
+    const knownCondition = evaluateStaticBoolean(condition);
+    if (knownCondition === true) {
+      return { consequent: new Map(localTypes), alternate: impossibleNarrowing(localTypes) };
+    }
+    if (knownCondition === false) {
+      return { consequent: impossibleNarrowing(localTypes), alternate: new Map(localTypes) };
+    }
+
     if (isUnary(condition) && condition.operator === '!') {
       const inner = narrowBranchesForCondition(condition.argument, localTypes);
       return inner
@@ -579,16 +587,16 @@ export function analyze(program) {
         localTypes
       );
       let alternate = rightOnLeftFalse.alternate;
-      if (leftStatic === true || rightStatic === true) {
-        consequent = impossibleNarrowing(localTypes);
-      }
       if (leftStatic === true) {
         consequent = left.consequent;
         alternate = impossibleNarrowing(localTypes);
-      }
-      if (leftStatic === false) {
+      } else if (leftStatic === false) {
         consequent = rightOnLeftFalse.consequent;
         alternate = rightOnLeftFalse.alternate;
+      } else if (rightStatic === true) {
+        // If the right operand is true, the expression is true whether the
+        // left path was already true or reached the right operand.
+        alternate = impossibleNarrowing(localTypes);
       }
       return { consequent, alternate };
     }
