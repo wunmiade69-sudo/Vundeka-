@@ -8,7 +8,8 @@
     ".": "./index.js",
     "./policy": "./policy.js",
     "./authority": "./authority.js",
-    "./approval-store-postgres": "./approval-store-postgres.js"
+    "./approval-store-postgres": "./approval-store-postgres.js",
+    "./process-runner": "./process-runner.js"
   },
   "types": "./index.d.ts",
   "engines": {
