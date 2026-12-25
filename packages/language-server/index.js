@@ -1,4 +1,4 @@
-import { compile } from '../compiler/index.js';
+import { compile, tokenize, parseModuleWithDiagnostics } from '../compiler/index.js';
 import { compileProject } from '../compiler/node.js';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -14,7 +14,8 @@ function symbols(document) {
   return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
     const match = DECLARATION.exec(line);
     if (!match) return [];
-    const kind = match[1] === 'function' ? 12 : match[1] === 'component' ? 5 :
+    const kind = match[1] === 'function' || match[1] === 'tool' ? 12 :
+      match[1] === 'component' ? 5 : match[1] === 'agent' ? 6 :
       match[1] === 'app' ? 2 : match[1] === 'page' ? 3 : 13;
     const start = line.indexOf(match[2]);
     const range = {
@@ -34,22 +35,75 @@ function wordAt(document, position) {
   return start === end ? null : { word: line.slice(start, end), line, start, end };
 }
 
-function occurrences(document, word) {
-  return document.text.split(/\r\n|\r|\n/).flatMap((line, index) => {
-    const locations = [];
-    let offset = 0;
-    while ((offset = line.indexOf(word, offset)) >= 0) {
-      const before = line[offset - 1], after = line[offset + word.length];
-      if (!isWordCharacter(before) && !isWordCharacter(after)) {
-        locations.push({
-          uri: document.uri,
-          range: { start: { line: index, character: offset }, end: { line: index, character: offset + word.length } }
-        });
-      }
-      offset += word.length;
+function sourceTokens(document) {
+  try { return tokenize(document.text); }
+  catch { return []; }
+}
+
+function positionOffset(source, position) {
+  if (!Number.isSafeInteger(position?.line) || position.line < 0 ||
+      !Number.isSafeInteger(position?.character) || position.character < 0) return null;
+  let offset = 0;
+  let line = 0;
+  while (line < position.line && offset < source.length) {
+    const char = source[offset++];
+    if (char === '\\r') {
+      if (source[offset] === '\\n') offset += 1;
+      line += 1;
+    } else if (char === '\\n') {
+      line += 1;
     }
-    return locations;
-  });
+  }
+  if (line !== position.line) return null;
+  let lineEnd = offset;
+  while (lineEnd < source.length && source[lineEnd] !== '\\r' && source[lineEnd] !== '\\n') lineEnd += 1;
+  return Math.min(lineEnd, offset + position.character);
+}
+
+function offsetPosition(source, offset) {
+  const bounded = Math.max(0, Math.min(source.length, offset));
+  let line = 0;
+  let lineStart = 0;
+  for (let index = 0; index < bounded; index += 1) {
+    if (source[index] === '\\r') {
+      if (source[index + 1] === '\\n' && index + 1 < bounded) index += 1;
+      line += 1;
+      lineStart = index + 1;
+    } else if (source[index] === '\\n') {
+      line += 1;
+      lineStart = index + 1;
+    }
+  }
+  return { line, character: bounded - lineStart };
+}
+
+function identifierTokenAt(document, position) {
+  const offset = positionOffset(document.text, position);
+  if (offset === null) return null;
+  return sourceTokens(document).find(token =>
+    token.type === 'identifier' && token.startOffset <= offset && offset < token.endOffset
+  ) || null;
+}
+
+function identifierLocations(document, word) {
+  return sourceTokens(document)
+    .filter(token => token.type === 'identifier' && token.value === word)
+    .map(token => ({
+      uri: document.uri,
+      range: {
+        start: offsetPosition(document.text, token.startOffset),
+        end: offsetPosition(document.text, token.endOffset)
+      }
+    }));
+}
+
+function occurrences(document, word) {
+  return identifierLocations(document, word);
+}
+
+function parseDocument(document) {
+  try { return parseModuleWithDiagnostics(document.text).ast || null; }
+  catch { return null; }
 }
 
 function fileName(uri) {
