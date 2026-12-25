@@ -574,8 +574,13 @@ function localTypeHover(document, word, position) {
     if ((fn.params || []).includes(word)) {
       return 'parameter ' + word + ': ' + formatType(fn.paramTypes?.[word]);
     }
-    const local = body.find(item => item.type === 'VariableDeclaration' && item.name === word && line >= item.line);
-    if (local) return 'local ' + word + ': ' + formatType(local.annotation || inferLiteralType(local.value));
+    const localDeclarations = body.filter(item =>
+      item.type === 'VariableDeclaration' && item.name === word
+    );
+    if (localDeclarations.length === 1 && line === localDeclarations[0].line) {
+      const local = localDeclarations[0];
+      return 'local ' + word + ': ' + formatType(local.annotation || inferLiteralType(local.value));
+    }
   }
   for (const component of ast.components || []) {
     const uiNodes = [];
