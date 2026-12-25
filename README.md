@@ -6,11 +6,16 @@
 > **Product direction:** Vundeka aims to become an agent-native, unified software platform for building applications, intelligent agents, backends and interfaces through one coherent programming model. Its defining goal is secure integration of agents, shared contracts and multi-platform development—not simply another UI framework or a new syntax. See the [Vundeka Product Vision](docs/PRODUCT-VISION.md) for the principles, differentiators, roadmap and current-status boundaries.
 
 
-Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.17: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
+Vundeka is an independent programming-language and frontend ecosystem prototype. The active compiler/source milestone is 0.10.3-alpha.18: structural object annotations, typed arrays, union types, nullable values, optional record properties and safe collection-item inference in `each` blocks are checked across application state, custom-component props and local function signatures. Recursive inference and assignability checks produce stable compiler diagnostics, while bounded type parsing protects the compiler from excessive nesting. The CLI emits a minified, single-entry browser ESM bundle, extracted/minified CSS, and content-hashed CSS assets, while bundling the Vundeka runtime and declared npm dependencies. Compiled .vdk applications target the source-first frontend runtime by default, while .paxi compatibility is preserved.
 
-## Compiler source milestone — 0.10.3-alpha.17
+## Compiler source milestone — 0.10.3-alpha.18
 
-Union and nullable values now narrow locally inside user-defined function branches through explicit `value is Type` guards and `value == null` / `value != null` checks. The same null checks narrow application UI branches, and type facts do not leak past the branch join. See [Flow-sensitive Type Narrowing](docs/TYPE-FLOW-NARROWING-0.10.3-alpha.17.md).
+Union and nullable values now narrow locally inside user-defined function branches through explicit `value is Type` guards and `value == null` / `value != null` checks. The same null checks narrow application UI branches, and type facts do not leak past the branch join. See [Flow-sensitive Type Narrowing](docs/TYPE-FLOW-NARROWING-0.10.3-alpha.18.md).
+
+
+## Compiler source milestone — 0.10.3-alpha.18
+
+Control-flow analysis now evaluates side-effect-free constant boolean expressions, including primitive comparisons and logical combinations. It recognizes unreachable constant branches and `while false` bodies, treats `while true` as non-fallthrough unless a reachable `break` exits it, and consumes `break`/ `continue` at the nearest loop boundary. Foreach and unknown-condition loops remain conservative because their bodies may not execute. Function return inference follows the same reachability rules so inactive or post-termination return expressions do not widen inferred result types. See [Static Control-Flow Precision](docs/CONTROL-FLOW-ANALYSIS-0.10.3-alpha.18.md).
 
 ## Compiler source milestone — 0.10.3-alpha.16
 
