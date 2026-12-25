@@ -105,7 +105,7 @@ export function createHostCapabilityBroker(entries, options = {}) {
       try {
         safeInput = boundedJson(input, entry.maxInputBytes, 'Capability input').copy;
         const metadata = {};
-        for (const key of ['agentName', 'toolName', 'principal', 'resource']) {
+        for (const key of ['agentId', 'agentName', 'toolName', 'principal', 'resource']) {
           if (context[key] !== undefined) metadata[key] = context[key];
         }
         safeMetadata = boundedJson(metadata, 65536, 'Capability context').copy;
