@@ -323,7 +323,19 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
     }
     if (message.method === 'textDocument/didClose') {
       const uri = params.textDocument?.uri;
-      if (typeof uri === 'string') { documents.delete(uri); send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [] } }); }
+      if (typeof uri === 'string') {
+        const closing = documents.get(uri);
+        const project = closing && filePath(uri) ? await findProjectForFile(filePath(uri)) : null;
+        documents.delete(uri);
+        send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [] } });
+        if (project) {
+          const remaining = [...documents.values()].find(item => {
+            const path = filePath(item.uri);
+            return path && isInside(project.root, resolve(path));
+          });
+          if (remaining) await publishWorkspace(remaining);
+        }
+      }
       return;
     }
     if (message.method === 'textDocument/completion' && hasId) {
