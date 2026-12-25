@@ -104,8 +104,15 @@ function occurrences(document, word) {
 }
 
 function parseDocument(document) {
-  try { return parseModuleWithDiagnostics(document.text).ast || null; }
-  catch { return null; }
+  try {
+    const parsed = parseModuleWithDiagnostics(document.text);
+    if (!parsed?.ast || (parsed.diagnostics || []).some(item => item.severity === 'error')) {
+      return null;
+    }
+    return parsed.ast;
+  } catch {
+    return null;
+  }
 }
 
 function fileName(uri) {
