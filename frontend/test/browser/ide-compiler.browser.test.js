@@ -146,7 +146,7 @@ test("isolated preview runs compiled code in a separate-origin opaque sandbox", 
     assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
     const child = page.frame({ url: /isolated-preview\.html/ });
     assert.ok(child, "isolated preview frame should be available");
-    const origin = await child.evaluate(() => location.origin);
+    const origin = await child.evaluate(() => self.origin);
     assert.equal(origin, "null");
     const result = await page.evaluate(async () => {
       const { compileForBrowser } = await import("/packages/compiler/browser.js");
