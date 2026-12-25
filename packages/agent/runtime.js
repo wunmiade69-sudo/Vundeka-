@@ -338,6 +338,28 @@ export async function runAgentTurn(options) {
           return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
         }
         if (!isPlainDataRecord(approvedAction)) return finish('denied', 'approval_not_valid', trace, { tool: tool.name });
+        if (authorizationResolver) {
+          let latestGrants;
+          try {
+            latestGrants = await abortable(authorizationResolver({
+              agent, tool, principal, resource: safeResource, signal: controller.signal
+            }), controller.signal);
+          } catch {
+            if (controller.signal.aborted) throw controller.signal.reason || new Error('Execution aborted');
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+          if (!isPlainDataRecord(latestGrants) ||
+              !isPlainDataArray(latestGrants.hostGrants) ||
+              !isPlainDataArray(latestGrants.principalGrants)) {
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+          try {
+            currentHostGrants = immutableDataCopy(latestGrants.hostGrants);
+            currentPrincipalGrants = immutableDataCopy(latestGrants.principalGrants);
+          } catch {
+            return finish('denied', 'grant_store_unavailable', trace, { tool: tool.name });
+          }
+        }
       }
       const decision = authorizeToolCall({
         agent,
