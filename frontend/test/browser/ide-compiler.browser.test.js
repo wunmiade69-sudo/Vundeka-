@@ -94,7 +94,7 @@ test("Chromium compiles and runs the Vundeka browser IDE playground with a worki
     await sourceEditor.focus();
     await page.keyboard.press("q");
     await page.waitForFunction(() =>
-      window.__VUNDEKA_HMR_STATES__?.BrowserEditorDemo?.getState?.().lastKey === "q"
+      Array.from(document.querySelectorAll("#preview-root span")).some(node => node.textContent === "q")
     );
 
     await page.getByRole("button", { name: "Select all" }).click();
