@@ -74,3 +74,32 @@ test("checked-in browser playground .vdk sample compiles with native textarea an
   assert.match(result.code, /setSelectionRange as setSelectionRange/);
   assert.match(result.code, /replaceSelection as replaceSelection/);
 });
+
+test("browser compiler rejects raw DOM events but accepts explicit editor fields", () => {
+  const unsafe = compileForBrowser(`import UI from "vundeka/ui"
+import { copyText } from "@vundeka/browser"
+app Unsafe {
+  state copied = false
+  state error = ""
+  page Home {
+    textarea(id: "editor") {
+      onKeyUp { invoke(copied, copyText(event), error) }
+    }
+  }
+}`);
+  assert.equal(unsafe.success, false);
+  assert.ok(unsafe.diagnostics.some(item => item.code === "PAXI2095"));
+
+  const safe = compileForBrowser(`import UI from "vundeka/ui"
+import { copyText } from "@vundeka/browser"
+app Safe {
+  state copied = false
+  state error = ""
+  page Home {
+    textarea(id: "editor") {
+      onKeyUp { invoke(copied, copyText(event.currentTarget.value), error) }
+    }
+  }
+}`);
+  assert.equal(safe.success, true, JSON.stringify(safe.diagnostics));
+});
