@@ -21,7 +21,7 @@ function symbols(document) {
       start: { line: index, character: start },
       end: { line: index, character: start + match[2].length }
     };
-    return [{ name: match[2], kind, range, selectionRange: range, declaration: line.trim(), exported: /^\\s*export\\b/.test(line) }];
+    return [{ name: match[2], kind, range, selectionRange: range, declaration: line.trim(), exported: /^\s*export\b/.test(line) }];
   });
 }
 
@@ -77,7 +77,7 @@ async function findProjectForFile(file) {
     try {
       const manifest = JSON.parse(await readFile(join(directory, 'vundeka.json'), 'utf8'));
       if (manifest && typeof manifest.entry === 'string' &&
-          !manifest.entry.startsWith('/') && !manifest.entry.includes('\\\\') &&
+          !manifest.entry.startsWith('/') && !manifest.entry.includes('\\') &&
           !manifest.entry.split('/').includes('..')) {
         const root = await realpath(directory);
         const entry = resolve(root, manifest.entry);
@@ -94,13 +94,13 @@ async function findProjectForFile(file) {
 }
 
 function namedImports(document) {
-  const lines = document.text.split(/\\r\\n|\\r|\\n/);
+  const lines = document.text.split(/\r\n|\r|\n/);
   const found = [];
   lines.forEach((line, lineIndex) => {
-    const match = /^\\s*import\\s+\\{([^}]+)\\}\\s+from\\s+["']([^"']+)["']/.exec(line);
+    const match = /^\s*import\s+\{([^}]+)\}\s+from\s+["']([^"']+)["']/.exec(line);
     if (!match) return;
     for (const segment of match[1].split(',')) {
-      const specifier = /^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+as\\s+([A-Za-z_][A-Za-z0-9_]*))?\\s*$/.exec(segment);
+      const specifier = /^\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?\s*$/.exec(segment);
       if (!specifier) continue;
       const local = specifier[2] || specifier[1];
       const start = line.indexOf(local, match.index + match[0].indexOf('{'));
@@ -256,13 +256,13 @@ export function createLanguageServer({ input, output, errorOutput = process.stde
       const item = params.textDocument;
       if (!item || typeof item.uri !== 'string' || typeof item.text !== 'string') return;
       const document = { uri: item.uri, version: Number.isSafeInteger(item.version) ? item.version : 0, text: item.text };
-      documents.set(item.uri, document); publish(document); return;
+      documents.set(item.uri, document); await publishWorkspace(document); return;
     }
     if (message.method === 'textDocument/didChange') {
       const item = params.textDocument, changes = params.contentChanges, document = documents.get(item?.uri);
       if (!item || !document || !Array.isArray(changes) || !changes.length) return;
       const latest = changes[changes.length - 1]; if (!latest || typeof latest.text !== 'string') return;
-      document.text = latest.text; document.version = Number.isSafeInteger(item.version) ? item.version : document.version + 1; publish(document); return;
+      document.text = latest.text; document.version = Number.isSafeInteger(item.version) ? item.version : document.version + 1; await publishWorkspace(document); return;
     }
     if (message.method === 'textDocument/didClose') {
       const uri = params.textDocument?.uri;
