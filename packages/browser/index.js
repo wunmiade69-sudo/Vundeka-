@@ -284,7 +284,6 @@ export function createIsolatedPreviewFrame(options = {}) {
         const onMessage = event => {
           if (event.data?.type !== "vundeka:preview-result") return;
           clearTimeout(runTimeout);
-          clearTimeout(runTimeout);
           port.removeEventListener("message", onMessage);
           if (event.data.ok) resolve(event.data);
           else reject(new Error(String(event.data.error || "Preview execution failed.")));
