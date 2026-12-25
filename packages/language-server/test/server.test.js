@@ -182,14 +182,15 @@ test('project diagnostics include unsaved imported-module buffers and map errors
   output.on('data', chunk => { bytes = Buffer.concat([bytes, chunk]); });
   server.start();
 
+  const entrySource = [
+    'import UI from "vundeka/ui"',
+    'import { Label } from "./components/label"',
+    'app Main { page Home { Label() } }'
+  ].join('\\n');
   input.write(frame({
     jsonrpc: '2.0',
     method: 'textDocument/didOpen',
-    params: { textDocument: { uri: entryUri, version: 1, text: (await import('node:fs/promises')).readFile ? [
-      'import UI from "vundeka/ui"',
-      'import { Label } from "./components/label"',
-      'app Main { page Home { Label() } }'
-    ].join('\n') : '' } }
+    params: { textDocument: { uri: entryUri, version: 1, text: entrySource } }
   }));
   await waitFor(() => parseFrames(bytes).some(item =>
     item.method === 'textDocument/publishDiagnostics' && item.params.uri === entryUri
