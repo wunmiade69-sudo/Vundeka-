@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { runAgentTurn } from './runtime.js';
+import { AGENT_AUTHORITY_CONTEXT } from './authority-context.js';
 
 const TOKEN_PREFIX = 'vdk1';
 const TOKEN_MAX_BYTES = 8192;
@@ -160,6 +161,7 @@ export function createAgentHost(ports) {
       return current;
     };
     const result = await runAgentTurn({
+      authorityContext: AGENT_AUTHORITY_CONTEXT,
       agentId,
       agent: config.agent,
       tools: config.tools,
