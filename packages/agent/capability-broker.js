@@ -126,6 +126,9 @@ export function createHostCapabilityBroker(entries, options = {}) {
           signal,
           ...(context[AGENT_AUTHORITY_CONTEXT] === AGENT_AUTHORITY_CONTEXT
             ? { [AGENT_AUTHORITY_CONTEXT]: AGENT_AUTHORITY_CONTEXT }
+            : {}),
+          ...(context[AGENT_APPROVAL_CONTEXT]
+            ? { [AGENT_APPROVAL_CONTEXT]: context[AGENT_APPROVAL_CONTEXT] }
             : {})
         });
         let allowed = false;
