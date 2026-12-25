@@ -36,8 +36,7 @@ app BrowserEditorDemo {
           onClick { invoke(code, replaceSelection("sample-editor", "// Updated by the browser host bridge"), error) }
         }
       }
-      text("Last key captured:")
-      text(lastKey)
+      text("Last key captured by the editor:")
       text(error)
     }
   }
