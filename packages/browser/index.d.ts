@@ -39,3 +39,22 @@ export declare function setSelectionRange(id: string, start: number, end: number
 export declare function replaceSelection(id: string, text: string): string;
 export declare function delay(milliseconds: number): Promise<boolean>;
 export declare const browserCapabilities: readonly BrowserCapability[];
+
+
+export interface IsolatedPreviewOptions {
+  /** Absolute URL of the preview bootstrap hosted on an origin different from the IDE. */
+  previewUrl: string;
+  container?: Element;
+  mountSelector?: string;
+  title?: string;
+  height?: string;
+  timeoutMs?: number;
+  maxCodeBytes?: number;
+}
+export interface IsolatedPreviewFrame {
+  readonly iframe: HTMLIFrameElement;
+  readonly ready: Promise<Readonly<{ iframe: HTMLIFrameElement; status: string }>>;
+  run(compiled: string | { code: string }): Promise<{ ok: boolean; type: "vundeka:preview-result" }>;
+  dispose(): void;
+}
+export declare function createIsolatedPreviewFrame(options: IsolatedPreviewOptions): IsolatedPreviewFrame;
