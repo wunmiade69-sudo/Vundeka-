@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createContainerToolHandler } from '../packages/agent/container-runner.js';
 import { createHostCapabilityBroker } from '../packages/agent/capability-broker.js';
+import { createAgentCapabilityBroker } from '../packages/agent/agent-capability-broker.js';
 
 const image = process.env.VUNDEKA_AGENT_CONTAINER_TEST_IMAGE;
 const configImage = image || 'a'.repeat(64);
@@ -168,6 +169,82 @@ test('does not invoke a host handler when broker authorization denies the reques
   });
   await assert.rejects(run({ itemId: 'item-7' }), /Container tool execution failed/);
   assert.equal(invoked, 0);
+});
+
+test('connects an offline container to Vundeka agent and grant stores with per-request revocation', {
+  skip
+}, async () => {
+  let agentReads = 0;
+  let grantReads = 0;
+  let handlerCalls = 0;
+  const agent = {
+    name: 'CatalogAgent',
+    tools: ['lookupCatalog'],
+    capabilities: ['catalog.read']
+  };
+  const tool = {
+    name: 'lookupCatalog',
+    capability: 'catalog.read',
+    effect: 'read',
+    approval: 'none'
+  };
+  const hostGrants = [{
+    capability: 'catalog.read',
+    tenantId: 'tenant-a',
+    resourceType: 'catalog',
+    resourceId: 'catalog-1'
+  }];
+  const principalGrants = [{
+    capability: 'catalog.read',
+    tenantId: 'tenant-a',
+    subjectId: 'user-1',
+    resourceType: 'catalog',
+    resourceId: 'catalog-1'
+  }];
+  const broker = createAgentCapabilityBroker({
+    agentStore: {
+      async get(agentId, principal) {
+        agentReads += 1;
+        assert.equal(agentId, 'catalog-agent');
+        assert.equal(principal.subjectId, 'user-1');
+        return { agent, tools: [tool] };
+      }
+    },
+    grantStore: {
+      async load() {
+        grantReads += 1;
+        return grantReads === 1
+          ? { hostGrants, principalGrants }
+          : { hostGrants: [], principalGrants: [] };
+      }
+    }
+  }, [{
+    name: 'catalog.read',
+    handler: async input => {
+      handlerCalls += 1;
+      return { id: input.itemId };
+    }
+  }]);
+
+  const run = createContainerToolHandler({
+    image: configImage,
+    modulePath: '/opt/vundeka/tools/broker-example.mjs',
+    exportName: 'readTwice',
+    capabilityBroker: broker,
+    allowedCapabilities: ['catalog.read'],
+    maxBrokerCalls: 2
+  });
+  const result = await run({ itemId: 'item-42' }, {
+    agentId: 'catalog-agent',
+    agentName: 'CatalogAgent',
+    toolName: 'lookupCatalog',
+    principal: { subjectId: 'user-1', tenantId: 'tenant-a' },
+    resource: { type: 'catalog', id: 'catalog-1', tenantId: 'tenant-a' }
+  });
+  assert.deepEqual(result, { first: { id: 'item-42' }, secondDenied: true });
+  assert.equal(agentReads, 2);
+  assert.equal(grantReads, 2);
+  assert.equal(handlerCalls, 1);
 });
 
 test('rejects mutable tags, unsafe module paths and invalid resource limits', () => {
