@@ -143,10 +143,11 @@ test("snapshotter enforces per-file, aggregate, file-count and JSON limits", () 
     maxTotalBytes: 4096,
     maxJsonBytes: 8192
   }), /max-file-bytes/);
+  const combinedSourceBytes = Buffer.byteLength(packageManifest) + 100;
   assert.throws(() => createSourceSnapshotFromTar(archive, {
     maxFiles: 8,
-    maxFileBytes: 1024,
-    maxTotalBytes: 80,
+    maxFileBytes: combinedSourceBytes - 1,
+    maxTotalBytes: combinedSourceBytes - 1,
     maxJsonBytes: 8192
   }), /max-total-bytes/);
   assert.throws(() => createSourceSnapshotFromTar(archive, {
