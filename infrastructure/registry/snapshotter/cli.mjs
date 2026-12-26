@@ -150,6 +150,11 @@ export function createSourceSnapshotFromTar(archive, {
       if (files.has(directory) || directories.has(directory)) {
         fail("Tar contains a duplicate or file/directory-colliding directory path.");
       }
+      const directoryParts = directory.split("/");
+      for (let index = 1; index < directoryParts.length; index += 1) {
+        const parent = directoryParts.slice(0, index).join("/");
+        if (files.has(parent)) fail("Tar contains a file/directory-colliding path.");
+      }
       directories.add(directory);
     } else if (type === "0") {
       const path = validatePath(rawPath, false);
