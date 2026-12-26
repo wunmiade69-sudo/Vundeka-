@@ -269,8 +269,8 @@ export async function runOciSourceSnapshotter(options) {
     await runDockerCommand(docker, args, { timeoutMs, signal });
     await runDockerCommand(docker, [
       "cp",
-      containerName + ":/output/snapshot.json",
-      join(limits.outputDir, "snapshot.json")
+      containerName + ":/output/.",
+      limits.outputDir
     ], { timeoutMs: Math.min(timeoutMs, 15_000), signal });
   } finally {
     // The run command intentionally omits --rm so the tmpfs manifest remains
