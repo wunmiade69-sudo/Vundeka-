@@ -202,7 +202,7 @@ test('OCI source snapshot unpacker rejects symlink, extra output files, traversa
           await writeFile(join(options.outputDir, 'snapshot.json'), JSON.stringify(invalidSnapshot));
         }
       });
-      await assert.rejects(() => unpack(new Uint8Array([1])), /invalid relative file path|empty, dot or parent-directory segments|file\\/directory-colliding path/);
+      await assert.rejects(() => unpack(new Uint8Array([1])), /invalid relative file path|empty, dot or parent-directory segments|file\/directory-colliding path/);
     }
   } finally {
     await rm(root, { recursive: true, force: true });
