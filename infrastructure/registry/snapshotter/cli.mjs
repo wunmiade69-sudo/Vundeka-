@@ -33,7 +33,9 @@ function decodeField(bytes, label) {
 
 function parseOctal(bytes, label) {
   if (bytes[0] & 0x80) fail("Tar " + label + " uses an unsupported base-256 number.");
-  const raw = decodeField(bytes, label).replace(/^ +| +$/g, "");
+  // Numeric USTAR fields may use a trailing NUL followed by a space; unlike
+  // name fields, that space is part of the standard field representation.
+  const raw = String.fromCharCode(...bytes).replace(/\\0.*$/s, "").trim();
   if (!raw) return 0;
   if (!/^[0-7]+$/.test(raw)) fail("Tar " + label + " is not a valid octal number.");
   const value = Number.parseInt(raw, 8);
