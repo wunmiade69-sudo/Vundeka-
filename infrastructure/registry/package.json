@@ -15,6 +15,7 @@
     "./service": "./registry-service.mjs",
     "./postgres-repository": "./postgres-repository.mjs",
     "./http": "./http-handler.mjs",
-    "./oci-validator": "./oci-validator.mjs"
+    "./oci-validator": "./oci-validator.mjs",
+    "./package-source-client": "./package-source-client.mjs"
   }
 }

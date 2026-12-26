@@ -49,14 +49,22 @@ function validateDependencyMap(value, label) {
   const result = {};
   for (const [name, source] of Object.entries(value)) {
     if (!PACKAGE_NAME.test(name)) throw new TypeError(label + " contains invalid package name " + JSON.stringify(name) + ".");
-    if (typeof source !== "string" || !source.startsWith("file:")) {
-      throw new TypeError(label + "." + name + " must be a project-relative file: source.");
+    if (typeof source !== "string") {
+      throw new TypeError(label + "." + name + " must use a supported file: or registry: source reference.");
     }
-    const relative = source.slice(5);
-    if (!relative || relative.startsWith("/") || relative.includes(String.fromCharCode(92)) ||
-        relative.includes(String.fromCharCode(0)) || relative.includes("?") || relative.includes("#") ||
-        relative.split("/").some(part => !part)) {
-      throw new TypeError(label + "." + name + " has an invalid file: source.");
+    if (source.startsWith("registry:")) {
+      if (!/^registry:sha256-[a-f0-9]{64}$/.test(source)) {
+        throw new TypeError(label + "." + name + " has an invalid registry digest reference.");
+      }
+    } else if (source.startsWith("file:")) {
+      const relative = source.slice(5);
+      if (!relative || relative.startsWith("/") || relative.includes(String.fromCharCode(92)) ||
+          relative.includes(String.fromCharCode(0)) || relative.includes("?") || relative.includes("#") ||
+          relative.split("/").some(part => !part)) {
+        throw new TypeError(label + "." + name + " has an invalid file: source.");
+      }
+    } else {
+      throw new TypeError(label + "." + name + " must use a supported file: or registry: source reference.");
     }
     result[name] = source;
   }
@@ -95,10 +103,41 @@ function normalizePackageFiles(input, packageName) {
   return files;
 }
 
+/** Match the package manager's sorted directory traversal over an in-memory file map. */
+function orderedPackageFiles(files) {
+  const root = new Map();
+  for (const [path, source] of files) {
+    const parts = path.split("/");
+    let directory = root;
+    for (let index = 0; index < parts.length; index += 1) {
+      const name = parts[index];
+      const final = index === parts.length - 1;
+      const existing = directory.get(name);
+      if (final) {
+        if (existing) throw new Error("Package file/directory path collision at " + path + ".");
+        directory.set(name, { kind: "file", path, source });
+      } else {
+        if (existing?.kind === "file") throw new Error("Package file/directory path collision at " + path + ".");
+        if (!existing) directory.set(name, { kind: "directory", children: new Map() });
+        directory = directory.get(name).children;
+      }
+    }
+  }
+  const ordered = [];
+  function walk(directory) {
+    for (const [name, entry] of [...directory.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (entry.kind === "file") ordered.push([entry.path, entry.source]);
+      else walk(entry.children);
+    }
+  }
+  walk(root);
+  return ordered;
+}
+
 /** Match packages/manager.computePackageIntegrity byte-for-byte. */
 async function computeBrowserPackageIntegrity(files) {
   const encoder = new TextEncoder();
-  const ordered = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const ordered = orderedPackageFiles(files);
   const chunks = [];
   let totalLength = 0;
   for (const [path, source] of ordered) {
@@ -264,13 +303,17 @@ export async function prepareBrowserPackages(options = {}, remainingLimits = {})
   for (const name of packageNames) {
     if (!PACKAGE_NAME.test(name)) throw new TypeError("dependencyLock contains invalid package name " + JSON.stringify(name) + ".");
     const record = lock.packages[name];
-    const resolvedPath = typeof record?.resolved === "string" && record.resolved.startsWith("file:")
-      ? record.resolved.slice(5) : "";
-    if (!isRecord(record) || !validSemver(record.version) || !INTEGRITY.test(record.integrity || "") ||
-        !resolvedPath || resolvedPath.startsWith("/") || resolvedPath.includes(String.fromCharCode(92)) ||
-        resolvedPath.includes(String.fromCharCode(0)) || resolvedPath.includes("?") || resolvedPath.includes("#") ||
-        resolvedPath.split("/").some(part => !part)) {
-      throw new Error("dependencyLock has an invalid version, integrity or local resolved source for " + name + ".");
+    const resolved = record?.resolved;
+    const resolvedValid = typeof resolved === "string" &&
+      (/^registry:sha256-[a-f0-9]{64}$/.test(resolved) ||
+       (resolved.startsWith("file:") && (() => {
+         const path = resolved.slice(5);
+         return Boolean(path) && !path.startsWith("/") &&
+           !path.includes(String.fromCharCode(92)) && !path.includes(String.fromCharCode(0)) &&
+           !path.includes("?") && !path.includes("#") && !path.split("/").some(part => !part);
+       })()));
+    if (!isRecord(record) || !validSemver(record.version) || !INTEGRITY.test(record.integrity || "") || !resolvedValid) {
+      throw new Error("dependencyLock has an invalid version, integrity or source reference for " + name + ".");
     }
     const approval = policy[name];
     if (!isRecord(approval) || approval.version !== record.version || approval.integrity !== record.integrity) {
