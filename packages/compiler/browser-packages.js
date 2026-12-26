@@ -215,7 +215,7 @@ export function resolveApprovedPackageImport(specifier, importerFile, packages, 
  * Verify a Vundeka lockfile against an IDE-host-owned exact version/integrity
  * allowlist and in-memory source snapshots. Does not fetch or evaluate code.
  */
-export async function prepareBrowserPackages(options = {}) {
+export async function prepareBrowserPackages(options = {}, remainingLimits = {}) {
   const lock = options.dependencyLock;
   const policy = options.packagePolicy;
   const sourceInput = options.packageSources;
@@ -229,7 +229,13 @@ export async function prepareBrowserPackages(options = {}) {
   if (!isRecord(policy)) throw new TypeError("packagePolicy must be a trusted host-owned package version/integrity allowlist.");
   const rootDependencies = validateDependencyMap(lock.dependencies, "dependencyLock.dependencies");
   const packageNames = Object.keys(lock.packages).sort((a, b) => a.localeCompare(b));
-  const sourceNames = entriesOf(sourceInput, "packageSources").map(([name]) => name).sort((a, b) => a.localeCompare(b));
+  const sourceNames = entriesOf(sourceInput ?? {}, "packageSources").map(([name]) => name).sort((a, b) => a.localeCompare(b));
+  const maxSourceBytes = remainingLimits.maxSourceBytes ?? 16_777_216;
+  const maxProjectSourceBytes = remainingLimits.maxProjectSourceBytes ?? 134_217_728;
+  const maxProjectModules = remainingLimits.maxProjectModules ?? 4096;
+  if (packageNames.length > maxProjectModules) {
+    throw new RangeError("Project resource limit exceeded: maxProjectModules is " + maxProjectModules + "; package lock contains " + packageNames.length + " packages.");
+  }
   if (sourceNames.length !== packageNames.length || sourceNames.some((name, index) => name !== packageNames[index])) {
     throw new Error("packageSources must contain exactly the packages recorded in dependencyLock.packages.");
   }
@@ -270,6 +276,20 @@ export async function prepareBrowserPackages(options = {}) {
     }
     const packageSourceEntry = sourceInput instanceof Map ? sourceInput.get(name) : sourceInput[name];
     const packageFiles = normalizePackageFiles(packageSourceEntry, name);
+    for (const [relativePath, source] of packageFiles) {
+      const bytes = encoder.encode(source).byteLength;
+      if (bytes > maxSourceBytes) {
+        throw new RangeError("Project resource limit exceeded: maxSourceBytes is " + maxSourceBytes + "; package " + name + "/" + relativePath + " contains " + bytes + " bytes.");
+      }
+      byteCount += bytes;
+      if (byteCount > maxProjectSourceBytes) {
+        throw new RangeError("Project resource limit exceeded: maxProjectSourceBytes is " + maxProjectSourceBytes + "; approved package snapshots contain at least " + byteCount + " bytes.");
+      }
+      if (/\.(?:vdk|paxi)$/i.test(relativePath)) sourceCount += 1;
+      if (sourceCount > maxProjectModules) {
+        throw new RangeError("Project resource limit exceeded: maxProjectModules is " + maxProjectModules + "; approved packages contain " + sourceCount + " source modules.");
+      }
+    }
     const actualIntegrity = await computeBrowserPackageIntegrity(packageFiles);
     if (actualIntegrity !== record.integrity) {
       throw new Error("SHA-256 integrity mismatch for package " + name + ".");
@@ -280,9 +300,6 @@ export async function prepareBrowserPackages(options = {}) {
       const virtualPath = root + relativePath;
       if (files.has(virtualPath)) throw new Error("Duplicate verified package file path " + virtualPath + ".");
       files.set(virtualPath, source);
-      const bytes = encoder.encode(source).byteLength;
-      byteCount += bytes;
-      if (/\.(?:vdk|paxi)$/i.test(relativePath)) sourceCount += 1;
     }
     packages.set(name, {
       version: record.version,
