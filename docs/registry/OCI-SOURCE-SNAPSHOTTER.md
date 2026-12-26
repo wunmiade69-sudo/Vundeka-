@@ -73,4 +73,4 @@ The existing image used by `createOciArtifactValidator()` is not automatically c
 
 ## Current implementation status
 
-This repository now contains the host-side execution adapter, output validation, schema and mocked-runner tests. It does **not** yet contain the snapshotter executable, its container image build definition or a published image digest. The end-to-end registry package source flow therefore still requires that image deliverable. The existing publish-validation callback remains unchanged and should continue using `createOciArtifactValidator()`.
+This repository contains the host-side execution adapter, a strict USTAR parser/CLI, a Dockerfile that requires a caller-supplied digest-pinned Node base image, the output schema and hostile-archive tests. It does **not** contain a built or published snapshotter image digest. Source extraction must not be enabled in a production deployment until the image is built reproducibly, tested with hostile archives, vulnerability-scanned, signed and pinned by digest. The existing publish-validation callback remains unchanged and should continue using `createOciArtifactValidator()`.
