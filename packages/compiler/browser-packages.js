@@ -256,6 +256,8 @@ export async function prepareBrowserPackages(options = {}, remainingLimits = {})
 
   const files = new Map();
   const packages = new Map();
+  let packageFileCount = 0;
+  const maxPackageFiles = Math.min(65_536, Math.max(16, maxProjectModules * 16));
   let byteCount = 0;
   let sourceCount = 0;
   const encoder = new TextEncoder();
@@ -276,6 +278,8 @@ export async function prepareBrowserPackages(options = {}, remainingLimits = {})
     }
     const packageSourceEntry = sourceInput instanceof Map ? sourceInput.get(name) : sourceInput[name];
     const packageFiles = normalizePackageFiles(packageSourceEntry, name);
+    packageFileCount += packageFiles.size;
+    if (packageFileCount > maxPackageFiles) throw new RangeError("Project resource limit exceeded: package snapshots contain more than " + maxPackageFiles + " files.");
     for (const [relativePath, source] of packageFiles) {
       const bytes = encoder.encode(source).byteLength;
       if (bytes > maxSourceBytes) {
