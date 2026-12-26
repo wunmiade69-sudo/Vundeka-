@@ -110,7 +110,9 @@ test('sourceSnapshotterArgs uses a digest-pinned no-network container and a scop
   assert.ok(args.includes('--security-opt=no-new-privileges'));
   assert.ok(args.includes('--pids-limit'));
   assert.ok(args.includes('type=bind,src=/quarantine/input,dst=/input,readonly'));
-  assert.ok(args.includes('type=bind,src=/quarantine/output,dst=/output'));
+  assert.ok(args.includes('--name'));
+  assert.ok(args.some(arg => arg.startsWith('/output:rw,noexec,nosuid,nodev,size=')));
+  assert.equal(args.some(arg => arg.includes('src=/quarantine/output')), false);
   assert.ok(args.includes('vundeka-package-snapshotter'));
   assert.ok(args.includes('/output/snapshot.json'));
   assert.ok(args.includes('--max-files'));
