@@ -383,8 +383,8 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     }
     if (moduleCache.has(file)) return moduleCache.get(file);
     active.push(file);
-    try {
     let currentImport = null;
+    try {
     const source = files.get(file);
     const parsed = parseModuleWithDiagnostics(source, {
       fileName: file,
