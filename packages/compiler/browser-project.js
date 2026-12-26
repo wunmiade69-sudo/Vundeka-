@@ -51,7 +51,7 @@ const BROWSER_EXPORTS = Object.freeze({
 
 function normalizeFilePath(value, label) {
   if (typeof value !== "string" || !value || value.startsWith("/") ||
-      value.includes("\\") || /[?#\\0]/.test(value)) {
+      value.includes("\\") || value.includes(String.fromCharCode(0)) || value.includes("?") || value.includes("#")) {
     throw new TypeError(label + " must be a non-empty, project-relative path.");
   }
   const segments = [];
@@ -207,7 +207,7 @@ function mapNodes(nodes, symbols, locals = new Set()) {
 
 function resolveRelativeImport(importer, specifier, files) {
   if (typeof specifier !== "string" || !specifier.startsWith(".") ||
-      specifier.includes("\\") || /[?#\\0]/.test(specifier)) {
+      specifier.includes("\\") || specifier.includes(String.fromCharCode(0)) || specifier.includes("?") || specifier.includes("#")) {
     throw new Error("Virtual project imports must use a relative .vdk or .paxi path; received " + JSON.stringify(specifier) + ".");
   }
   const baseParts = importer.split("/").slice(0, -1);
