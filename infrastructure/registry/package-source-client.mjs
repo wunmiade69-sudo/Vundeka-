@@ -224,7 +224,10 @@ function validatePackageSnapshot(files, metadata, coordinates) {
 function verifyMetadata(metadata, coordinates, options) {
   if (metadata.name !== coordinates.name || metadata.version !== coordinates.version ||
       metadata.format !== 1 || metadata.type !== 'source') {
-    throw new RegistryPackageSourceError('package_coordinate_mismatch', 'Registry version metadata does not match the requested package coordinate.');
+    throw new RegistryPackageSourceError('package_coordinate_mismatch', 'Registry version metadata does not match the requested package coordinate: ' + JSON.stringify({
+      received: { name: metadata?.name, version: metadata?.version, format: metadata?.format, type: metadata?.type },
+      expected: { name: coordinates.name, version: coordinates.version }
+    }));
   }
   if (metadata.status !== 'available') {
     throw new RegistryPackageSourceError('package_unavailable', 'Registry package version is not available for installation.');
