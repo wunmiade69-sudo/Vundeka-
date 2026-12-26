@@ -1,6 +1,6 @@
-# Build with --build-arg NODE_BASE_IMAGE=<trusted Node image>@sha256:<digest>.
-# The base image is intentionally caller-pinned; never build this worker from a mutable tag.
-ARG NODE_BASE_IMAGE
+# Official Node 24 Alpine multi-platform index digest. Override only with another independently verified digest.
+# Do not replace this with a mutable tag.
+ARG NODE_BASE_IMAGE=node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 FROM ${NODE_BASE_IMAGE}
 
 WORKDIR /opt/vundeka-snapshotter
