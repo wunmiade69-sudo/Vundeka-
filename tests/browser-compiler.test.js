@@ -199,7 +199,7 @@ export component Card() { text("blocked") }`
   assert.equal(result.success, false);
   assert.equal(result.code, null);
   assert.equal(result.diagnostics[0].file, "src/components/card.vdk", JSON.stringify(result.diagnostics));
-  assert.ok(result.diagnostics.some(item => /not in the browser compiler allowlist/.test(item.message)));
+  assert.ok(result.diagnostics.some(item => /not declared as a dependency of this project/.test(item.message)));
 });
 
 test("browser project compiler enforces virtual project source and dependency limits", async () => {
