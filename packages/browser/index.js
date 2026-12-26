@@ -170,3 +170,138 @@ export function replaceSelection(id, text) { return currentBridge().replaceSelec
 export function delay(milliseconds) { return currentBridge().delay(milliseconds); }
 
 export const browserCapabilities = Object.freeze([...CAPABILITIES]);
+
+
+const ISOLATED_FRAME_SANDBOX = "allow-scripts";
+
+/**
+ * Run already-compiled Vundeka JavaScript in a separate-origin opaque-origin
+ * iframe. The frame receives source through a one-use MessagePort; no DOM,
+ * clipboard, or host bridge is shared with the parent.
+ *
+ * The preview URL must serve the Vundeka isolated-preview bootstrap from an
+ * origin different from the IDE. Its server must send CORS headers for runtime
+ * ES modules imported by the generated program.
+ */
+export function createIsolatedPreviewFrame(options = {}) {
+  if (typeof document === "undefined") throw new Error("Isolated previews require a browser document.");
+  const previewUrl = options.previewUrl;
+  if (typeof previewUrl !== "string") throw new TypeError("previewUrl must be an absolute isolated-origin URL.");
+  const parsedUrl = new URL(previewUrl, globalThis.location?.href);
+  if (!["https:", "http:"].includes(parsedUrl.protocol)) throw new TypeError("Isolated preview URL must use HTTP or HTTPS.");
+  if (parsedUrl.origin === globalThis.location?.origin) {
+    throw new Error("The preview must use a separate origin from the IDE; a same-origin iframe is not an isolation boundary.");
+  }
+  const mountSelector = options.mountSelector ?? "#vundeka-preview";
+  if (typeof mountSelector !== "string" || !/^#[A-Za-z][A-Za-z0-9_-]*$/.test(mountSelector)) {
+    throw new TypeError("mountSelector must be a simple element id selector.");
+  }
+  const timeoutMs = options.timeoutMs ?? 10000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
+    throw new RangeError("timeoutMs must be between 100 and 60000.");
+  }
+
+  const iframe = document.createElement("iframe");
+  iframe.title = options.title ?? "Isolated Vundeka preview";
+  iframe.setAttribute("sandbox", ISOLATED_FRAME_SANDBOX);
+  iframe.setAttribute("referrerpolicy", "no-referrer");
+  iframe.setAttribute("allow", "");
+  iframe.src = parsedUrl.href;
+  iframe.style.width = "100%";
+  iframe.style.height = options.height ?? "480px";
+  iframe.style.border = "0";
+  iframe.style.display = "block";
+
+  let disposed = false;
+  let settled = false;
+  let timer;
+  let port;
+  let resolveReady;
+  let rejectReady;
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  const cleanupListeners = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    iframe.removeEventListener("load", onLoad);
+    iframe.removeEventListener("error", onError);
+  };
+  const cleanup = () => {
+    cleanupListeners();
+    if (port) { port.close(); port = null; }
+  };
+  const onError = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    rejectReady(new Error("The isolated preview origin failed to load."));
+  };
+  const onLoad = () => {
+    if (disposed || settled) return;
+    const channel = new MessageChannel();
+    port = channel.port1;
+    port.onmessage = event => {
+      const data = event.data;
+      if (!data || data.type !== "vundeka:preview-ready") return;
+      settled = true;
+      cleanupListeners();
+      resolveReady(Object.freeze({ iframe, status: data.status ?? "ready" }));
+    };
+    port.start();
+    iframe.contentWindow.postMessage({ type: "vundeka:preview-init", mountSelector }, "*", [channel.port2]);
+  };
+  iframe.addEventListener("load", onLoad);
+  iframe.addEventListener("error", onError);
+  timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    rejectReady(new Error("Timed out waiting for the isolated preview bootstrap."));
+  }, timeoutMs);
+
+  const container = options.container ?? document.body;
+  if (!container || typeof container.appendChild !== "function") {
+    cleanup();
+    throw new TypeError("container must be a DOM element.");
+  }
+  container.appendChild(iframe);
+
+  return Object.freeze({
+    iframe,
+    ready,
+    async run(compiled) {
+      if (disposed) throw new Error("The isolated preview has been disposed.");
+      const code = typeof compiled === "string" ? compiled : compiled?.code;
+      if (typeof code !== "string" || code.length === 0) throw new TypeError("run requires non-empty compiled JavaScript.");
+      const maxCodeBytes = options.maxCodeBytes ?? 2_000_000;
+      if (!Number.isSafeInteger(maxCodeBytes) || maxCodeBytes < 1 || maxCodeBytes > 8_000_000) {
+        throw new RangeError("maxCodeBytes must be an integer between 1 and 8000000.");
+      }
+      if (new TextEncoder().encode(code).byteLength > maxCodeBytes) {
+        throw new RangeError("Compiled preview exceeds the configured UTF-8 source limit.");
+      }
+      await ready;
+      if (disposed || !port) throw new Error("The isolated preview channel is unavailable.");
+      const result = await new Promise((resolve, reject) => {
+        const onMessage = event => {
+          if (event.data?.type !== "vundeka:preview-result") return;
+          clearTimeout(runTimeout);
+          port.removeEventListener("message", onMessage);
+          if (event.data.ok) resolve(event.data);
+          else reject(new Error(String(event.data.error || "Preview execution failed.")));
+        };
+        const runTimeout = setTimeout(() => {
+          port.removeEventListener("message", onMessage);
+          reject(new Error("The isolated preview did not respond to the run request."));
+        }, timeoutMs);
+        port.addEventListener("message", onMessage);
+        port.postMessage({ type: "vundeka:preview-run", code, mountSelector });
+      });
+      return result;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cleanup();
+      iframe.remove();
+    }
+  });
+}
