@@ -132,6 +132,20 @@ test("snapshotter validates checksums, archive end markers and UTF-8 content", (
   assert.throws(() => createSourceSnapshotFromTar(invalidUtf8), /not valid UTF-8/);
 });
 
+test("snapshotter bounds total tar headers including directory-only entries", () => {
+  const entries = [{ path: "package.json", content: packageManifest }];
+  for (let index = 0; index < 260; index += 1) {
+    entries.push({ path: "directory-" + index + "/", type: "5" });
+  }
+  const archive = createUstar(entries);
+  assert.throws(() => createSourceSnapshotFromTar(archive, {
+    maxFiles: 1,
+    maxFileBytes: 4096,
+    maxTotalBytes: 8192,
+    maxJsonBytes: 16_384
+  }), /max-archive-entries/);
+});
+
 test("snapshotter enforces per-file, aggregate, file-count and JSON limits", () => {
   const archive = createUstar([
     { path: "package.json", content: packageManifest },
