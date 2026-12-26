@@ -196,7 +196,6 @@ export function sourceSnapshotterArgs({
     "--tmpfs", `/output:rw,noexec,nosuid,nodev,size=${limits.maxSnapshotJsonBytes},mode=1777`,
     "--mount", `type=bind,src=${inputDir},dst=/input,readonly`,
     "--env", "HOME=/tmp", "--env", "TMPDIR=/tmp", image,
-    "vundeka-package-snapshotter",
     "--input", "/input/package.tar",
     "--output", "/output/snapshot.json",
     "--max-files", String(limits.maxFiles),
