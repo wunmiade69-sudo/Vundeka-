@@ -431,8 +431,9 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     let currentImport = null;
     try {
     const source = files.get(file);
+    const sourceName = displayFileName(file);
     const parsed = parseModuleWithDiagnostics(source, {
-      fileName: file,
+      fileName: sourceName,
       maxDiagnostics: options.maxDiagnostics
     });
     diagnostics.add(parsed.diagnostics);
@@ -441,10 +442,10 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       error.file = file;
       throw error;
     }
-    const ast = attachSourceContext(parsed.ast, { name: file, text: source });
-    for (const declaration of ast.imports || []) declaration.sourceFile = file;
-    annotateSource(ast.components, file);
-    for (const declaration of [...ast.functions, ...ast.constants]) declaration.sourceFile = file;
+    const ast = attachSourceContext(parsed.ast, { name: sourceName, text: source });
+    for (const declaration of ast.imports || []) declaration.sourceFile = sourceName;
+    annotateSource(ast.components, sourceName);
+    for (const declaration of [...ast.functions, ...ast.constants]) declaration.sourceFile = sourceName;
 
     const declarations = [...ast.components, ...ast.functions, ...ast.constants];
     const declarationNames = new Set();
@@ -480,7 +481,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         addBrowserImports(declaration, file, source, symbolMap, declarationNames, importAliases, prefix);
         continue;
       }
-      const dependencyFile = resolveRelativeImport(file, declaration.source, files);
+      const dependencyFile = resolveProjectImport(file, declaration.source);
       dependencies.push(dependencyFile);
       const dependency = await loadModule(dependencyFile, depth + 1);
       for (const specifier of declaration.specifiers) {
@@ -566,7 +567,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         addBrowserImports(declaration, normalizedEntry, entrySource, rootSymbols, rootNames, rootAliases, "VdkRoot");
         continue;
       }
-      const dependencyFile = resolveRelativeImport(normalizedEntry, declaration.source, files);
+      const dependencyFile = resolveProjectImport(normalizedEntry, declaration.source);
       moduleGraph[normalizedEntry].push(dependencyFile);
       const imported = await loadModule(dependencyFile, 1);
       for (const specifier of declaration.specifiers) {
@@ -613,6 +614,9 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     delete compilerOptions.source;
     delete compilerOptions.resourceLimits;
     delete compilerOptions.maxProjectDiagnostics;
+    delete compilerOptions.dependencyLock;
+    delete compilerOptions.packagePolicy;
+    delete compilerOptions.packageSources;
     const moduleCodegenOrder = [...resolvedFiles];
     const moduleCodegen = Object.create(null);
     for (const moduleId of moduleCodegenOrder) {
@@ -628,16 +632,17 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       diagnostics: finalDiagnostics,
       code: hasErrors ? null : result.code,
       runtimeTarget: compilerOptions.runtimeTarget,
-      modules: moduleCodegenOrder,
+      modules: moduleCodegenOrder.map(displayFileName),
+      packages: Object.fromEntries([...approvedPackages.packages].map(([name, record]) => [name, { version: record.version, integrity: record.integrity }])),
       moduleGraph: Object.fromEntries(Object.entries(moduleGraph).map(([file, dependencies]) => [
-        file, [...new Set(dependencies)].sort()
+        displayFileName(file), [...new Set(dependencies)].map(displayFileName).sort()
       ]))
     };
   } catch (error) {
     diagnostics.add([createDiagnostic(
       error.message || String(error),
       error.node || rootImportDeclaration,
-      error.file || error.sourceFile || normalizedEntry,
+      displayFileName(error.file || error.sourceFile || normalizedEntry),
       files.get(error.file || error.sourceFile || normalizedEntry) || "",
       error.diagnosticCode || "PAXI3020"
     )]);
