@@ -2,10 +2,9 @@
  * Browser-safe virtual project compiler.
  *
  * Compiles an in-memory .vdk/.paxi project without Node filesystem APIs.
- * Only relative Vundeka source imports and the curated @vundeka/browser API
- * are resolvable. Third-party JavaScript and npm imports are intentionally
- * rejected until a separately pinned, integrity-verified package policy is
- * supplied by a trusted IDE host.
+ * Resolves relative Vundeka modules plus exact host-approved Vundeka source
+ * packages verified against the project lockfile and an IDE-host policy.
+ * Arbitrary npm, JavaScript and TypeScript imports remain rejected.
  */
 import {
   compileProgram,
@@ -18,6 +17,11 @@ import {
   createCompilerDiagnostic,
   CompilerDiagnosticCode
 } from "./src/diagnostics.js";
+import {
+  prepareBrowserPackages,
+  packageForVirtualFile,
+  resolveApprovedPackageImport
+} from "./browser-packages.js";
 
 const BUILTINS = new Set(["vundeka/ui", "paxi/ui", "vundeka/http", "paxi/http"]);
 const RESERVED_NAMES = new Set(["UI", "HTTP", "h", "render", "createStore", "createHttpClient", "URLSearchParams"]);
@@ -50,7 +54,7 @@ const BROWSER_EXPORTS = Object.freeze({
 });
 
 function normalizeFilePath(value, label) {
-  if (typeof value !== "string" || !value || value.startsWith("/") ||
+  if (typeof value !== "string" || !value || value.length > 1024 || value.startsWith("/") ||
       value.includes("\\") || value.includes(String.fromCharCode(0)) || value.includes("?") || value.includes("#")) {
     throw new TypeError(label + " must be a non-empty, project-relative path.");
   }
@@ -73,6 +77,10 @@ function normalizeFiles(input, entryFile, options) {
   if (input instanceof Map) {
     for (const [name, source] of input) {
       const normalized = normalizeFilePath(name, "Virtual file name");
+      if (normalized.split("/")[0] === "__vundeka_packages__") {
+        throw new TypeError("The __vundeka_packages__ path is reserved for host-verified package snapshots.");
+      }
+      if (!/\.(vdk|paxi)$/i.test(normalized)) throw new TypeError("Virtual project files must use .vdk or .paxi source extensions.");
       if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
       files.set(normalized, source);
     }
@@ -80,6 +88,10 @@ function normalizeFiles(input, entryFile, options) {
       (Object.getPrototypeOf(input) === Object.prototype || Object.getPrototypeOf(input) === null)) {
     for (const [name, source] of Object.entries(input)) {
       const normalized = normalizeFilePath(name, "Virtual file name");
+      if (normalized.split("/")[0] === "__vundeka_packages__") {
+        throw new TypeError("The __vundeka_packages__ path is reserved for host-verified package snapshots.");
+      }
+      if (!/\.(vdk|paxi)$/i.test(normalized)) throw new TypeError("Virtual project files must use .vdk or .paxi source extensions.");
       if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
       files.set(normalized, source);
     }
@@ -298,16 +310,16 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   if (!Number.isSafeInteger(maxDiagnostics) || maxDiagnostics < 1 || maxDiagnostics > 50_000) {
     throw new RangeError("maxProjectDiagnostics must be an integer between 1 and 50000.");
   }
-  if (files.size > limits.maxProjectModules) {
-    const diagnostic = createDiagnostic(
-      "Project resource limit exceeded: maxProjectModules is " + limits.maxProjectModules + "; the virtual project contains " + files.size + " source files.",
-      null, normalizedEntry, files.get(normalizedEntry), CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
-    );
-    return makeFailure([diagnostic]);
-  }
 
   const encoder = new TextEncoder();
-  let totalBytes = 0;
+  const projectSourceCount = [...files.keys()].filter(file => /\.(vdk|paxi)$/i.test(file)).length;
+  if (projectSourceCount > limits.maxProjectModules) {
+    return makeFailure([createDiagnostic(
+      "Project resource limit exceeded: maxProjectModules is " + limits.maxProjectModules + "; the virtual project contains " + projectSourceCount + " source modules.",
+      null, normalizedEntry, files.get(normalizedEntry), CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
+    )]);
+  }
+  let projectBytes = 0;
   for (const [name, source] of files) {
     const bytes = encoder.encode(source).byteLength;
     if (bytes > limits.maxSourceBytes) {
@@ -316,14 +328,26 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         null, name, source, CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
       )]);
     }
-    totalBytes += bytes;
-    if (totalBytes > limits.maxProjectSourceBytes) {
+    projectBytes += bytes;
+    if (projectBytes > limits.maxProjectSourceBytes) {
       return makeFailure([createDiagnostic(
-        "Project resource limit exceeded: maxProjectSourceBytes is " + limits.maxProjectSourceBytes + "; the virtual project contains at least " + totalBytes + " bytes.",
+        "Project resource limit exceeded: maxProjectSourceBytes is " + limits.maxProjectSourceBytes + "; the virtual project contains at least " + projectBytes + " bytes.",
         null, name, source, CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
       )]);
     }
   }
+
+  const approvedPackages = await prepareBrowserPackages(options, {
+    maxSourceBytes: limits.maxSourceBytes,
+    maxProjectSourceBytes: limits.maxProjectSourceBytes - projectBytes,
+    maxProjectModules: limits.maxProjectModules - projectSourceCount
+  });
+  for (const [packageFile, source] of approvedPackages.files) {
+    if (files.has(packageFile)) throw new Error("Virtual project file conflicts with a reserved verified package path: " + packageFile);
+    files.set(packageFile, source);
+  }
+  const sourceModuleCount = projectSourceCount + approvedPackages.sourceCount;
+  const totalBytes = projectBytes + approvedPackages.byteCount;
 
   const diagnostics = createDiagnosticCollector(maxDiagnostics);
   const moduleCache = new Map();
@@ -338,6 +362,32 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   const usedSymbols = new Set();
   let moduleCounter = 0;
   let rootAst = null;
+
+  function displayFileName(file) {
+    const owner = packageForVirtualFile(file, approvedPackages.packages);
+    return owner ? owner.name + "/" + file.slice(owner.record.virtualRoot.length) : file;
+  }
+
+  function resolveProjectImport(importer, specifier) {
+    if (typeof specifier === "string" && specifier.startsWith(".")) {
+      const resolved = resolveRelativeImport(importer, specifier, files);
+      const importerPackage = packageForVirtualFile(importer, approvedPackages.packages);
+      const targetPackage = packageForVirtualFile(resolved, approvedPackages.packages);
+      if (importerPackage && (!targetPackage || targetPackage.name !== importerPackage.name)) {
+        throw new Error("Relative imports from package " + importerPackage.name + " must remain inside that package; use a declared package specifier for dependencies.");
+      }
+      if (!importerPackage && targetPackage) {
+        throw new Error("Project files must import verified packages by their declared package specifier, not by an internal snapshot path.");
+      }
+      return resolved;
+    }
+    return resolveApprovedPackageImport(
+      specifier,
+      importer,
+      approvedPackages.packages,
+      approvedPackages.rootDependencies
+    );
+  }
 
   function addBrowserImports(declaration, ownerFile, ownerSource, symbolMap, localNames, importAliases, symbolPrefix) {
     if (declaration.source !== "@vundeka/browser") {
@@ -386,8 +436,9 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     let currentImport = null;
     try {
     const source = files.get(file);
+    const sourceName = displayFileName(file);
     const parsed = parseModuleWithDiagnostics(source, {
-      fileName: file,
+      fileName: sourceName,
       maxDiagnostics: options.maxDiagnostics
     });
     diagnostics.add(parsed.diagnostics);
@@ -396,10 +447,10 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       error.file = file;
       throw error;
     }
-    const ast = attachSourceContext(parsed.ast, { name: file, text: source });
-    for (const declaration of ast.imports || []) declaration.sourceFile = file;
-    annotateSource(ast.components, file);
-    for (const declaration of [...ast.functions, ...ast.constants]) declaration.sourceFile = file;
+    const ast = attachSourceContext(parsed.ast, { name: sourceName, text: source });
+    for (const declaration of ast.imports || []) declaration.sourceFile = sourceName;
+    annotateSource(ast.components, sourceName);
+    for (const declaration of [...ast.functions, ...ast.constants]) declaration.sourceFile = sourceName;
 
     const declarations = [...ast.components, ...ast.functions, ...ast.constants];
     const declarationNames = new Set();
@@ -435,7 +486,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         addBrowserImports(declaration, file, source, symbolMap, declarationNames, importAliases, prefix);
         continue;
       }
-      const dependencyFile = resolveRelativeImport(file, declaration.source, files);
+      const dependencyFile = resolveProjectImport(file, declaration.source);
       dependencies.push(dependencyFile);
       const dependency = await loadModule(dependencyFile, depth + 1);
       for (const specifier of declaration.specifiers) {
@@ -521,7 +572,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         addBrowserImports(declaration, normalizedEntry, entrySource, rootSymbols, rootNames, rootAliases, "VdkRoot");
         continue;
       }
-      const dependencyFile = resolveRelativeImport(normalizedEntry, declaration.source, files);
+      const dependencyFile = resolveProjectImport(normalizedEntry, declaration.source);
       moduleGraph[normalizedEntry].push(dependencyFile);
       const imported = await loadModule(dependencyFile, 1);
       for (const specifier of declaration.specifiers) {
@@ -568,6 +619,9 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     delete compilerOptions.source;
     delete compilerOptions.resourceLimits;
     delete compilerOptions.maxProjectDiagnostics;
+    delete compilerOptions.dependencyLock;
+    delete compilerOptions.packagePolicy;
+    delete compilerOptions.packageSources;
     const moduleCodegenOrder = [...resolvedFiles];
     const moduleCodegen = Object.create(null);
     for (const moduleId of moduleCodegenOrder) {
@@ -583,16 +637,17 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       diagnostics: finalDiagnostics,
       code: hasErrors ? null : result.code,
       runtimeTarget: compilerOptions.runtimeTarget,
-      modules: moduleCodegenOrder,
+      modules: moduleCodegenOrder.map(displayFileName),
+      packages: Object.fromEntries([...approvedPackages.packages].map(([name, record]) => [name, { version: record.version, integrity: record.integrity }])),
       moduleGraph: Object.fromEntries(Object.entries(moduleGraph).map(([file, dependencies]) => [
-        file, [...new Set(dependencies)].sort()
+        displayFileName(file), [...new Set(dependencies)].map(displayFileName).sort()
       ]))
     };
   } catch (error) {
     diagnostics.add([createDiagnostic(
       error.message || String(error),
       error.node || rootImportDeclaration,
-      error.file || error.sourceFile || normalizedEntry,
+      displayFileName(error.file || error.sourceFile || normalizedEntry),
       files.get(error.file || error.sourceFile || normalizedEntry) || "",
       error.diagnosticCode || "PAXI3020"
     )]);

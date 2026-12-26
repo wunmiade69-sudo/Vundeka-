@@ -143,7 +143,7 @@ if (!project.success) {
 
 The `source` option can override the entry file in `files` with the current unsaved editor buffer. File paths must remain within the virtual project root. Resource limits apply to all supplied files, including files not reachable from the entry point. The resolver detects missing files, circular imports, missing exports and conflicting aliases; imported declarations are linked into the same compiler program before semantic analysis and code generation. Diagnostics retain the source file path and line/column information.
 
-The browser project resolver's current import policy is intentionally narrow: relative Vundeka source files, built-in Vundeka UI/HTTP modules, and named exports from `@vundeka/browser` are allowed. Default imports from local Vundeka source files, bare npm specifiers, and arbitrary JavaScript/TypeScript imports are rejected. The browser compiler does not yet fetch packages from a registry. A subsequent package-resolution milestone must add an IDE-host-controlled package allowlist, exact version pins, lockfile validation and content-integrity verification before any third-party package source can be loaded. Do not widen browser imports to arbitrary modules to work around this boundary.
+The browser project compiler allows relative Vundeka source imports, built-in Vundeka UI/HTTP modules, named exports from `@vundeka/browser`, and exact host-approved Vundeka source packages whose bytes match the project lockfile and host policy. JavaScript/TypeScript package entrypoints, arbitrary npm packages, dynamic imports and registry access from the browser compiler remain disabled.
 
 `runInBrowser()` remains a trusted-development convenience and mounts into the current document. For untrusted or community-authored code, use the isolated preview host:
 
@@ -168,7 +168,49 @@ preview.dispose();
 
 The helper uses `sandbox="allow-scripts"` without `allow-same-origin`, an opaque origin, no referrer, an explicit restrictive CSP, and a transferred `MessagePort`. It rejects same-origin preview URLs and bounds source size and startup time. No clipboard, parent DOM, or host bridge is granted to the preview. The preview origin must be separate at the origin level (different scheme/host/port). Configure a **response-header** Content Security Policy on the preview origin (the static HTML intentionally does not guess the trusted runtime origin), for example: `default-src 'none'; script-src 'self' blob: https://ide.example.com; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'`. Replace `https://ide.example.com` with the exact origin serving the compiler-generated Vundeka runtime modules. That runtime origin must also enable CORS for the preview origin. Do not use a wildcard script source or wildcard CORS in production. Prefer a dedicated registrable domain, not a sibling path on the IDE origin. This isolates browser authority; it is not an OS process boundary, so enforce server-side resource limits and avoid granting network access to sensitive internal services.
 
-The browser compiler still compiles one app source file at a time. Multi-file virtual project resolution and an explicit npm package allowlist are the next compiler milestone; do not work around the current boundary by enabling arbitrary JavaScript/TypeScript imports.
+## Verified package dependencies in browser IDEs
+
+The multi-file browser compiler can consume a Vundeka v1 lockfile and host-supplied package source snapshots. It verifies the snapshots against the same deterministic SHA-256 format used by the Node package manager. It does not download packages or trust a lockfile by itself.
+
+The IDE host must supply three separate inputs:
+
+- `dependencyLock`: the project's `vundeka.lock.json`.
+- `packagePolicy`: a host-owned allowlist mapping each approved package name to one exact `version` and one exact `integrity` value. This must come from trusted IDE configuration, not from the project or its source files.
+- `packageSources`: the in-memory files for each locked package, including its `package.json` and exported `.vdk`/`.paxi` files.
+
+```js
+import { compileProjectForBrowser } from "@vundeka/compiler/browser";
+
+const compiled = await compileProjectForBrowser("src/main.vdk", {
+  files: editorFiles,
+  dependencyLock: projectLockfile,
+  // Inject this from trusted IDE policy. Never derive it from project input.
+  packagePolicy: {
+    "@acme/ui-kit": {
+      version: "1.2.0",
+      integrity: "sha256-[64 lowercase hexadecimal characters]"
+    }
+  },
+  // Snapshots are supplied by the host after its own package retrieval step.
+  packageSources: {
+    "@acme/ui-kit": {
+      "package.json": packageJsonText,
+      "src/index.vdk": packageSourceText
+    }
+  }
+});
+
+if (!compiled.success) {
+  renderDiagnostics(compiled.diagnostics);
+} else {
+  console.log(compiled.packages, compiled.moduleGraph, compiled.code);
+}
+```
+
+The compiler requires every locked package to be reachable from the project's direct dependencies, requires an exact host-policy version/integrity match, validates the package manifest and export map, checks package dependency declarations against the lockfile, and recomputes the SHA-256 hash of every supplied package file. Its hash format is identical to the Node package manager: sorted relative path, NUL separator, UTF-8 byte length, NUL separator, file bytes, NUL separator. Package resolution supports named exports from Vundeka source packages only. Relative imports from a package cannot escape that package; imports of other packages must be declared dependencies of the importing package.
+
+Only `.vdk` and `.paxi` files can be package exports. JavaScript/TypeScript entrypoints, arbitrary npm packages, undeclared dependencies, mutable version ranges and unapproved package bytes remain rejected. The browser compiler does not fetch packages from a registry; a trusted host or build service is responsible for retrieving and supplying the exact package snapshots. Package integrity is a content check, not a trust guarantee: the IDE host must approve package names, versions and hashes before passing them to the compiler. Untrusted compiled applications should still run inside the separate-origin isolated preview described above.
+
 
 ## Runnable example
 

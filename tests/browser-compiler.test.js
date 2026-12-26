@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { compileForBrowser, compileProjectForBrowser } from "../packages/compiler/browser.js";
 
 const editorSource = `import UI from "vundeka/ui"
@@ -198,7 +199,7 @@ export component Card() { text("blocked") }`
   assert.equal(result.success, false);
   assert.equal(result.code, null);
   assert.equal(result.diagnostics[0].file, "src/components/card.vdk", JSON.stringify(result.diagnostics));
-  assert.ok(result.diagnostics.some(item => /not in the browser compiler allowlist/.test(item.message)));
+  assert.ok(result.diagnostics.some(item => /not declared as a dependency of this project/.test(item.message)));
 });
 
 test("browser project compiler enforces virtual project source and dependency limits", async () => {
@@ -253,4 +254,210 @@ export component CopyButton() {
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.ok(result.code.includes("/packages/browser/index.js"));
   assert.match(result.code, /copyText as/);
+});
+
+
+function createTestSourcePackage(name, version, source, dependencies = {}, exports = { ".": "./src/index.vdk" }) {
+  const files = {
+    "package.json": JSON.stringify({
+      name,
+      version,
+      dependencies,
+      vundeka: { format: 1, type: "source", exports }
+    }),
+    "src/index.vdk": source
+  };
+  const hash = createHash("sha256");
+  for (const [path, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = Buffer.from(content, "utf8");
+    hash.update(path).update("\0");
+    hash.update(String(bytes.length)).update("\0");
+    hash.update(bytes);
+    hash.update("\0");
+  }
+  return { name, version, files, integrity: "sha256-" + hash.digest("hex") };
+}
+
+function createBrowserPackageOptions(packages, directDependencies) {
+  const records = Object.fromEntries(Object.entries(packages).map(([name, item]) => [name, {
+    version: item.version,
+    resolved: "file:packages-local/" + name,
+    integrity: item.integrity,
+    dependencies: item.dependencies
+  }]));
+  return {
+    dependencyLock: {
+      lockfileVersion: 1,
+      project: { name: "browser-ide-demo", version: "1.0.0" },
+      dependencies: directDependencies,
+      packages: records
+    },
+    packagePolicy: Object.fromEntries(Object.entries(packages).map(([name, item]) => [name, {
+      version: item.version,
+      integrity: item.integrity
+    }])),
+    packageSources: Object.fromEntries(Object.entries(packages).map(([name, item]) => [name, item.files]))
+  };
+}
+
+test("browser project compiler verifies and compiles exact host-approved source package snapshots", async () => {
+  const tokens = createTestSourcePackage(
+    "@acme/tokens",
+    "1.0.0",
+    'export component BrandBadge() { text("verified brand") }'
+  );
+  const uiKit = createTestSourcePackage(
+    "@acme/ui-kit",
+    "1.2.0",
+    `import { BrandBadge } from "@acme/tokens"
+export component ProductCard(title) {
+  card {
+    heading(title, level: 2)
+    BrandBadge()
+  }
+}`,
+    { "@acme/tokens": "file:../tokens" }
+  );
+  const packageOptions = createBrowserPackageOptions({
+    "@acme/ui-kit": { ...uiKit, dependencies: { "@acme/tokens": "file:../tokens" } },
+    "@acme/tokens": { ...tokens, dependencies: {} }
+  }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
+
+  const result = await compileProjectForBrowser("src/main.vdk", {
+    ...packageOptions,
+    files: {
+      "src/main.vdk": `import UI from "vundeka/ui"
+import { ProductCard } from "@acme/ui-kit"
+app VerifiedPackages {
+  page Home {
+    ProductCard("Approved package")
+  }
+}`
+    }
+  });
+
+  assert.equal(result.success, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.modules, [
+    "@acme/tokens/src/index.vdk",
+    "@acme/ui-kit/src/index.vdk"
+  ]);
+  assert.deepEqual(result.moduleGraph["@acme/ui-kit/src/index.vdk"], [
+    "@acme/tokens/src/index.vdk"
+  ]);
+  assert.equal(result.packages["@acme/ui-kit"].version, "1.2.0");
+  assert.equal(result.packages["@acme/tokens"].version, "1.0.0");
+  assert.match(result.code, /Approved package/);
+});
+
+test("browser project compiler rejects package bytes that differ from the locked SHA-256 integrity", async () => {
+  const pkg = createTestSourcePackage("@acme/ui-kit", "1.2.0", 'export component Card() { text("locked") }');
+  const options = createBrowserPackageOptions({
+    "@acme/ui-kit": { ...pkg, dependencies: {} }
+  }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
+  options.packageSources["@acme/ui-kit"]["src/index.vdk"] = 'export component Card() { text("tampered") }';
+
+  await assert.rejects(
+    compileProjectForBrowser("main.vdk", {
+      ...options,
+      files: {
+        "main.vdk": `import UI from "vundeka/ui"
+import { Card } from "@acme/ui-kit"
+app IntegrityFailure { page Home { Card() } }`
+      }
+    }),
+    /SHA-256 integrity mismatch/
+  );
+});
+
+test("browser project compiler requires host approval for the exact lockfile package version and integrity", async () => {
+  const pkg = createTestSourcePackage("@acme/ui-kit", "1.2.0", 'export component Card() { text("approved") }');
+  const options = createBrowserPackageOptions({
+    "@acme/ui-kit": { ...pkg, dependencies: {} }
+  }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
+  options.packagePolicy["@acme/ui-kit"].version = "1.1.0";
+
+  await assert.rejects(
+    compileProjectForBrowser("main.vdk", {
+      ...options,
+      files: { "main.vdk": `import UI from "vundeka/ui"
+app ApprovalFailure { page Home { text("not approved") } }` }
+    }),
+    /not approved at the exact locked version and SHA-256 integrity/
+  );
+});
+
+test("browser project compiler denies packages outside the root dependency lock and package dependency declarations", async () => {
+  const pkg = createTestSourcePackage("@acme/ui-kit", "1.2.0", 'export component Card() { text("approved") }');
+  const packageOptions = createBrowserPackageOptions({
+    "@acme/ui-kit": { ...pkg, dependencies: {} }
+  }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
+  const undeclaredRoot = await compileProjectForBrowser("main.vdk", {
+    ...packageOptions,
+    files: {
+      "main.vdk": `import UI from "vundeka/ui"
+import { Missing } from "@acme/unknown"
+app DeniedRootPackage { page Home { text("blocked") } }`
+    }
+  });
+  assert.equal(undeclaredRoot.success, false);
+  assert.ok(undeclaredRoot.diagnostics.some(item => /not declared as a dependency of this project/.test(item.message)));
+
+  const tokens = createTestSourcePackage("@acme/tokens", "1.0.0", 'export component BrandBadge() { text("badge") }');
+  const kitWithUndeclaredImport = createTestSourcePackage(
+    "@acme/ui-kit",
+    "1.2.0",
+    `import { BrandBadge } from "@acme/tokens"
+export component Card() { BrandBadge() }`
+  );
+  const badGraph = createBrowserPackageOptions({
+    "@acme/ui-kit": { ...kitWithUndeclaredImport, dependencies: {} },
+    "@acme/tokens": { ...tokens, dependencies: {} }
+  }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
+  await assert.rejects(compileProjectForBrowser("main.vdk", {
+    ...badGraph,
+    files: {
+      "main.vdk": `import UI from "vundeka/ui"
+import { Card } from "@acme/ui-kit"
+app DeniedTransitivePackage { page Home { Card() } }`
+    }
+  }), error => error.message.includes("unreachable packages: @acme/tokens"));
+});
+
+test("browser project compiler rejects JavaScript package entrypoints even when the host attempts to approve them", async () => {
+  const files = {
+    "package.json": JSON.stringify({
+      name: "@acme/javascript-only",
+      version: "1.0.0",
+      vundeka: { format: 1, type: "source", exports: { ".": "./src/index.js" } }
+    }),
+    "src/index.js": "export const value = 1;"
+  };
+  const hash = createHash("sha256");
+  for (const [path, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = Buffer.from(content, "utf8");
+    hash.update(path).update("\0").update(String(bytes.length)).update("\0").update(bytes).update("\0");
+  }
+  const integrity = "sha256-" + hash.digest("hex");
+  await assert.rejects(
+    compileProjectForBrowser("main.vdk", {
+      files: { "main.vdk": `import UI from "vundeka/ui"
+app JavaScriptDenied { page Home { text("blocked") } }` },
+      dependencyLock: {
+        lockfileVersion: 1,
+        project: { name: "browser-ide-demo", version: "1.0.0" },
+        dependencies: { "@acme/javascript-only": "file:packages/javascript-only" },
+        packages: {
+          "@acme/javascript-only": {
+            version: "1.0.0",
+            resolved: "file:packages/javascript-only",
+            integrity,
+            dependencies: {}
+          }
+        }
+      },
+      packagePolicy: { "@acme/javascript-only": { version: "1.0.0", integrity } },
+      packageSources: { "@acme/javascript-only": files }
+    }),
+    /must target a package-relative .vdk or .paxi file/
+  );
 });
