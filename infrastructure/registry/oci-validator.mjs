@@ -7,11 +7,18 @@ import { join, resolve } from "node:path";
 
 const IMAGE = /^.+@sha256:[a-f0-9]{64}$/;
 
+function assertSafeDockerPath(value, label) {
+  if (typeof value !== "string" || !value.startsWith("/") ||
+      value.includes(",") || value.includes(String.fromCharCode(0)) ||
+      value.includes("\\n") || value.includes("\\r")) {
+    throw new TypeError(label + " must be an absolute path without Docker mount delimiters or control characters.");
+  }
+}
+
 export function validatorArgs({ image, inputDir, outputDir, memory = "256m", cpus = "1", pids = 64 }) {
   if (typeof image !== "string" || !IMAGE.test(image)) throw new TypeError("Validator image must be pinned by sha256 digest");
-  if (typeof inputDir !== "string" || !inputDir.startsWith("/") || typeof outputDir !== "string" || !outputDir.startsWith("/")) {
-    throw new TypeError("Input and output directories must be absolute host paths");
-  }
+  assertSafeDockerPath(inputDir, "Validator input directory");
+  assertSafeDockerPath(outputDir, "Validator output directory");
   if (!/^\d+(m|g)$/.test(memory) || !/^\d+(\.\d+)?$/.test(String(cpus)) || !Number.isInteger(pids) || pids < 1 || pids > 256) {
     throw new TypeError("Invalid validator resource limits");
   }
@@ -171,10 +178,10 @@ export function sourceSnapshotterArgs({
   if (typeof image !== "string" || !IMAGE.test(image)) {
     throw new TypeError("Snapshotter image must be pinned by sha256 digest.");
   }
-  if (typeof inputDir !== "string" || !inputDir.startsWith("/") ||
-      typeof outputDir !== "string" || !outputDir.startsWith("/") ||
-      typeof containerName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(containerName)) {
-    throw new TypeError("Input/output directories and container name are invalid.");
+  assertSafeDockerPath(inputDir, "Snapshotter input directory");
+  assertSafeDockerPath(outputDir, "Snapshotter output directory");
+  if (typeof containerName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(containerName)) {
+    throw new TypeError("Snapshotter container name is invalid.");
   }
   if (!/^\d+(m|g)$/.test(memory) || !/^\d+(\.\d+)?$/.test(String(cpus)) ||
       !Number.isInteger(pids) || pids < 1 || pids > 256) {
