@@ -91,7 +91,7 @@ export interface BrowserProjectCompilerOptions extends BrowserCompilerOptions {
 export interface BrowserProjectCompileResult extends BrowserCompileResult {
   modules: string[];
   moduleGraph: Record<string, string[]>;
-  packages: Record<string, { version: string; integrity: string }>;
+  packages?: Record<string, { version: string; integrity: string }>;
   runtimeTarget?: "frontend" | "legacy";
 }
 
