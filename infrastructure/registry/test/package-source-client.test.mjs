@@ -149,7 +149,10 @@ test('verified registry snapshots produce exact browser compiler lock, policy an
 
 test('registry package source client rejects invalid signatures before downloading artifacts', async t => {
   const metadata = createMetadata();
-  metadata.provenance.envelope.signature = Buffer.alloc(64, 9).toString('base64');
+  metadata.provenance = {
+    ...metadata.provenance,
+    envelope: { ...metadata.provenance.envelope, signature: Buffer.alloc(64, 9).toString('base64') }
+  };
   const fixture = createClientFixture(t, { metadata });
 
   await assert.rejects(
@@ -161,11 +164,11 @@ test('registry package source client rejects invalid signatures before downloadi
 });
 
 test('registry package source client rejects tampered artifact bytes before isolated unpacking', async t => {
-  const fixture = createClientFixture(t, { artifactBytes: Buffer.from('tampered bytes') });
+  const fixture = createClientFixture(t, { artifactBytes: Buffer.from('x'.repeat(archive.byteLength)) });
 
   await assert.rejects(
     fixture.client.loadPackage({ name: packageName, version: packageVersion }),
-    error => error instanceof RegistryPackageSourceError && error.code === 'artifact_size_mismatch'
+    error => error instanceof RegistryPackageSourceError && error.code === 'artifact_integrity_mismatch'
   );
   assert.equal(fixture.unpackCalls, 0);
 });
