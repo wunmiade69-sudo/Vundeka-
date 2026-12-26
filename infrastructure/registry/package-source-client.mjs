@@ -154,9 +154,39 @@ async function normalizeSnapshotFiles(input, options) {
   return { files, totalBytes };
 }
 
+function orderedPackageFiles(files) {
+  const root = new Map();
+  for (const [path, source] of files) {
+    const parts = path.split('/');
+    let directory = root;
+    for (let index = 0; index < parts.length; index += 1) {
+      const name = parts[index];
+      const final = index === parts.length - 1;
+      const existing = directory.get(name);
+      if (final) {
+        if (existing) throw new RegistryPackageSourceError('snapshot_path_collision', 'Package file/directory path collision at ' + path + '.');
+        directory.set(name, { kind: 'file', path, source });
+      } else {
+        if (existing?.kind === 'file') throw new RegistryPackageSourceError('snapshot_path_collision', 'Package file/directory path collision at ' + path + '.');
+        if (!existing) directory.set(name, { kind: 'directory', children: new Map() });
+        directory = directory.get(name).children;
+      }
+    }
+  }
+  const ordered = [];
+  function walk(directory) {
+    for (const [, entry] of [...directory.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (entry.kind === 'file') ordered.push([entry.path, entry.source]);
+      else walk(entry.children);
+    }
+  }
+  walk(root);
+  return ordered;
+}
+
 function computeSourceIntegrity(files) {
   const hash = createHash('sha256');
-  for (const [path, text] of [...files.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [path, text] of orderedPackageFiles(files)) {
     const bytes = Buffer.from(text, 'utf8');
     hash.update(path).update('\0');
     hash.update(String(bytes.byteLength)).update('\0');
