@@ -7,6 +7,7 @@
  */
 import { compileProgram, parseWithDiagnostics } from "./index.js";
 import { attachSourceContext, createCompilerDiagnostic } from "./src/diagnostics.js";
+export { compileProjectForBrowser } from "./browser-project.js";
 
 const BUILTINS = new Set(["vundeka/ui", "paxi/ui", "vundeka/http", "paxi/http"]);
 const BROWSER_EXPORTS = Object.freeze({
