@@ -290,7 +290,8 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     throw new TypeError("Browser project compiler options must be an object.");
   }
   const normalizedEntry = normalizeFilePath(entryFile, "Entry file");
-  if (!/\\.(vdk|paxi)$/i.test(normalizedEntry)) throw new TypeError("Entry file must use the .vdk or .paxi extension.");
+  const lowerEntry = normalizedEntry.toLowerCase();
+  if (!lowerEntry.endsWith(".vdk") && !lowerEntry.endsWith(".paxi")) throw new TypeError("Entry file must use the .vdk or .paxi extension.");
   const files = normalizeFiles(options.files, normalizedEntry, options);
   const limits = resolveLimits(options.resourceLimits);
   const maxDiagnostics = options.maxProjectDiagnostics ?? 500;
