@@ -11,6 +11,7 @@ import {
   RegistryPackageSourceError
 } from '../package-source-client.mjs';
 import { signProvenance } from '../provenance.mjs';
+import { createOciSourceSnapshotUnpacker } from '../oci-validator.mjs';
 
 const packageName = '@studio/ui';
 const packageVersion = '1.2.3';
@@ -280,4 +281,39 @@ test("registry source integrity matches the existing package manager's sorted di
     await writeFile(target, source);
   }
   assert.equal(result.sourceIntegrity, await computePackageIntegrity(root));
+});
+
+
+test('registry package source client accepts the OCI snapshot adapter output without host-side archive extraction', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-registry-oci-snapshot-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = packageFiles();
+  const snapshotManifest = {
+    format: 'vundeka.package.source-snapshot.v1',
+    files: [...files.entries()].map(([path, content]) => ({ path, content }))
+  };
+  const unpackArchive = createOciSourceSnapshotUnpacker({
+    image: 'registry.example/snapshotter@sha256:' + 'c'.repeat(64),
+    quarantineRoot: root,
+    runSnapshotter: async options => {
+      await writeFile(join(options.outputDir, 'snapshot.json'), JSON.stringify(snapshotManifest), { flag: 'wx' });
+    }
+  });
+  const fixture = createClientFixture(t, {
+    clientOptions: { unpackArchive }
+  });
+  const result = await fixture.client.loadPackage({ name: packageName, version: packageVersion });
+  assert.equal(result.name, packageName);
+  assert.equal(result.files.get('src/index.vdk'), files.get('src/index.vdk'));
+  assert.equal(result.sourceIntegrity, await computePackageIntegrity(await (async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'vundeka-source-integrity-check-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    for (const [path, source] of files) {
+      const target = join(directory, ...path.split('/'));
+      await mkdir(target.slice(0, target.lastIndexOf('/')), { recursive: true });
+      await writeFile(target, source);
+    }
+    return directory;
+  })()));
+  assert.deepEqual(await readdir(root), []);
 });
