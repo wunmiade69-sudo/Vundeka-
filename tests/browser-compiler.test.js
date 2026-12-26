@@ -413,7 +413,7 @@ export component Card() { BrandBadge() }`
     "@acme/ui-kit": { ...kitWithUndeclaredImport, dependencies: {} },
     "@acme/tokens": { ...tokens, dependencies: {} }
   }, { "@acme/ui-kit": "file:packages-local/@acme/ui-kit" });
-  const undeclaredTransitive = await compileProjectForBrowser("main.vdk", {
+  await assert.rejects(compileProjectForBrowser("main.vdk", {
     ...badGraph,
     files: {
       "main.vdk": `import UI from "vundeka/ui"
