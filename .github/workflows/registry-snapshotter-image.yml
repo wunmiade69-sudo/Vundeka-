@@ -1,0 +1,109 @@
+name: Vundeka Registry Snapshotter Image
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/registry-snapshotter-image.yml"
+      - "infrastructure/registry/snapshotter/**"
+      - "infrastructure/registry/oci-validator.mjs"
+      - "infrastructure/registry/test/oci-validator.test.mjs"
+      - "infrastructure/registry/test/source-snapshotter.test.mjs"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/registry-snapshotter-image.yml"
+      - "infrastructure/registry/snapshotter/**"
+      - "infrastructure/registry/oci-validator.mjs"
+      - "infrastructure/registry/test/oci-validator.test.mjs"
+      - "infrastructure/registry/test/source-snapshotter.test.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    name: Build and run isolated source snapshotter image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Build snapshotter image from pinned base
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="vundeka-snapshotter-ci:${GITHUB_SHA}"
+          docker build --pull \
+            --build-arg NODE_BASE_IMAGE="node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f" \
+            --file infrastructure/registry/snapshotter/Dockerfile \
+            --tag "$image" .
+          configured_user="$(docker image inspect --format '{{.Config.User}}' "$image")"
+          test "$configured_user" = "65532:65532"
+          echo "SNAPSHOTTER_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Run valid USTAR package in a network-disabled container
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/vundeka-snapshotter-smoke"
+          input="$root/input"
+          output="$root/output"
+          mkdir -p "$input/src" "$output"
+          printf '%s\n' '{"name":"@ci/snapshot-smoke","version":"1.0.0","vundeka":{"format":1,"type":"source","exports":{".":"./src/index.vdk"}}}' > "$input/package.json"
+          printf '%s\n' 'export component SnapshotSmoke() { text("snapshotter ok") }' > "$input/src/index.vdk"
+          tar --format=ustar -cf "$root/package.tar" -C "$input" package.json src
+          cp "$root/package.tar" "$input/package.tar"
+          name="vundeka-snapshotter-good-$GITHUB_RUN_ID"
+          cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run --name "$name" --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
+            --user=65532:65532 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --tmpfs /output:rw,noexec,nosuid,nodev,size=2m,mode=1777 \
+            --mount "type=bind,src=$input,dst=/input,readonly" \
+            "$SNAPSHOTTER_IMAGE" \
+            --input /input/package.tar --output /output/snapshot.json \
+            --max-files 16 --max-file-bytes 4096 --max-total-bytes 8192 --max-json-bytes 65536
+          docker cp "$name:/output/." "$output"
+          node --input-type=module - "$output/snapshot.json" <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFile } from "node:fs/promises";
+          const snapshot = JSON.parse(await readFile(process.argv[2], "utf8"));
+          assert.equal(snapshot.format, "vundeka.package.source-snapshot.v1");
+          assert.equal(snapshot.files.length, 2);
+          assert.ok(snapshot.files.some(file => file.path === "package.json"));
+          assert.ok(snapshot.files.some(file => file.path === "src/index.vdk" && file.content.includes("snapshotter ok")));
+          NODE
+          cleanup
+          trap - EXIT
+
+      - name: Verify hostile symlink archives are rejected
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/vundeka-snapshotter-hostile"
+          input="$root/input"
+          mkdir -p "$input"
+          printf '%s\n' '{"name":"@ci/hostile","version":"1.0.0","vundeka":{"format":1,"type":"source","exports":{".":"./index.vdk"}}}' > "$input/package.json"
+          ln -s /etc/passwd "$input/escape.vdk"
+          tar --format=ustar -cf "$root/hostile.tar" -C "$input" package.json escape.vdk
+          cp "$root/hostile.tar" "$input/package.tar"
+          name="vundeka-snapshotter-hostile-$GITHUB_RUN_ID"
+          cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          if docker run --name "$name" --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
+            --user=65532:65532 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --tmpfs /output:rw,noexec,nosuid,nodev,size=2m,mode=1777 \
+            --mount "type=bind,src=$input,dst=/input,readonly" \
+            "$SNAPSHOTTER_IMAGE" \
+            --input /input/package.tar --output /output/snapshot.json \
+            --max-files 16 --max-file-bytes 4096 --max-total-bytes 8192 --max-json-bytes 65536; then
+            echo "Snapshotter unexpectedly accepted a symlink archive" >&2
+            exit 1
+          fi
+          cleanup
+          trap - EXIT
