@@ -208,7 +208,7 @@ function mapNodes(nodes, symbols, locals = new Set()) {
 function resolveRelativeImport(importer, specifier, files) {
   if (typeof specifier !== "string" || !specifier.startsWith(".") ||
       specifier.includes("\\") || specifier.includes(String.fromCharCode(0)) || specifier.includes("?") || specifier.includes("#")) {
-    throw new Error("Virtual project imports must use a relative .vdk or .paxi path; received " + JSON.stringify(specifier) + ".");
+    throw new Error("Import " + JSON.stringify(specifier) + " is not in the browser compiler allowlist. Virtual project imports must use a relative .vdk or .paxi path.");
   }
   const baseParts = importer.split("/").slice(0, -1);
   for (const part of specifier.split("/")) {
