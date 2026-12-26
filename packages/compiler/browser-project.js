@@ -18,6 +18,11 @@ import {
   createCompilerDiagnostic,
   CompilerDiagnosticCode
 } from "./src/diagnostics.js";
+import {
+  prepareBrowserPackages,
+  packageForVirtualFile,
+  resolveApprovedPackageImport
+} from "./browser-packages.js";
 
 const BUILTINS = new Set(["vundeka/ui", "paxi/ui", "vundeka/http", "paxi/http"]);
 const RESERVED_NAMES = new Set(["UI", "HTTP", "h", "render", "createStore", "createHttpClient", "URLSearchParams"]);
@@ -73,6 +78,10 @@ function normalizeFiles(input, entryFile, options) {
   if (input instanceof Map) {
     for (const [name, source] of input) {
       const normalized = normalizeFilePath(name, "Virtual file name");
+      if (normalized.split("/")[0] === "__vundeka_packages__") {
+        throw new TypeError("The __vundeka_packages__ path is reserved for host-verified package snapshots.");
+      }
+      if (!/\.(vdk|paxi)$/i.test(normalized)) throw new TypeError("Virtual project files must use .vdk or .paxi source extensions.");
       if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
       files.set(normalized, source);
     }
@@ -80,6 +89,10 @@ function normalizeFiles(input, entryFile, options) {
       (Object.getPrototypeOf(input) === Object.prototype || Object.getPrototypeOf(input) === null)) {
     for (const [name, source] of Object.entries(input)) {
       const normalized = normalizeFilePath(name, "Virtual file name");
+      if (normalized.split("/")[0] === "__vundeka_packages__") {
+        throw new TypeError("The __vundeka_packages__ path is reserved for host-verified package snapshots.");
+      }
+      if (!/\.(vdk|paxi)$/i.test(normalized)) throw new TypeError("Virtual project files must use .vdk or .paxi source extensions.");
       if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
       files.set(normalized, source);
     }
