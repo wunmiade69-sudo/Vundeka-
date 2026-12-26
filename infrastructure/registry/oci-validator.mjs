@@ -10,7 +10,7 @@ const IMAGE = /^.+@sha256:[a-f0-9]{64}$/;
 function assertSafeDockerPath(value, label) {
   if (typeof value !== "string" || !value.startsWith("/") ||
       value.includes(",") || value.includes(String.fromCharCode(0)) ||
-      value.includes("\\n") || value.includes("\\r")) {
+      value.includes("\n") || value.includes("\r")) {
     throw new TypeError(label + " must be an absolute path without Docker mount delimiters or control characters.");
   }
 }
