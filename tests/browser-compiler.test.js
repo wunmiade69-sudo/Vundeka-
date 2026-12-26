@@ -420,9 +420,7 @@ export component Card() { BrandBadge() }`
 import { Card } from "@acme/ui-kit"
 app DeniedTransitivePackage { page Home { Card() } }`
     }
-  });
-  assert.equal(undeclaredTransitive.success, false);
-  assert.ok(undeclaredTransitive.diagnostics.some(item => /not declared as a dependency of package @acme\\/ui-kit/.test(item.message)));
+  }), /unreachable packages: @acme\\/tokens/);
 });
 
 test("browser project compiler rejects JavaScript package entrypoints even when the host attempts to approve them", async () => {
