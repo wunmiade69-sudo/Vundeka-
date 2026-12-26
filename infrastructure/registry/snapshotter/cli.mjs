@@ -7,6 +7,7 @@ const BLOCK_SIZE = 512;
 const SNAPSHOT_FORMAT = "vundeka.package.source-snapshot.v1";
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 20_000;
+const MAX_ARCHIVE_ENTRIES = 65_536;
 const MAX_FILE_BYTES = 16_777_216;
 const MAX_TOTAL_BYTES = 134_217_728;
 const MAX_JSON_BYTES = 268_435_456;
@@ -106,6 +107,8 @@ export function createSourceSnapshotFromTar(archive, {
   const files = new Map();
   const directories = new Set();
   let totalBytes = 0;
+  let archiveEntries = 0;
+  const maxArchiveEntries = Math.min(MAX_ARCHIVE_ENTRIES, maxFiles * 4 + 256);
   let offset = 0;
   let ended = false;
 
@@ -122,6 +125,8 @@ export function createSourceSnapshotFromTar(archive, {
       break;
     }
 
+    archiveEntries += 1;
+    if (archiveEntries > maxArchiveEntries) fail("Tar exceeds max-archive-entries.");
     verifyHeaderChecksum(header);
     const magic = decodeField(header.subarray(257, 263), "magic");
     const version = decodeField(header.subarray(263, 265), "version");
