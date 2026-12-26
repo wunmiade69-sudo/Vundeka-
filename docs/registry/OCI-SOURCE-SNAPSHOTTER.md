@@ -40,7 +40,7 @@ The only accepted output is one UTF-8 JSON object matching [source-snapshot.sche
 
 File entries are an array to make duplicate paths detectable. Contents must be valid UTF-8 strings. The host rejects absolute paths, backslashes, NULs, query/fragment characters, empty segments, dot/parent segments, reserved directories, environment files, duplicate paths and file/directory collisions. The registry client subsequently requires `package.json`, verifies the Vundeka source package manifest and ensures all declared export targets exist.
 
-The snapshotter must itself reject, before writing output, archive entries that are symlinks, hard links, devices, FIFOs, sparse files, absolute paths, traversal paths, duplicate normalized paths, malformed headers, invalid UTF-8, oversized files, too many files or aggregate extraction overages. It may return regular UTF-8 source files only. It must never execute package code, lifecycle scripts, build hooks or package-supplied binaries.
+The snapshotter must itself reject, before writing output, archive entries that are symlinks, hard links, devices, FIFOs, sparse files, absolute paths, traversal paths, duplicate normalized paths, malformed headers, invalid UTF-8, oversized files, too many files or aggregate extraction overages. It may return regular UTF-8 source files only. It must never execute package code, lifecycle scripts, build hooks or package-supplied binaries. It also limits total tar headers, including directory-only entries, independently of the regular-file count.
 
 ## Node-side usage
 
