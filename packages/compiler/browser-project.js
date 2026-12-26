@@ -54,7 +54,7 @@ const BROWSER_EXPORTS = Object.freeze({
 });
 
 function normalizeFilePath(value, label) {
-  if (typeof value !== "string" || !value || value.startsWith("/") ||
+  if (typeof value !== "string" || !value || value.length > 1024 || value.startsWith("/") ||
       value.includes("\\") || value.includes(String.fromCharCode(0)) || value.includes("?") || value.includes("#")) {
     throw new TypeError(label + " must be a non-empty, project-relative path.");
   }
