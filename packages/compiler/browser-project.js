@@ -383,6 +383,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     if (moduleCache.has(file)) return moduleCache.get(file);
     active.push(file);
     try {
+    let currentImport = null;
     const source = files.get(file);
     const parsed = parseModuleWithDiagnostics(source, {
       fileName: file,
@@ -426,6 +427,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     const dependencies = [];
     moduleGraph[file] = dependencies;
     for (const declaration of ast.imports || []) {
+      currentImport = declaration;
       if (BUILTINS.has(declaration.source)) continue;
       if (!declaration.specifiers?.length) throw new Error("Imports must name at least one export.");
       if (declaration.source === "@vundeka/browser") {
@@ -480,6 +482,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     resolvedFiles.push(file);
     return result;
     } catch (error) {
+      if (!error.node && currentImport) error.node = currentImport;
       if (!error.file) error.file = file;
       throw error;
     } finally {
@@ -487,6 +490,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     }
   }
 
+  let rootImportDeclaration = null;
   try {
     const entrySource = files.get(normalizedEntry);
     const parsed = parseWithDiagnostics(entrySource, {
@@ -509,6 +513,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     const rootAliases = new Set();
 
     for (const declaration of rootAst.imports || []) {
+      rootImportDeclaration = declaration;
       if (BUILTINS.has(declaration.source)) continue;
       if (!declaration.specifiers?.length) throw new Error("Imports must name at least one export.");
       if (declaration.source === "@vundeka/browser") {
@@ -585,7 +590,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   } catch (error) {
     diagnostics.add([createDiagnostic(
       error.message || String(error),
-      error.node,
+      error.node || rootImportDeclaration,
       error.file || error.sourceFile || normalizedEntry,
       files.get(error.file || error.sourceFile || normalizedEntry) || "",
       error.diagnosticCode || "PAXI3020"
