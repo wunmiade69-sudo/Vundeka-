@@ -33,6 +33,14 @@ This does **not** yet make registry publish or download provenance-enforced. The
 
 Use `createOciArtifactValidator()` from `oci-validator.mjs` as the registry service's `validateArtifact` adapter. It stages the bounded archive without extracting it on the host, invokes a digest-pinned container with no network, read-only root filesystem, dropped capabilities, no-new-privileges, a non-root UID, CPU/memory/PID limits and bounded temporary storage, then removes the staging directory on success or failure. The validator image itself must be built, signed, scanned and pinned by digest. The service must not publish unless the isolated validator exits successfully.
 
+## OCI source snapshot output
+
+Browser IDE package downloads may opt into `createOciSourceSnapshotUnpacker()`, a separate source-returning adapter. It requires a digest-pinned image implementing the versioned `vundeka-package-snapshotter` command; do not point it at the existing validation-only image. The snapshotter runs with the same no-network, read-only-root, non-root and resource constraints, but writes its one JSON manifest to a tmpfs whose maximum size is set by the host. After the container exits, the host copies only that manifest, verifies it is a bounded regular file without symlinks/hard links, validates UTF-8 JSON, checks every path and applies per-file, aggregate-byte and file-count budgets. The temporary container and host staging directory are removed in finally paths.
+
+The snapshotter must parse the archive as untrusted data. It must reject links, devices, FIFOs, sparse files, absolute or traversal paths, duplicate normalized paths, invalid headers, invalid UTF-8 and resource-limit overages. It must never execute package code or lifecycle scripts. It must emit only the [versioned source snapshot schema](../docs/registry/schemas/source-snapshot.schema.json). The host verifies package manifests, exact coordinates, exports and source integrity again after receiving the snapshot.
+
+The repository includes the host adapter and its tests, but **does not yet include the snapshotter executable or a published image**. Source extraction must not be enabled in production until the separate image is built, tested with hostile archives, vulnerability-scanned, signed and pinned by digest. The existing `createOciArtifactValidator()` remains the publication validation adapter and continues to return validation status only.
+
 
 ## HTTP edge requirements
 
