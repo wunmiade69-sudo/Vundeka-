@@ -241,7 +241,7 @@ test("browser project compiler accepts curated browser capabilities inside impor
     files: {
       "main.vdk": `import UI from "vundeka/ui"
 import { CopyButton } from "./editor/copy-button"
-app Editor { page Home { CopyButton() } }`,
+app Editor {\n  state done = false\n  state error = ""\n  page Home { CopyButton() }\n}`,
       "editor/copy-button.vdk": `import { copyText } from "@vundeka/browser"
 export component CopyButton() {
   button("Copy") {
