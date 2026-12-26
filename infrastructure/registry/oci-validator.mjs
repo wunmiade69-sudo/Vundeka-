@@ -310,7 +310,14 @@ function normalizeSourceSnapshot(snapshot, limits) {
       throw new Error("Snapshot file entries must contain only string path and content fields.");
     }
     const path = validateSnapshotPath(entry.path);
-    if (files.has(path)) throw new Error("Snapshot contains duplicate file path " + path + ".");
+    if (files.has(path) || [...files.keys()].some(existing => existing.startsWith(path + "/"))) {
+      throw new Error("Snapshot contains a duplicate or file/directory-colliding path " + path + ".");
+    }
+    const segments = path.split("/");
+    for (let index = 1; index < segments.length; index += 1) {
+      const parent = segments.slice(0, index).join("/");
+      if (files.has(parent)) throw new Error("Snapshot contains a file/directory-colliding path " + path + ".");
+    }
     const bytes = encoder.encode(entry.content).byteLength;
     if (bytes > limits.maxFileBytes) {
       throw new Error("Snapshot file " + path + " exceeds maxFileBytes.");
