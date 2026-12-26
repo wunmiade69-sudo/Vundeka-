@@ -6,8 +6,8 @@
  * registry access and never accepts JavaScript/TypeScript package entrypoints.
  */
 const PACKAGE_ROOT = "__vundeka_packages__";
-const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]{0,38}\\/)?[a-z0-9][a-z0-9._-]{0,63}$/;
-const VERSION = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z.-]+))?(?:\\+([0-9A-Za-z.-]+))?$/;
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]{0,38}\/)?[a-z0-9][a-z0-9._-]{0,63}$/;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
 const INTEGRITY = /^sha256-[a-f0-9]{64}$/;
 
 function isRecord(value) {
@@ -35,7 +35,7 @@ function validSemver(version) {
   const match = VERSION.exec(version);
   if (!match) return false;
   for (const id of match[4] ? match[4].split(".") : []) {
-    if (!id || !/^[0-9A-Za-z-]+$/.test(id) || /^0\\d+$/.test(id)) return false;
+    if (!id || !/^[0-9A-Za-z-]+$/.test(id) || /^0\d+$/.test(id)) return false;
   }
   for (const id of match[5] ? match[5].split(".") : []) {
     if (!id || !/^[0-9A-Za-z-]+$/.test(id)) return false;
@@ -146,7 +146,7 @@ function validatePackageManifest(name, files, lockRecord) {
   }
   const exports = {};
   for (const [key, target] of Object.entries(config.exports)) {
-    if (!(key === "." || /^\\.\\/[a-z0-9][a-z0-9._/-]*$/.test(key)) ||
+    if (!(key === "." || /^\.\/[a-z0-9][a-z0-9._/-]*$/.test(key)) ||
         (key !== "." && key.slice(2).split("/").some(part => !part || part === "." || part === ".."))) {
       throw new Error("Package " + name + " has an invalid export key " + JSON.stringify(key) + ".");
     }
@@ -154,7 +154,7 @@ function validatePackageManifest(name, files, lockRecord) {
         target.includes(String.fromCharCode(92)) || target.includes(String.fromCharCode(0)) ||
         target.includes("?") || target.includes("#") ||
         target.slice(2).split("/").some(part => !part || part === "." || part === "..") ||
-        !/\\.(?:vdk|paxi)$/i.test(target)) {
+        !/\.(?:vdk|paxi)$/i.test(target)) {
       throw new Error("Package " + name + " export " + JSON.stringify(key) + " must target a package-relative .vdk or .paxi file.");
     }
     const relativeTarget = target.slice(2);
@@ -265,7 +265,8 @@ export async function prepareBrowserPackages(options = {}) {
     if (!isRecord(approval) || approval.version !== record.version || approval.integrity !== record.integrity) {
       throw new Error("Package " + name + " is not approved at the exact locked version and SHA-256 integrity.");
     }
-    const packageFiles = normalizePackageFiles(new Map(entriesOf(sourceInput[name], "packageSources[" + name + "]")), name);
+    const packageSourceEntry = sourceInput instanceof Map ? sourceInput.get(name) : sourceInput[name];
+    const packageFiles = normalizePackageFiles(packageSourceEntry, name);
     const actualIntegrity = await computeBrowserPackageIntegrity(packageFiles);
     if (actualIntegrity !== record.integrity) {
       throw new Error("SHA-256 integrity mismatch for package " + name + ".");
@@ -278,7 +279,7 @@ export async function prepareBrowserPackages(options = {}) {
       files.set(virtualPath, source);
       const bytes = encoder.encode(source).byteLength;
       byteCount += bytes;
-      if (/\\.(?:vdk|paxi)$/i.test(relativePath)) sourceCount += 1;
+      if (/\.(?:vdk|paxi)$/i.test(relativePath)) sourceCount += 1;
     }
     packages.set(name, {
       version: record.version,
