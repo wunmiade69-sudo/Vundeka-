@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,6 +162,7 @@ export function sourceSnapshotterArgs({
   image,
   inputDir,
   outputDir,
+  containerName = "vundeka-source-snapshot",
   memory = "256m",
   cpus = "1",
   pids = 64,
@@ -170,8 +172,9 @@ export function sourceSnapshotterArgs({
     throw new TypeError("Snapshotter image must be pinned by sha256 digest.");
   }
   if (typeof inputDir !== "string" || !inputDir.startsWith("/") ||
-      typeof outputDir !== "string" || !outputDir.startsWith("/")) {
-    throw new TypeError("Input and output directories must be absolute host paths.");
+      typeof outputDir !== "string" || !outputDir.startsWith("/") ||
+      typeof containerName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(containerName)) {
+    throw new TypeError("Input/output directories and container name are invalid.");
   }
   if (!/^\d+(m|g)$/.test(memory) || !/^\d+(\.\d+)?$/.test(String(cpus)) ||
       !Number.isInteger(pids) || pids < 1 || pids > 256) {
@@ -179,12 +182,12 @@ export function sourceSnapshotterArgs({
   }
   const limits = validateSnapshotLimits(snapshotLimits);
   return [
-    "run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
+    "run", "--name", containerName, "--network=none", "--read-only", "--cap-drop=ALL",
     "--security-opt=no-new-privileges", "--pids-limit", String(pids),
     "--memory", memory, "--cpus", String(cpus), "--user", "65532:65532",
     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
+    "--tmpfs", `/output:rw,noexec,nosuid,nodev,size=${limits.maxSnapshotJsonBytes},mode=1777`,
     "--mount", `type=bind,src=${inputDir},dst=/input,readonly`,
-    "--mount", `type=bind,src=${outputDir},dst=/output`,
     "--env", "HOME=/tmp", "--env", "TMPDIR=/tmp", image,
     "vundeka-package-snapshotter",
     "--input", "/input/package.tar",
@@ -197,22 +200,8 @@ export function sourceSnapshotterArgs({
 }
 
 /** Execute the digest-pinned source snapshotter and bound all captured output. */
-export function runOciSourceSnapshotter(options) {
-  const {
-    docker = "docker",
-    timeoutMs = 30_000,
-    signal,
-    ...limits
-  } = options ?? {};
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120_000) {
-    throw new RangeError("Invalid snapshotter timeout.");
-  }
-  if (signal?.aborted) {
-    const error = new Error("Isolated package snapshot was aborted.");
-    error.validatorCode = "VALIDATOR_ABORTED";
-    return Promise.reject(error);
-  }
-  const args = sourceSnapshotterArgs(limits);
+async function runDockerCommand(docker, args, { timeoutMs, signal } = {}) {
+  if (signal?.aborted) throw Object.assign(new Error("Docker command was aborted."), { validatorCode: "VALIDATOR_ABORTED" });
   return new Promise((resolvePromise, reject) => {
     const child = spawn(docker, args, {
       shell: false,
@@ -236,36 +225,61 @@ export function runOciSourceSnapshotter(options) {
     };
     const onAbort = () => {
       child.kill("SIGKILL");
-      const error = new Error("Isolated package snapshot was aborted.");
-      error.validatorCode = "VALIDATOR_ABORTED";
-      finish(error);
+      finish(Object.assign(new Error("Docker command was aborted."), { validatorCode: "VALIDATOR_ABORTED" }));
     };
-    child.stdout.setEncoding("utf8").on("data", chunk => {
-      stdout = (stdout + chunk).slice(-32_768);
-    });
-    child.stderr.setEncoding("utf8").on("data", chunk => {
-      stderr = (stderr + chunk).slice(-32_768);
-    });
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout = (stdout + chunk).slice(-32_768); });
+    child.stderr.setEncoding("utf8").on("data", chunk => { stderr = (stderr + chunk).slice(-32_768); });
     child.once("error", error => {
       error.validatorCode = "VALIDATOR_UNAVAILABLE";
       finish(error);
     });
     child.once("close", (code, closeSignal) => {
       if (code === 0) return finish(null, { stdout, stderr });
-      const error = new Error(`Isolated source snapshotter failed (code=${code}, signal=${closeSignal}): ${stderr.slice(-2000)}`);
+      const error = new Error(`Docker command failed (code=${code}, signal=${closeSignal}): ${stderr.slice(-2000)}`);
       error.validatorCode = [125, 126, 127].includes(code) ? "VALIDATOR_UNAVAILABLE" : "VALIDATION_REJECTED";
       finish(error);
     });
     signal?.addEventListener("abort", onAbort, { once: true });
     timer = setTimeout(() => {
       child.kill("SIGKILL");
-      const error = new Error("Isolated source snapshotter timed out.");
+      const error = new Error("Docker command timed out.");
       error.validatorCode = "VALIDATION_REJECTED";
       finish(error);
     }, timeoutMs);
   });
 }
 
+/**
+ * Run the snapshotter with a size-limited tmpfs output and copy only the
+ * completed snapshot manifest back after the container has exited.
+ */
+export async function runOciSourceSnapshotter(options) {
+  const {
+    docker = "docker",
+    timeoutMs = 30_000,
+    signal,
+    ...limits
+  } = options ?? {};
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120_000) {
+    throw new RangeError("Invalid snapshotter timeout.");
+  }
+  const containerName = "vundeka-snapshot-" + randomUUID();
+  const args = sourceSnapshotterArgs({ ...limits, containerName });
+  try {
+    await runDockerCommand(docker, args, { timeoutMs, signal });
+    await runDockerCommand(docker, [
+      "cp",
+      containerName + ":/output/snapshot.json",
+      join(limits.outputDir, "snapshot.json")
+    ], { timeoutMs: Math.min(timeoutMs, 15_000), signal });
+  } finally {
+    // The run command intentionally omits --rm so the tmpfs manifest remains
+    // available for docker cp. Always remove the exited container afterwards.
+    await runDockerCommand(docker, ["rm", "-f", containerName], {
+      timeoutMs: 5000
+    }).catch(() => {});
+  }
+}
 function validateSnapshotPath(path) {
   if (typeof path !== "string" || !path || path.length > 1024 || path.startsWith("/") ||
       path.includes(String.fromCharCode(92)) || path.includes(String.fromCharCode(0)) ||
@@ -429,10 +443,6 @@ export function createOciSourceSnapshotUnpacker({
       await mkdir(outputDir, { mode: 0o700 });
       await chmod(work, 0o755);
       await chmod(inputDir, 0o755);
-      // The container runs as UID 65532. The output mount is scoped to this
-      // private per-request work directory; sticky permissions prevent the
-      // non-root worker from replacing files owned by another UID.
-      await chmod(outputDir, 0o1777);
       await writeFile(join(inputDir, "package.tar"), archive, { flag: "wx", mode: 0o444 });
 
       const requestedLimits = {
