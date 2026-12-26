@@ -275,7 +275,7 @@ function createTestSourcePackage(name, version, source, dependencies = {}, expor
     hash.update(bytes);
     hash.update("\0");
   }
-  return { files, integrity: "sha256-" + hash.digest("hex") };
+  return { name, version, files, integrity: "sha256-" + hash.digest("hex") };
 }
 
 function createBrowserPackageOptions(packages, directDependencies) {
