@@ -51,7 +51,7 @@ const BROWSER_EXPORTS = Object.freeze({
 
 function normalizeFilePath(value, label) {
   if (typeof value !== "string" || !value || value.startsWith("/") ||
-      value.includes("\\\\") || /[?#\\0]/.test(value)) {
+      value.includes("\\") || /[?#\\0]/.test(value)) {
     throw new TypeError(label + " must be a non-empty, project-relative path.");
   }
   const segments = [];
@@ -207,7 +207,7 @@ function mapNodes(nodes, symbols, locals = new Set()) {
 
 function resolveRelativeImport(importer, specifier, files) {
   if (typeof specifier !== "string" || !specifier.startsWith(".") ||
-      specifier.includes("\\\\") || /[?#\\0]/.test(specifier)) {
+      specifier.includes("\\") || /[?#\\0]/.test(specifier)) {
     throw new Error("Virtual project imports must use a relative .vdk or .paxi path; received " + JSON.stringify(specifier) + ".");
   }
   const baseParts = importer.split("/").slice(0, -1);
@@ -382,6 +382,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     }
     if (moduleCache.has(file)) return moduleCache.get(file);
     active.push(file);
+    try {
     const source = files.get(file);
     const parsed = parseModuleWithDiagnostics(source, {
       fileName: file,
@@ -477,8 +478,13 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     const result = { exports, files: [...new Set([file, ...dependencies.flatMap(name => moduleCache.get(name)?.files || [])])] };
     moduleCache.set(file, result);
     resolvedFiles.push(file);
-    active.pop();
     return result;
+    } catch (error) {
+      if (!error.file) error.file = file;
+      throw error;
+    } finally {
+      if (active[active.length - 1] === file) active.pop();
+    }
   }
 
   try {
