@@ -40,3 +40,32 @@ export declare const browserCompilerRuntime: Readonly<{
   frontend: string;
   browserCapabilities: string;
 }>;
+
+
+export type BrowserVirtualFiles = Map<string, string> | Record<string, string>;
+
+export interface BrowserProjectResourceLimits {
+  maxSourceBytes?: number;
+  maxProjectSourceBytes?: number;
+  maxProjectModules?: number;
+  maxDependencyDepth?: number;
+}
+
+export interface BrowserProjectCompilerOptions extends BrowserCompilerOptions {
+  files: BrowserVirtualFiles;
+  /** Optional entry source override; useful for an unsaved editor buffer. */
+  source?: string;
+  resourceLimits?: BrowserProjectResourceLimits;
+  maxProjectDiagnostics?: number;
+}
+
+export interface BrowserProjectCompileResult extends BrowserCompileResult {
+  modules: string[];
+  moduleGraph: Record<string, string[]>;
+  runtimeTarget?: "frontend" | "legacy";
+}
+
+export declare function compileProjectForBrowser(
+  entryFile: string,
+  options: BrowserProjectCompilerOptions
+): Promise<BrowserProjectCompileResult>;
