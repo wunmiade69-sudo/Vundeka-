@@ -111,6 +111,13 @@ test("snapshotter rejects traversal, absolute, duplicate and file/directory-coll
     { path: "src", content: "parent file" }
   ]);
   assert.throws(() => createSourceSnapshotFromTar(nestedDirectoryCollision), /colliding/);
+
+  const directoryUnderFileCollision = createUstar([
+    { path: "package.json", content: packageManifest },
+    { path: "src", content: "parent file" },
+    { path: "src/sub/", type: "5" }
+  ]);
+  assert.throws(() => createSourceSnapshotFromTar(directoryUnderFileCollision), /colliding/);
 });
 
 test("snapshotter validates checksums, archive end markers and UTF-8 content", () => {
