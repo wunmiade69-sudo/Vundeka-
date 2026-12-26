@@ -149,7 +149,8 @@ export function createSourceSnapshotFromTar(archive, {
     } else if (type === "0") {
       const path = validatePath(rawPath, false);
       if (files.has(path) || directories.has(path) ||
-          [...files.keys()].some(existing => existing.startsWith(path + "/"))) {
+          [...files.keys()].some(existing => existing.startsWith(path + "/")) ||
+          [...directories].some(existing => existing.startsWith(path + "/"))) {
         fail("Tar contains a duplicate or file/directory-colliding path.");
       }
       const parts = path.split("/");
