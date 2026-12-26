@@ -103,10 +103,41 @@ function normalizePackageFiles(input, packageName) {
   return files;
 }
 
+/** Match the package manager's sorted directory traversal over an in-memory file map. */
+function orderedPackageFiles(files) {
+  const root = new Map();
+  for (const [path, source] of files) {
+    const parts = path.split("/");
+    let directory = root;
+    for (let index = 0; index < parts.length; index += 1) {
+      const name = parts[index];
+      const final = index === parts.length - 1;
+      const existing = directory.get(name);
+      if (final) {
+        if (existing) throw new Error("Package file/directory path collision at " + path + ".");
+        directory.set(name, { kind: "file", path, source });
+      } else {
+        if (existing?.kind === "file") throw new Error("Package file/directory path collision at " + path + ".");
+        if (!existing) directory.set(name, { kind: "directory", children: new Map() });
+        directory = directory.get(name).children;
+      }
+    }
+  }
+  const ordered = [];
+  function walk(directory) {
+    for (const [name, entry] of [...directory.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      if (entry.kind === "file") ordered.push([entry.path, entry.source]);
+      else walk(entry.children);
+    }
+  }
+  walk(root);
+  return ordered;
+}
+
 /** Match packages/manager.computePackageIntegrity byte-for-byte. */
 async function computeBrowserPackageIntegrity(files) {
   const encoder = new TextEncoder();
-  const ordered = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const ordered = orderedPackageFiles(files);
   const chunks = [];
   let totalLength = 0;
   for (const [path, source] of ordered) {
