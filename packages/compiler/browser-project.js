@@ -2,10 +2,9 @@
  * Browser-safe virtual project compiler.
  *
  * Compiles an in-memory .vdk/.paxi project without Node filesystem APIs.
- * Only relative Vundeka source imports and the curated @vundeka/browser API
- * are resolvable. Third-party JavaScript and npm imports are intentionally
- * rejected until a separately pinned, integrity-verified package policy is
- * supplied by a trusted IDE host.
+ * Resolves relative Vundeka modules plus exact host-approved Vundeka source
+ * packages verified against the project lockfile and an IDE-host policy.
+ * Arbitrary npm, JavaScript and TypeScript imports remain rejected.
  */
 import {
   compileProgram,
