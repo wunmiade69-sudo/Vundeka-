@@ -358,6 +358,32 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   let moduleCounter = 0;
   let rootAst = null;
 
+  function displayFileName(file) {
+    const owner = packageForVirtualFile(file, approvedPackages.packages);
+    return owner ? owner.name + "/" + file.slice(owner.record.virtualRoot.length) : file;
+  }
+
+  function resolveProjectImport(importer, specifier) {
+    if (typeof specifier === "string" && specifier.startsWith(".")) {
+      const resolved = resolveRelativeImport(importer, specifier, files);
+      const importerPackage = packageForVirtualFile(importer, approvedPackages.packages);
+      const targetPackage = packageForVirtualFile(resolved, approvedPackages.packages);
+      if (importerPackage && (!targetPackage || targetPackage.name !== importerPackage.name)) {
+        throw new Error("Relative imports from package " + importerPackage.name + " must remain inside that package; use a declared package specifier for dependencies.");
+      }
+      if (!importerPackage && targetPackage) {
+        throw new Error("Project files must import verified packages by their declared package specifier, not by an internal snapshot path.");
+      }
+      return resolved;
+    }
+    return resolveApprovedPackageImport(
+      specifier,
+      importer,
+      approvedPackages.packages,
+      approvedPackages.rootDependencies
+    );
+  }
+
   function addBrowserImports(declaration, ownerFile, ownerSource, symbolMap, localNames, importAliases, symbolPrefix) {
     if (declaration.source !== "@vundeka/browser") {
       throw new Error("Import " + JSON.stringify(declaration.source) + " is not in the browser compiler allowlist. Only relative .vdk/.paxi modules, built-in Vundeka modules and @vundeka/browser are supported.");
