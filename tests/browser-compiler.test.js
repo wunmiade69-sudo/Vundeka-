@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { compileForBrowser, compileProjectForBrowser } from "../packages/compiler/browser.js";
+import { createBrowserPackageInputs } from "../infrastructure/registry/package-source-client.mjs";
 
 const editorSource = `import UI from "vundeka/ui"
 import { copyText, setSelectionRange, replaceSelection } from "@vundeka/browser"
@@ -460,4 +461,43 @@ app JavaScriptDenied { page Home { text("blocked") } }` },
     }),
     /must target a package-relative .vdk or .paxi file/
   );
+});
+
+
+test("registry-generated browser package lock compiles only verified Vundeka source snapshots", async () => {
+  const packageFixture = createTestSourcePackage(
+    "@acme/ui-kit",
+    "1.2.0",
+    'export component RegistryCard(title) { card { heading(title, level: 2) } }'
+  );
+  const registryPackage = {
+    name: packageFixture.name,
+    version: packageFixture.version,
+    files: new Map(Object.entries(packageFixture.files)),
+    dependencies: {},
+    artifact: { sha256: "a".repeat(64) },
+    sourceIntegrity: packageFixture.integrity
+  };
+  const browserInputs = createBrowserPackageInputs({
+    project: { name: "registry-consumer", version: "1.0.0" },
+    directDependencies: ["@acme/ui-kit"],
+    packages: [registryPackage]
+  });
+  const compiled = await compileProjectForBrowser("src/main.vdk", {
+    ...browserInputs,
+    files: {
+      "src/main.vdk": `import UI from "vundeka/ui"
+import { RegistryCard } from "@acme/ui-kit"
+app RegistryConsumer {
+  page Home {
+    RegistryCard("verified registry package")
+  }
+}`
+    }
+  });
+  assert.equal(compiled.success, true, JSON.stringify(compiled.diagnostics));
+  assert.equal(compiled.packages["@acme/ui-kit"].version, "1.2.0");
+  assert.equal(compiled.packages["@acme/ui-kit"].integrity, packageFixture.integrity);
+  assert.ok(compiled.modules.includes("@acme/ui-kit/src/index.vdk"));
+  assert.match(compiled.code, /verified registry package/);
 });
