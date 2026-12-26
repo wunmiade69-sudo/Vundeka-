@@ -306,26 +306,20 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   if (!lowerEntry.endsWith(".vdk") && !lowerEntry.endsWith(".paxi")) throw new TypeError("Entry file must use the .vdk or .paxi extension.");
   const files = normalizeFiles(options.files, normalizedEntry, options);
   const limits = resolveLimits(options.resourceLimits);
-  const approvedPackages = await prepareBrowserPackages(options);
-  for (const [packageFile, source] of approvedPackages.files) {
-    if (files.has(packageFile)) throw new Error("Virtual project file conflicts with a reserved verified package path: " + packageFile);
-    files.set(packageFile, source);
-  }
-  const sourceModuleCount = [...files.keys()].filter(file => /\\.(vdk|paxi)$/i.test(file)).length;
   const maxDiagnostics = options.maxProjectDiagnostics ?? 500;
   if (!Number.isSafeInteger(maxDiagnostics) || maxDiagnostics < 1 || maxDiagnostics > 50_000) {
     throw new RangeError("maxProjectDiagnostics must be an integer between 1 and 50000.");
   }
-  if (sourceModuleCount > limits.maxProjectModules) {
-    const diagnostic = createDiagnostic(
-      "Project resource limit exceeded: maxProjectModules is " + limits.maxProjectModules + "; the virtual project contains " + sourceModuleCount + " source modules.",
-      null, normalizedEntry, files.get(normalizedEntry), CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
-    );
-    return makeFailure([diagnostic]);
-  }
 
   const encoder = new TextEncoder();
-  let totalBytes = 0;
+  const projectSourceCount = [...files.keys()].filter(file => /\.(vdk|paxi)$/i.test(file)).length;
+  if (projectSourceCount > limits.maxProjectModules) {
+    return makeFailure([createDiagnostic(
+      "Project resource limit exceeded: maxProjectModules is " + limits.maxProjectModules + "; the virtual project contains " + projectSourceCount + " source modules.",
+      null, normalizedEntry, files.get(normalizedEntry), CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
+    )]);
+  }
+  let projectBytes = 0;
   for (const [name, source] of files) {
     const bytes = encoder.encode(source).byteLength;
     if (bytes > limits.maxSourceBytes) {
@@ -334,14 +328,26 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
         null, name, source, CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
       )]);
     }
-    totalBytes += bytes;
-    if (totalBytes > limits.maxProjectSourceBytes) {
+    projectBytes += bytes;
+    if (projectBytes > limits.maxProjectSourceBytes) {
       return makeFailure([createDiagnostic(
-        "Project resource limit exceeded: maxProjectSourceBytes is " + limits.maxProjectSourceBytes + "; the virtual project contains at least " + totalBytes + " bytes.",
+        "Project resource limit exceeded: maxProjectSourceBytes is " + limits.maxProjectSourceBytes + "; the virtual project contains at least " + projectBytes + " bytes.",
         null, name, source, CompilerDiagnosticCode.PROJECT_RESOURCE_LIMIT_EXCEEDED
       )]);
     }
   }
+
+  const approvedPackages = await prepareBrowserPackages(options, {
+    maxSourceBytes: limits.maxSourceBytes,
+    maxProjectSourceBytes: limits.maxProjectSourceBytes - projectBytes,
+    maxProjectModules: limits.maxProjectModules - projectSourceCount
+  });
+  for (const [packageFile, source] of approvedPackages.files) {
+    if (files.has(packageFile)) throw new Error("Virtual project file conflicts with a reserved verified package path: " + packageFile);
+    files.set(packageFile, source);
+  }
+  const sourceModuleCount = projectSourceCount + approvedPackages.sourceCount;
+  const totalBytes = projectBytes + approvedPackages.byteCount;
 
   const diagnostics = createDiagnosticCollector(maxDiagnostics);
   const moduleCache = new Map();
