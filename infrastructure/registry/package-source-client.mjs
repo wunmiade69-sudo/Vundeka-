@@ -334,8 +334,15 @@ export function createRegistryPackageSourceClient(options = {}) {
       } catch (error) {
         throw new RegistryPackageSourceError('archive_unpack_failed', 'Isolated package archive inspection failed: ' + String(error?.message || error));
       }
-      const snapshot = await normalizeSnapshotFiles(unpacked, policy);
-      const manifest = validatePackageSnapshot(snapshot.files, metadata, coordinates);
+      let snapshot;
+      let manifest;
+      try {
+        snapshot = await normalizeSnapshotFiles(unpacked, policy);
+        manifest = validatePackageSnapshot(snapshot.files, metadata, coordinates);
+      } catch (error) {
+        if (error instanceof RegistryPackageSourceError) throw error;
+        throw new RegistryPackageSourceError('invalid_snapshot', 'Isolated unpacker returned an invalid source snapshot: ' + String(error?.message || error));
+      }
       const sourceIntegrity = computeSourceIntegrity(snapshot.files);
       return Object.freeze({
         name: coordinates.name,
