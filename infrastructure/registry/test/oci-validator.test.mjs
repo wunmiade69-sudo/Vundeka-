@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createOciArtifactValidator, createOciSourceSnapshotUnpacker, sourceSnapshotterArgs } from '../oci-validator.mjs';
+import { createOciArtifactValidator, createOciSourceSnapshotUnpacker, sourceSnapshotterArgs, validatorArgs } from '../oci-validator.mjs';
 
 test('OCI artifact validator writes bounded archive bytes into an isolated temporary mount and cleans up', async () => {
   const root = await mkdtemp(join(tmpdir(), 'vundeka-validator-test-'));
@@ -128,6 +128,16 @@ test('sourceSnapshotterArgs uses a digest-pinned no-network container and a scop
     outputDir: '/output',
     maxFiles: 0
   }), /snapshot limits/);
+  assert.throws(() => sourceSnapshotterArgs({
+    image: snapshotImage,
+    inputDir: '/input,readonly=false',
+    outputDir: '/output'
+  }), /Docker mount delimiters/);
+  assert.throws(() => validatorArgs({
+    image: snapshotImage,
+    inputDir: '/input',
+    outputDir: '/output,readonly=false'
+  }), /Docker mount delimiters/);
 });
 
 test('OCI source snapshot unpacker reads a bounded isolated manifest and cleans its private output directory', async t => {
