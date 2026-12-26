@@ -171,7 +171,7 @@ export component Second() { First() }`
   });
   assert.equal(circular.success, false);
   assert.equal(circular.code, null);
-  assert.ok(circular.diagnostics.some(item => /Circular module dependency/.test(item.message)));
+  assert.ok(circular.diagnostics.some(item => /Circular module dependency/.test(item.message)), JSON.stringify(circular.diagnostics));
 
   const missingExport = await compileProjectForBrowser("main.vdk", {
     files: {
@@ -197,7 +197,7 @@ export component Card() { text("blocked") }`
   });
   assert.equal(result.success, false);
   assert.equal(result.code, null);
-  assert.equal(result.diagnostics[0].file, "src/components/card.vdk");
+  assert.equal(result.diagnostics[0].file, "src/components/card.vdk", JSON.stringify(result.diagnostics));
   assert.ok(result.diagnostics.some(item => /not in the browser compiler allowlist/.test(item.message)));
 });
 
@@ -233,7 +233,7 @@ export component A() { B() }`,
     resourceLimits: { maxDependencyDepth: 1 }
   });
   assert.equal(tooDeep.success, false);
-  assert.ok(tooDeep.diagnostics.some(item => /maxDependencyDepth/.test(item.message)));
+  assert.ok(tooDeep.diagnostics.some(item => /maxDependencyDepth/.test(item.message)), JSON.stringify(tooDeep.diagnostics));
 });
 
 test("browser project compiler accepts curated browser capabilities inside imported modules", async () => {
