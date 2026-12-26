@@ -420,7 +420,7 @@ export component Card() { BrandBadge() }`
 import { Card } from "@acme/ui-kit"
 app DeniedTransitivePackage { page Home { Card() } }`
     }
-  }), /unreachable packages: @acme\\/tokens/);
+  }), error => error.message.includes("unreachable packages: @acme/tokens"));
 });
 
 test("browser project compiler rejects JavaScript package entrypoints even when the host attempts to approve them", async () => {
