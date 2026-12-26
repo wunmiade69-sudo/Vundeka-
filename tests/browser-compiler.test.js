@@ -38,7 +38,7 @@ test("browser compiler links only the curated browser host API", () => {
   const result = compileForBrowser(editorSource);
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
   assert.match(result.code, /import \{ copyText as copyText/);
-  assert.match(result.code, /packages\/browser\/index\.js/);
+  assert.ok(result.code.includes("/packages/browser/index.js"));
   assert.match(result.code, /setSelectionRange as setSelectionRange/);
 });
 
