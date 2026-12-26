@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { computePackageIntegrity } from '../../../packages/manager/index.js';
 import {
   createBrowserPackageInputs,
   createRegistryPackageSourceClient,
@@ -259,4 +263,21 @@ test('browser compiler bundle builder enforces closed transitive dependency grap
     directDependencies: ['@studio/ui'],
     packages: [ui]
   }), /missing transitive dependency @studio\/tokens/);
+});
+
+
+test("registry source integrity matches the existing package manager's sorted directory traversal", async t => {
+  const files = packageFiles();
+  files.set('src-helper.vdk', 'export const registryMarker = "nested-order"');
+  const fixture = createClientFixture(t, { files });
+  const result = await fixture.client.loadPackage({ name: packageName, version: packageVersion });
+  const root = await mkdtemp(join(tmpdir(), 'vundeka-registry-source-integrity-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const [path, source] of files) {
+    const target = join(root, ...path.split('/'));
+    const directory = target.slice(0, target.lastIndexOf('/'));
+    await mkdir(directory, { recursive: true });
+    await writeFile(target, source);
+  }
+  assert.equal(result.sourceIntegrity, await computePackageIntegrity(root));
 });
