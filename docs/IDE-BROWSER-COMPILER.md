@@ -109,9 +109,41 @@ const preview = await runInBrowser(source, {
 preview.dispose();
 ```
 
-This entry point imports no Node.js modules. It compiles a single complete `.vdk` application in the browser and uses the frontend runtime. The preview runner loads the compiler-generated ES module through a Blob URL; the generated app can import the Vundeka runtime and the curated browser bridge. The host's Content Security Policy must permit Blob-backed ES modules (for example, `blob:` in `script-src`).
+This entry point imports no Node.js modules. `compileForBrowser()` compiles a single complete `.vdk` application in the browser and uses the frontend runtime. The preview runner loads the compiler-generated ES module through a Blob URL; the generated app can import the Vundeka runtime and the curated browser bridge. The host's Content Security Policy must permit Blob-backed ES modules (for example, `blob:` in `script-src`).
 
-The browser compiler deliberately does **not** resolve local multi-file Vundeka packages or arbitrary npm/JavaScript/TypeScript imports. Those remain in the Node project compiler, which performs dependency resolution and validation. Do not widen browser imports to arbitrary modules to work around this boundary. For multi-file editor buffers, integrate the IDE with the Node project compiler through a trusted build service or a future explicit virtual-project resolver.
+### Multi-file virtual projects
+
+For browser IDEs that hold several unsaved files, use the asynchronous virtual project API. It accepts a `Map` or object of project-relative paths to source text, resolves relative `.vdk`/`.paxi` imports, and reports module graph and project diagnostics:
+
+```js
+import { compileProjectForBrowser } from "@vundeka/compiler/browser";
+
+const project = await compileProjectForBrowser("src/main.vdk", {
+  files: {
+    "src/main.vdk": mainEditorValue,
+    "src/components/card.vdk": cardEditorValue,
+    "src/lib/format.vdk": formatterEditorValue
+  },
+  resourceLimits: {
+    maxSourceBytes: 1_048_576,
+    maxProjectSourceBytes: 10_485_760,
+    maxProjectModules: 256,
+    maxDependencyDepth: 64
+  },
+  maxProjectDiagnostics: 500
+});
+
+if (!project.success) {
+  renderDiagnostics(project.diagnostics);
+} else {
+  console.log(project.modules, project.moduleGraph);
+  console.log(project.code);
+}
+```
+
+The `source` option can override the entry file in `files` with the current unsaved editor buffer. File paths must remain within the virtual project root. Resource limits apply to all supplied files, including files not reachable from the entry point. The resolver detects missing files, circular imports, missing exports and conflicting aliases; imported declarations are linked into the same compiler program before semantic analysis and code generation. Diagnostics retain the source file path and line/column information.
+
+The browser project resolver's current import policy is intentionally narrow: relative Vundeka source files, built-in Vundeka UI/HTTP modules, and named exports from `@vundeka/browser` are allowed. Default imports from local Vundeka source files, bare npm specifiers, and arbitrary JavaScript/TypeScript imports are rejected. The browser compiler does not yet fetch packages from a registry. A subsequent package-resolution milestone must add an IDE-host-controlled package allowlist, exact version pins, lockfile validation and content-integrity verification before any third-party package source can be loaded. Do not widen browser imports to arbitrary modules to work around this boundary.
 
 `runInBrowser()` remains a trusted-development convenience and mounts into the current document. For untrusted or community-authored code, use the isolated preview host:
 
