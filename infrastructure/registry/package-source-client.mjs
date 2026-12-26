@@ -321,7 +321,7 @@ export function createRegistryPackageSourceClient(options = {}) {
   return Object.freeze({
     async loadPackage({ name, version, signal } = {}) {
       const coordinates = assertPackageName(name);
-      assertSemver(version, 'Package version');
+      coordinates.version = assertSemver(version, 'Package version');
       const metadataPath = 'v1/packages/' + encodeURIComponent(coordinates.namespace) + '/' +
         encodeURIComponent(coordinates.packageName) + '/versions/' + encodeURIComponent(version);
       const metadataResponse = await request(metadataPath, signal);
