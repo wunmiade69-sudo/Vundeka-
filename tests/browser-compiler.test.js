@@ -251,6 +251,6 @@ export component CopyButton() {
     }
   });
   assert.equal(result.success, true, JSON.stringify(result.diagnostics));
-  assert.match(result.code, /packages\\/browser\\/index\\.js/);
+  assert.ok(result.code.includes("/packages/browser/index.js"));
   assert.match(result.code, /copyText as/);
 });
