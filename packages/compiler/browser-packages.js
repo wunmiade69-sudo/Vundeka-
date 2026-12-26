@@ -73,8 +73,7 @@ function normalizePackageFilePath(path, packageName) {
   if (parts.some(part => !part || part === "." || part === "..")) {
     throw new TypeError("Package " + packageName + " file paths cannot contain empty, dot or parent segments.");
   }
-  if (parts[0] === ".git" || parts[0] === "node_modules" ||
-      parts[0] === "__vundeka_packages__" || parts[0] === ".vundeka") {
+  if (parts.some(part => [".git", "node_modules", "vundeka_modules", "__vundeka_packages__", ".vundeka"].includes(part))) {
     throw new TypeError("Package " + packageName + " contains a reserved file path.");
   }
   const fileName = parts.at(-1);
@@ -257,8 +256,12 @@ export async function prepareBrowserPackages(options = {}) {
   for (const name of packageNames) {
     if (!PACKAGE_NAME.test(name)) throw new TypeError("dependencyLock contains invalid package name " + JSON.stringify(name) + ".");
     const record = lock.packages[name];
+    const resolvedPath = typeof record?.resolved === "string" && record.resolved.startsWith("file:")
+      ? record.resolved.slice(5) : "";
     if (!isRecord(record) || !validSemver(record.version) || !INTEGRITY.test(record.integrity || "") ||
-        typeof record.resolved !== "string" || !record.resolved.startsWith("file:")) {
+        !resolvedPath || resolvedPath.startsWith("/") || resolvedPath.includes(String.fromCharCode(92)) ||
+        resolvedPath.includes(String.fromCharCode(0)) || resolvedPath.includes("?") || resolvedPath.includes("#") ||
+        resolvedPath.split("/").some(part => !part)) {
       throw new Error("dependencyLock has an invalid version, integrity or local resolved source for " + name + ".");
     }
     const approval = policy[name];
