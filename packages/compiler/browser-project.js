@@ -71,9 +71,18 @@ function normalizeFilePath(value, label) {
 function normalizeFiles(input, entryFile, options) {
   const files = new Map();
   if (input instanceof Map) {
-    for (const [name, source] of input) files.set(normalizeFilePath(name, "Virtual file name"), source);
-  } else if (input && typeof input === "object" && !Array.isArray(input)) {
-    for (const [name, source] of Object.entries(input)) files.set(normalizeFilePath(name, "Virtual file name"), source);
+    for (const [name, source] of input) {
+      const normalized = normalizeFilePath(name, "Virtual file name");
+      if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
+      files.set(normalized, source);
+    }
+  } else if (input && typeof input === "object" && !Array.isArray(input) &&
+      (Object.getPrototypeOf(input) === Object.prototype || Object.getPrototypeOf(input) === null)) {
+    for (const [name, source] of Object.entries(input)) {
+      const normalized = normalizeFilePath(name, "Virtual file name");
+      if (files.has(normalized)) throw new TypeError("Duplicate virtual file path after normalization: " + normalized);
+      files.set(normalized, source);
+    }
   } else {
     throw new TypeError("files must be a Map or plain object mapping project-relative paths to source text.");
   }
@@ -281,6 +290,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
     throw new TypeError("Browser project compiler options must be an object.");
   }
   const normalizedEntry = normalizeFilePath(entryFile, "Entry file");
+  if (!/\\.(vdk|paxi)$/i.test(normalizedEntry)) throw new TypeError("Entry file must use the .vdk or .paxi extension.");
   const files = normalizeFiles(options.files, normalizedEntry, options);
   const limits = resolveLimits(options.resourceLimits);
   const maxDiagnostics = options.maxProjectDiagnostics ?? 500;
@@ -328,7 +338,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
   let moduleCounter = 0;
   let rootAst = null;
 
-  function addBrowserImports(declaration, ownerFile, ownerSource, symbolMap, localNames, importAliases) {
+  function addBrowserImports(declaration, ownerFile, ownerSource, symbolMap, localNames, importAliases, symbolPrefix) {
     if (declaration.source !== "@vundeka/browser") {
       throw new Error("Import " + JSON.stringify(declaration.source) + " is not in the browser compiler allowlist. Only relative .vdk/.paxi modules, built-in Vundeka modules and @vundeka/browser are supported.");
     }
@@ -344,7 +354,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       if (importAliases.has(specifier.local) || localNames.has(specifier.local)) {
         throw new Error("Imported name " + JSON.stringify(specifier.local) + " conflicts with another name in " + ownerFile + ".");
       }
-      const localSymbol = "VdkRootImport" + specifier.local + "_" + ownerFile.length;
+      const localSymbol = symbolPrefix + "Import" + specifier.local;
       importAliases.add(specifier.local);
       symbolMap.set(specifier.local, localSymbol);
       externalImports.push({
@@ -418,7 +428,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       if (BUILTINS.has(declaration.source)) continue;
       if (!declaration.specifiers?.length) throw new Error("Imports must name at least one export.");
       if (declaration.source === "@vundeka/browser") {
-        addBrowserImports(declaration, file, source, symbolMap, declarationNames, importAliases);
+        addBrowserImports(declaration, file, source, symbolMap, declarationNames, importAliases, prefix);
         continue;
       }
       const dependencyFile = resolveRelativeImport(file, declaration.source, files);
@@ -496,7 +506,7 @@ export async function compileProjectForBrowser(entryFile, options = {}) {
       if (BUILTINS.has(declaration.source)) continue;
       if (!declaration.specifiers?.length) throw new Error("Imports must name at least one export.");
       if (declaration.source === "@vundeka/browser") {
-        addBrowserImports(declaration, normalizedEntry, entrySource, rootSymbols, rootNames, rootAliases);
+        addBrowserImports(declaration, normalizedEntry, entrySource, rootSymbols, rootNames, rootAliases, "VdkRoot");
         continue;
       }
       const dependencyFile = resolveRelativeImport(normalizedEntry, declaration.source, files);
